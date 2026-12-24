@@ -63,12 +63,15 @@ version code with `BINGO_BUILD_NUMBER`. A fresh checkout starts
 from the build number in `bingo-player/pubspec.yaml` unless a previous build
 report is available, so update the committed build number before building from
 a fresh checkout to avoid reusing a production version code. When run locally,
-the script only builds and does not require production SSH credentials; upload
-that APK from **Admin → Player app → Android APK**. On a release merge, the
+the script only builds; upload that APK from **Admin → Player app → Android APK**.
+On a release merge, the
 production APK workflow passes the build number and app version from the
 verified Android release provenance, so the APK and Play Store AAB share the
-same version name and version code. It publishes the verified APK to the same
-storage location. A successful upload
+same version name and version code. It signs in to the production Admin API and
+uploads the verified APK through the same endpoint and storage service used by
+the Admin UI. Configure `APK_PUBLISH_ADMIN_EMAIL` and
+`APK_PUBLISH_ADMIN_PASSWORD` as secrets in the `prod` GitHub Environment for a
+dedicated active admin account used by the release workflow. A successful upload
 backs up the previous APK under `/opt/bingo-apk/backups/` before replacing the
 file served at <https://bingo.bakaroo.com/download-apk>; the backend calculates
 the SHA-256 checksum and displays it with the current release details. On the
@@ -411,10 +414,10 @@ gh secret set APPSTORE_DEPLOYER_KEY --repo Bakaroo-Technology-Solutions/bingo-pl
 - The release job in `bingo-player-android-internal-testing.yml` builds and
   uploads the production Android App Bundle, then a dependent job reuses its
   verified version code to build the production APK, verifies the package and
-  pinned signing certificate, and publishes the versioned APK to
-  `/opt/bingo-apk` while atomically updating the stable download link. It keeps
-  the previous APK in `/opt/bingo-apk/backups/`, matching Admin APK upload
-  behavior. Keeping both jobs in this active workflow ensures the APK job runs
+  pinned signing certificate, and uploads it through the same authenticated
+  Admin API endpoint used by the Admin UI. The backend validates and publishes
+  the versioned APK, backs up the previous release, and updates the stable
+  download link. Keeping both jobs in this active workflow ensures the APK job runs
   after each successful release upload.
 - `bingo-player-android-production.yml` promotes the previously tested version
   code without rebuilding.
