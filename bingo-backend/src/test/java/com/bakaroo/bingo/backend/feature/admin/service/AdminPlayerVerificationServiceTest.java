@@ -15,6 +15,8 @@ import com.bakaroo.bingo.backend.feature.admin.entity.PlayerVerificationReview;
 import com.bakaroo.bingo.backend.feature.admin.repository.PlayerVerificationReviewRepository;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
@@ -49,13 +51,16 @@ class AdminPlayerVerificationServiceTest {
     @Mock
     PlayerNotificationWriter notificationWriter;
 
+    @Mock
+    TransactionalStaffAuthorizationService staffAuthorization;
+
     private AdminPlayerVerificationService service;
     private User player;
     private User admin;
 
     @BeforeEach
     void setUp() {
-        service = new AdminPlayerVerificationService(userRepository, reviewRepository);
+        service = new AdminPlayerVerificationService(userRepository, reviewRepository, staffAuthorization);
         ReflectionTestUtils.setField(service, "notifications", notificationWriter);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         player = User.create("251911000025", "Test Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
@@ -83,7 +88,7 @@ class AdminPlayerVerificationServiceTest {
 
         var response = service.recordPlayerVerification(
                 25L,
-                1L,
+                new BingoUserPrincipal(admin),
                 new PlayerVerificationUpdateRequest(
                         PlayerVerificationStatus.VERIFIED,
                         PlayerVerificationReason.IDENTITY_AND_AGE_CONFIRMED));
@@ -107,7 +112,7 @@ class AdminPlayerVerificationServiceTest {
     void rejectsReasonThatDoesNotMatchTheStatus() {
         assertThatThrownBy(() -> service.recordPlayerVerification(
                 25L,
-                1L,
+                new BingoUserPrincipal(admin),
                 new PlayerVerificationUpdateRequest(
                         PlayerVerificationStatus.VERIFIED,
                         PlayerVerificationReason.AGE_NOT_VERIFIED)))
@@ -135,7 +140,7 @@ class AdminPlayerVerificationServiceTest {
 
         assertThatThrownBy(() -> service.recordPlayerVerification(
                 1L,
-                1L,
+                new BingoUserPrincipal(admin),
                 new PlayerVerificationUpdateRequest(
                         PlayerVerificationStatus.IN_REVIEW,
                         PlayerVerificationReason.REVIEW_STARTED)))
@@ -152,7 +157,7 @@ class AdminPlayerVerificationServiceTest {
 
         assertThatThrownBy(() -> service.recordPlayerVerification(
                 27L,
-                1L,
+                new BingoUserPrincipal(admin),
                 new PlayerVerificationUpdateRequest(
                         PlayerVerificationStatus.IN_REVIEW,
                         PlayerVerificationReason.REVIEW_STARTED)))
@@ -178,7 +183,7 @@ class AdminPlayerVerificationServiceTest {
 
         var response = service.recordPlayerVerification(
                 25L,
-                2L,
+                new BingoUserPrincipal(support),
                 new PlayerVerificationUpdateRequest(
                         PlayerVerificationStatus.IN_REVIEW,
                         PlayerVerificationReason.REVIEW_STARTED));

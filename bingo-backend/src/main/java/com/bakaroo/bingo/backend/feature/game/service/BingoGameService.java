@@ -104,6 +104,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -174,6 +175,7 @@ public class BingoGameService {
     private final GameSettlementReconciliationService settlementReconciliation;
     private final HistoricalClaimReconciliationService historicalClaimReconciliation;
     private final AutomaticClaimSweepFailureStore automaticClaimSweepFailureStore;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private GameReminderScheduler gameReminderScheduler;
 
     public BingoGameService(BingoRoomRepository bingoRoomRepository,
@@ -205,7 +207,8 @@ public class BingoGameService {
             PrizeCreditControlService prizeCreditControl,
             GameSettlementReconciliationService settlementReconciliation,
             HistoricalClaimReconciliationService historicalClaimReconciliation,
-            AutomaticClaimSweepFailureStore automaticClaimSweepFailureStore) {
+            AutomaticClaimSweepFailureStore automaticClaimSweepFailureStore,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.funding = funding;
         this.refunds = refunds;
         this.winners = winners;
@@ -240,6 +243,7 @@ public class BingoGameService {
         this.settlementReconciliation = settlementReconciliation;
         this.historicalClaimReconciliation = historicalClaimReconciliation;
         this.automaticClaimSweepFailureStore = automaticClaimSweepFailureStore;
+        this.staffAuthorization = staffAuthorization;
         this.gameLiveDrawService = gameLiveDrawService;
         this.winClaimSessionValidator = new WinClaimSessionValidator();
     }
@@ -2329,6 +2333,7 @@ public class BingoGameService {
             throw new AccessDeniedException("An active staff account is required");
         }
         principal.requirePermission(permission);
+        staffAuthorization.requireCurrentPermission(principal, permission);
         return principal.getUser();
     }
 

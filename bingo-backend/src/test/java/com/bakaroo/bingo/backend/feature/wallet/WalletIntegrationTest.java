@@ -2112,6 +2112,67 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
+        void walletAdjustmentRejectsPermissionRevokedBeforeItsTransactionalAuthorizationBoundary() throws Exception {
+                User maker = financeUser("0911000183", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
+                User staleMaker = userRepository.findById(maker.getId()).orElseThrow();
+                CountDownLatch revocationLocked = new CountDownLatch(1);
+                CountDownLatch mutationStarted = new CountDownLatch(1);
+                var input = new WalletAdjustmentSubmissionRequest(
+                                new BigDecimal("4.00"), "ETB", "revoked request", "CASE-REVOKED");
+
+                try (var executor = Executors.newFixedThreadPool(2)) {
+                        Future<?> revokePermission = executor.submit(() ->
+                                        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                                                jdbcTemplate.queryForObject(
+                                                                "select id from users where id=? for update",
+                                                                Long.class, maker.getId());
+                                                jdbcTemplate.update(
+                                                                "delete from user_staff_roles where user_id=? and role_key='FINANCE_OFFICER'",
+                                                                maker.getId());
+                                                jdbcTemplate.update(
+                                                                "update users set security_token_version=security_token_version+1 where id=?",
+                                                                maker.getId());
+                                                revocationLocked.countDown();
+                                                try {
+                                                        if (!mutationStarted.await(10, TimeUnit.SECONDS)) {
+                                                                throw new IllegalStateException(
+                                                                                "Timed out waiting for stale adjustment");
+                                                        }
+                                                } catch (InterruptedException exception) {
+                                                        Thread.currentThread().interrupt();
+                                                        throw new IllegalStateException(
+                                                                        "Interrupted while revoking adjustment permission",
+                                                                        exception);
+                                                }
+                                        }));
+                        Future<?> staleMutation = executor.submit(() -> {
+                                try {
+                                        if (!revocationLocked.await(10, TimeUnit.SECONDS)) {
+                                                throw new IllegalStateException(
+                                                                "Timed out waiting for adjustment permission revocation");
+                                        }
+                                } catch (InterruptedException exception) {
+                                        Thread.currentThread().interrupt();
+                                        throw new IllegalStateException(
+                                                        "Interrupted before stale adjustment", exception);
+                                }
+                                mutationStarted.countDown();
+                                return walletAdjustmentService.submit(playerUser.getId(),
+                                                new BingoUserPrincipal(staleMaker), input,
+                                                "adjustment-revoked-concurrently");
+                        });
+
+                        var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                                        () -> staleMutation.get(15, TimeUnit.SECONDS));
+                        assertTrue(failure.getCause()
+                                        instanceof org.springframework.security.access.AccessDeniedException);
+                        revokePermission.get(15, TimeUnit.SECONDS);
+                }
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from wallet_adjustment_requests", Integer.class));
+        }
+
+        @Test
         void supportAndAdminCannotApproveTheirOwnVerificationButOtherAuthorizedUsersCan() throws Exception {
                 User supportVerifier = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User dualFinanceStaff = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));

@@ -16,6 +16,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.config.GameDrawPolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyVersionResponse;
@@ -32,7 +33,8 @@ class GameDrawPolicyServiceTest {
             mock(IdempotencyService.class),
             mock(RequestHashService.class),
             mock(AuditLogService.class),
-            new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600));
+            new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600),
+            mock(TransactionalStaffAuthorizationService.class));
 
     @Test
     void estimatesAllSeventyFiveCallsUsingTheConfiguredPauseSchedule() {
@@ -77,7 +79,8 @@ class GameDrawPolicyServiceTest {
                 idempotency,
                 hashes,
                 audit,
-                new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600));
+                new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600),
+                mock(TransactionalStaffAuthorizationService.class));
         User actor = mock(User.class);
         when(actor.getId()).thenReturn(7L);
         when(actor.getRoles()).thenReturn(Set.of());

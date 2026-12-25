@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
@@ -55,12 +56,14 @@ public class WalletAdjustmentService {
     private final RequestHashService requestHashService;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public WalletAdjustmentService(JdbcTemplate jdbc, UserRepository users, WalletRepository wallets,
             WalletTransactionRepository transactions, LocalFinancialSimulationGuard simulationGuard,
             IdempotencyService idempotencyService, RequestHashService requestHashService,
             FinancialLedgerService financialLedgerService,
             NotificationEventService notificationEvents,
+            TransactionalStaffAuthorizationService staffAuthorization,
             @Value("${app.wallet.adjustment-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.users = users;
@@ -72,6 +75,7 @@ public class WalletAdjustmentService {
         this.requestHashService = requestHashService;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.staffAuthorization = staffAuthorization;
         simulationGuard.validateConfiguration(simulationEnabled, "Wallet adjustment");
     }
 
@@ -306,6 +310,7 @@ public class WalletAdjustmentService {
 
     private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
         principal.requirePermission(permission.name());
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
         return principal.getUser();
     }
 

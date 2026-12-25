@@ -292,7 +292,8 @@ class AdminGameAuthorizationTest {
                     mock(org.springframework.transaction.PlatformTransactionManager.class), null,
                     mock(com.bakaroo.bingo.backend.feature.audit.service.AuditLogService.class), null,
                     mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class), null,
-                    null, null, null, null);
+                    null, null, null, null,
+                    mock(com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService.class));
         }
 
         @Bean

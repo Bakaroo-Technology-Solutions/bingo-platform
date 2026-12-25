@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentSummary;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
@@ -43,6 +44,7 @@ public class HistoricalClaimRecoveryService {
     private final BingoGameService games;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate isolatedSessionTransaction;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public HistoricalClaimRecoveryService(
             JdbcTemplate jdbc,
@@ -50,12 +52,14 @@ public class HistoricalClaimRecoveryService {
             HistoricalClaimReconciliationService reconciliation,
             BingoGameService games,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.sessions = sessions;
         this.reconciliation = reconciliation;
         this.games = games;
         this.objectMapper = objectMapper;
+        this.staffAuthorization = staffAuthorization;
         this.isolatedSessionTransaction = new TransactionTemplate(transactionManager);
         this.isolatedSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -78,7 +82,10 @@ public class HistoricalClaimRecoveryService {
         List<HistoricalClaimRecoveryAssessmentSummary> results = new ArrayList<>(sessionIds.size());
         for (Long sessionId : sessionIds) {
             HistoricalClaimRecoveryAssessmentSummary summary = isolatedSessionTransaction.execute(
-                    status -> assessSession(sessionId, actorId));
+                    status -> {
+                        staffAuthorization.requireCurrentPermission(principal, "GAME_CLAIM_RECOVERY");
+                        return assessSession(sessionId, actorId);
+                    });
             if (summary != null) {
                 results.add(summary);
             }
@@ -100,7 +107,10 @@ public class HistoricalClaimRecoveryService {
         }
         Long actorId = requireActor(principal).getId();
         HistoricalClaimRecoveryAssessmentResponse response = isolatedSessionTransaction.execute(
-                status -> processAssessmentInTransaction(assessmentId, actorId, expectedReportSha256));
+                status -> {
+                    staffAuthorization.requireCurrentPermission(principal, "GAME_CLAIM_RECOVERY");
+                    return processAssessmentInTransaction(assessmentId, actorId, expectedReportSha256);
+                });
         if (response == null) {
             throw new IllegalStateException("Historical claim recovery returned no processing result");
         }

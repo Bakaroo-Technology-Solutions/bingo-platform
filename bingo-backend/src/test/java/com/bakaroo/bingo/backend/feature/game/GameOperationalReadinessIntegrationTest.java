@@ -62,6 +62,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PrizeCreditControlService prizeCreditControl;
     @Autowired HistoricalClaimReconciliationService historicalClaimReconciliation;
     @Autowired HistoricalClaimRecoveryService historicalClaimRecovery;
+    @Autowired com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService
+            staffAuthorization;
     @Autowired GameDrawPolicyService gameDrawPolicyService;
     @Autowired GameSettlementReconciliationService settlementReconciliation;
 
@@ -843,7 +845,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 sessions.findById(session).orElseThrow().getAutomaticClaimSweepCompletedAt());
 
         HistoricalClaimRecoveryService restartedService = new HistoricalClaimRecoveryService(
-                jdbc, sessions, historicalClaimReconciliation, games, json, transactionManager);
+                jdbc, sessions, historicalClaimReconciliation, games, json, transactionManager,
+                staffAuthorization);
         var processed = restartedService.processAssessment(
                 summary.assessmentId(), new BingoUserPrincipal(admin), summary.reportSha256());
         assertEquals(HistoricalClaimRecoveryStatus.COMPLETED, processed.status());

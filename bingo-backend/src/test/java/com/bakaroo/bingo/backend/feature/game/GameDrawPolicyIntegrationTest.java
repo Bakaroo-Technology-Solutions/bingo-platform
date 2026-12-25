@@ -58,6 +58,8 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
     @Autowired private RequestHashService hashes;
     @Autowired private AuditLogService audit;
     @Autowired private GameDrawPolicyProperties validationBounds;
+    @Autowired private com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService
+            staffAuthorization;
 
     @Test
     void persistsFuturePolicyVersionsAndRecoversTheirActivationWithoutChangingSessionSnapshots() {
@@ -129,7 +131,8 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
                 idempotency,
                 hashes,
                 audit,
-                validationBounds);
+                validationBounds,
+                staffAuthorization);
         recoveredService.activateDuePolicies(secondEffectiveAt.plusSeconds(1));
 
         assertThat(activeSession.getDrawPolicyVersion()).isEqualTo(firstDraft.version());

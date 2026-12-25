@@ -12,6 +12,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.wallet.service.LocalFinancialSimulationGuard;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import java.time.Instant;
@@ -28,7 +29,8 @@ class WalletAdjustmentIdentityBoundaryTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         UserRepository users = mock(UserRepository.class);
         WalletAdjustmentService service = new WalletAdjustmentService(jdbc, users, null, null,
-                mock(LocalFinancialSimulationGuard.class), null, null, null, null, false);
+                mock(LocalFinancialSimulationGuard.class), null, null, null, null,
+                mock(TransactionalStaffAuthorizationService.class), false);
 
         User held = User.create("251911000034", "Held", "hash", AccountStatus.ACTIVE,
                 UserIdentityType.MIGRATION_HOLD, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));

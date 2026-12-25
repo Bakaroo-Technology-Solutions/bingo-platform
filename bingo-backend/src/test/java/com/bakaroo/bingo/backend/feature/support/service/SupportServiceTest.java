@@ -10,6 +10,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketMessageRequest;
@@ -87,6 +88,7 @@ class SupportServiceTest {
     @Mock IdempotencyService idempotencyService;
     @Mock RequestHashService requestHashService;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock TransactionalStaffAuthorizationService staffAuthorization;
     @Mock PlayerNotificationWriter playerNotifications;
 
     ObjectMapper objectMapper = new ObjectMapper();
@@ -103,7 +105,9 @@ class SupportServiceTest {
         service = new SupportService(supportTicketRepository, supportMessageRepository, internalNoteRepository,
                 userRepository, depositClaimRepository, walletRepository, ticketRepository, prizeEntitlementRepository,
                 objectMapper, idempotencyService,
-                requestHashService, eventPublisher);
+                requestHashService, eventPublisher, staffAuthorization);
+        lenient().when(staffAuthorization.lockCurrentPermissions(any())).thenReturn(Set.of(
+                StaffPermission.SUPPORT_TICKET_RESPOND.name(), StaffPermission.SUPPORT_TICKET_RESOLVE.name()));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "playerNotifications", playerNotifications);
         lenient().when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
                 eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
@@ -330,7 +334,7 @@ class SupportServiceTest {
         ReflectionTestUtils.setField(support, "id", 4L);
 
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(4L)).thenReturn(Optional.of(support));
+        when(userRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(support));
         SupportMessage firstReply = SupportMessage.create(ticket, player, "Initial", "op-3");
         ReflectionTestUtils.setField(firstReply, "id", 31L);
         SupportMessage secondReply = SupportMessage.create(ticket, support, "Working on it", "op-4");
@@ -368,13 +372,14 @@ class SupportServiceTest {
 
     private static StaffRole supportStaffRole(Instant now) {
         return new StaffRole("CUSTOMER_SUPPORT", "Customer support", "Support ticket access",
-                true, Set.of(StaffPermission.SUPPORT_TICKET_VIEW), now);
+                true, Set.of(StaffPermission.SUPPORT_TICKET_VIEW, StaffPermission.SUPPORT_TICKET_RESPOND,
+                        StaffPermission.SUPPORT_TICKET_RESOLVE), now);
     }
 
     @Test
     void rejectsAssignmentToPlayerAccounts() {
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(player));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(player));
 
         assertThrows(BadRequestException.class,
                 () -> service.assignTicket(11L, new BingoUserPrincipal(admin),

@@ -32,7 +32,8 @@ class BingoGamePlayerIdentityBoundaryTest {
         WinClaimRepository claims = mock(WinClaimRepository.class);
         var service = new BingoGameService(null, null, tickets, null, claims, null, users, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null,
-                mock(PlatformTransactionManager.class), null, null, null, null, null, null, null, null, null);
+                mock(PlatformTransactionManager.class), null, null, null, null, null, null, null, null, null,
+                mock(com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService.class));
         User held = User.create("251911000033", "Held", "hash", AccountStatus.ACTIVE,
                 UserIdentityType.MIGRATION_HOLD, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(held, "id", 33L);

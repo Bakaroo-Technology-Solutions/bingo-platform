@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.config.GameDrawPolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyOverviewResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyRequest;
@@ -48,18 +49,21 @@ public class GameDrawPolicyService {
     private final RequestHashService hashes;
     private final AuditLogService audit;
     private final GameDrawPolicyProperties validationBounds;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public GameDrawPolicyService(
             JdbcTemplate jdbc,
             IdempotencyService idempotency,
             RequestHashService hashes,
             AuditLogService audit,
-            GameDrawPolicyProperties validationBounds) {
+            GameDrawPolicyProperties validationBounds,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.hashes = hashes;
         this.audit = audit;
         this.validationBounds = validationBounds;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -396,6 +400,7 @@ public class GameDrawPolicyService {
                     "An active staff account is required to manage game draw policies");
         }
         principal.requirePermission("GAME_POLICY_MANAGE");
+        staffAuthorization.requireCurrentPermission(principal, "GAME_POLICY_MANAGE");
         return principal.getUser();
     }
 

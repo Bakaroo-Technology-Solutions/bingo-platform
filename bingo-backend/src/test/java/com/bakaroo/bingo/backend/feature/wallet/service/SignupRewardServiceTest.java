@@ -14,6 +14,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
@@ -77,7 +78,7 @@ class SignupRewardServiceTest {
         SignupRewardService service = new SignupRewardService(policies, grants, eligibilities, wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
                 mock(UserRepository.class), ledger, notificationEvents, mock(IdempotencyService.class),
-                mock(RequestHashService.class));
+                mock(RequestHashService.class), mock(TransactionalStaffAuthorizationService.class));
 
         service.grantForNewPlayer(player);
         verify(eligibilities).save(any(SignupRewardEligibility.class));
@@ -105,7 +106,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
                 mock(UserRepository.class), mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
         ZoneId zone = ZoneId.of("Africa/Addis_Ababa");
         Instant todayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant();
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(service,
@@ -129,7 +131,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
                 mock(UserRepository.class), mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
 
         service.grantForNewPlayer(player, false);
 
@@ -174,7 +177,7 @@ class SignupRewardServiceTest {
                 mock(SignupRewardEligibilityRepository.class), wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class), notificationEvents, mock(IdempotencyService.class),
-                mock(RequestHashService.class));
+                mock(RequestHashService.class), mock(TransactionalStaffAuthorizationService.class));
 
         service.grantReferralReward(referrer, referred);
 
@@ -201,7 +204,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
         Instant now = Instant.now();
         User referrer = User.create("251911000001", "Referrer", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
         Set.of(UserRole.PLAYER), now);
@@ -236,7 +240,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
 
         service.grantReferralReward(referrer, referred);
 
@@ -263,7 +268,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
         User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
         Set.of(UserRole.PLAYER), now);
 
@@ -310,7 +316,7 @@ class SignupRewardServiceTest {
                 mock(SignupRewardEligibilityRepository.class), wallets, transactions,
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class), notificationEvents, mock(IdempotencyService.class),
-                mock(RequestHashService.class));
+                mock(RequestHashService.class), mock(TransactionalStaffAuthorizationService.class));
 
         service.grantWalletCreditReward(player);
 
@@ -360,7 +366,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"), users,
                 mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
 
         service.grantForNewPlayer(player);
 
@@ -392,7 +399,8 @@ class SignupRewardServiceTest {
                 new WalletProperties("ETB", BigDecimal.ONE, "Test", null, "Test instructions"),
                 mock(UserRepository.class), mock(FinancialLedgerService.class),
                 mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
-                mock(IdempotencyService.class), mock(RequestHashService.class));
+                mock(IdempotencyService.class), mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
 
         service.grantForNewPlayer(player);
 

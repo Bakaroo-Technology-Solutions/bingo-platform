@@ -17,6 +17,7 @@ import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerBackfillService.LegacyWalletTransaction;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlement;
 import com.bakaroo.bingo.backend.feature.game.entity.PrizeEntitlementStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -214,7 +215,8 @@ class FinancialLedgerBackfillServiceTest {
 
     private FinancialLedgerBackfillService service(boolean enabled) {
         return new FinancialLedgerBackfillService(jdbc, ledger, entitlements, claims, winners,
-                mock(AuditLogService.class), new ObjectMapper(), enabled);
+                mock(AuditLogService.class), new ObjectMapper(),
+                mock(TransactionalStaffAuthorizationService.class), enabled);
     }
 
     private User userWithPermissions(StaffPermission... permissions) {

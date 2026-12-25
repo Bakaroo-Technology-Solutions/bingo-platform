@@ -69,6 +69,6 @@ public class AdminPlayerVerificationController {
             @PathVariable Long playerId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PlayerVerificationUpdateRequest request) {
-        return service.recordPlayerVerification(playerId, principal.getUser().getId(), request);
+        return service.recordPlayerVerification(playerId, principal, request);
     }
 }

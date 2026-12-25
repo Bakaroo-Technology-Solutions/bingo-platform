@@ -108,7 +108,8 @@ class WinClaimSessionSecurityTest {
                 mock(com.bakaroo.bingo.backend.feature.game.service.ScheduledSessionStartPolicyService.class),
                 notificationEvents, mock(GameDrawPolicyService.class),
                 mock(PrizeCreditControlService.class), mock(GameSettlementReconciliationService.class),
-                mock(HistoricalClaimReconciliationService.class), mock(AutomaticClaimSweepFailureStore.class));
+                mock(HistoricalClaimReconciliationService.class), mock(AutomaticClaimSweepFailureStore.class),
+                mock(com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService.class));
 
     }
 

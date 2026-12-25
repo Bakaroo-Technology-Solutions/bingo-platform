@@ -15,6 +15,8 @@ import com.bakaroo.bingo.backend.feature.game.service.GameWinnerService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletTransactionType;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,10 +52,12 @@ public class FinancialLedgerBackfillService {
     private final boolean backfillEnabled;
     private final AuditLogService audit;
     private final ObjectMapper objectMapper;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public FinancialLedgerBackfillService(JdbcTemplate jdbc, FinancialLedgerService ledger,
             PrizeEntitlementRepository entitlements, WinClaimRepository claims, GameWinnerService winners,
             AuditLogService audit, ObjectMapper objectMapper,
+            TransactionalStaffAuthorizationService staffAuthorization,
             @Value("${app.accounting.backfill-enabled:false}") boolean backfillEnabled) {
         this.jdbc = jdbc;
         this.ledger = ledger;
@@ -63,6 +67,7 @@ public class FinancialLedgerBackfillService {
         this.backfillEnabled = backfillEnabled;
         this.audit = audit;
         this.objectMapper = objectMapper;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -201,6 +206,7 @@ public class FinancialLedgerBackfillService {
             throw new ConflictException("FINANCE_LEDGER_BACKFILL_PERMISSION_REQUIRED",
                     "An active staff account with the required ledger backfill permission is required");
         }
+        staffAuthorization.requireCurrentPermission(new BingoUserPrincipal(user), permission.name());
     }
 
     private BackfillPlan readPlanForUpdate(String id) {

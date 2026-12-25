@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
@@ -45,14 +46,17 @@ public class PaymentGatewayEnrollmentService {
     private final PaymentGatewayHealthSettingsService healthSettings;
     private final PaymentGatewayHealthPolicy healthPolicy;
     private final PaymentGatewayProviderCatalogService providerCatalog;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public PaymentGatewayEnrollmentService(JdbcTemplate jdbc, PaymentGatewayHealthSettingsService healthSettings,
-            PaymentGatewayHealthPolicy healthPolicy, PaymentGatewayProviderCatalogService providerCatalog) {
+            PaymentGatewayHealthPolicy healthPolicy, PaymentGatewayProviderCatalogService providerCatalog,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.healthSettings = healthSettings;
         this.healthPolicy = healthPolicy;
         this.providerCatalog = providerCatalog;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -678,9 +682,10 @@ public class PaymentGatewayEnrollmentService {
     private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
         User actor = principal == null ? null : principal.getUser();
         if (actor == null || !actor.isActive() || !actor.hasStaffPermission(permission)) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
+            throw new org.springframework.security.access.AccessDeniedException(
                     "An active staff account with the required payment gateway permission is required");
         }
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
         return actor;
     }
 

@@ -11,6 +11,7 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
@@ -67,6 +68,7 @@ public class SignupRewardService {
     private final NotificationEventService notificationEvents;
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public SignupRewardService(SignupRewardPolicyRepository policyRepository,
             SignupRewardGrantRepository grantRepository,
@@ -78,7 +80,8 @@ public class SignupRewardService {
             FinancialLedgerService financialLedgerService,
             NotificationEventService notificationEvents,
             IdempotencyService idempotencyService,
-            RequestHashService requestHashService) {
+            RequestHashService requestHashService,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.policyRepository = policyRepository;
         this.grantRepository = grantRepository;
         this.eligibilityRepository = eligibilityRepository;
@@ -90,6 +93,7 @@ public class SignupRewardService {
         this.notificationEvents = notificationEvents;
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -360,6 +364,7 @@ public class SignupRewardService {
     public IdempotentResult<PromotionalRewardGrantResponse> awardManualCampaign(BingoUserPrincipal principal,
             PromotionalRewardGrantRequest request, String idempotencyKey) {
         principal.requirePermission(StaffPermission.REWARD_GRANT_VIEW.name());
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.REWARD_GRANT_VIEW.name());
         String path = "/api/v1/admin/wallet/signup-rewards/grants";
         String requestHash = requestHashService.hash("POST", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -439,6 +444,7 @@ public class SignupRewardService {
 
     private void requireCampaignManagement(BingoUserPrincipal principal) {
         principal.requirePermission(StaffPermission.REWARD_CAMPAIGN_MANAGE.name());
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.REWARD_CAMPAIGN_MANAGE.name());
     }
 
     private void validateCampaign(BigDecimal amount, String currency, Instant from, Instant until) {

@@ -14,6 +14,7 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.ReceivingAccountUpdateReques
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import java.nio.ByteBuffer;
@@ -46,15 +47,18 @@ public class DepositBankAccountService {
     private final byte[] encryptionKey;
     private final AuditLogService audit;
     private final PaymentGatewayProviderCatalogService providerCatalog;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public DepositBankAccountService(JdbcTemplate jdbc,
             @Value("${app.wallet.bank-account-encryption-key:}") String encodedKey,
             AuditLogService audit,
-            PaymentGatewayProviderCatalogService providerCatalog) {
+            PaymentGatewayProviderCatalogService providerCatalog,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.providerCatalog = providerCatalog;
+        this.staffAuthorization = staffAuthorization;
         byte[] parsed = new byte[0];
         if (encodedKey != null && !encodedKey.isBlank()) {
             try {
@@ -723,9 +727,10 @@ public class DepositBankAccountService {
     private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
         User actor = principal == null ? null : principal.getUser();
         if (actor == null || !actor.isActive() || !actor.hasStaffPermission(permission)) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
+            throw new org.springframework.security.access.AccessDeniedException(
                     "An active staff account with the required receiving-account permission is required");
         }
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
         return actor;
     }
 

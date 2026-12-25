@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletDepositPolicyRequest;
@@ -31,16 +32,19 @@ public class WalletDepositPolicyService {
     private final WalletProperties properties;
     private final IdempotencyService idempotency;
     private final RequestHashService hashes;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public WalletDepositPolicyService(
             WalletDepositPolicyRepository policyRepository,
             WalletProperties properties,
             IdempotencyService idempotency,
-            RequestHashService hashes) {
+            RequestHashService hashes,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.policyRepository = policyRepository;
         this.properties = properties;
         this.idempotency = idempotency;
         this.hashes = hashes;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -119,5 +123,6 @@ public class WalletDepositPolicyService {
                     "An active staff account with deposit-policy permission is required");
         }
         principal.requirePermission(StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE.name());
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE.name());
     }
 }
