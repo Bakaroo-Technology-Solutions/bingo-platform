@@ -52,8 +52,8 @@ public class AdminUserService {
             AdminPasswordGenerator passwordGenerator,
             AdminAccountNotificationService notificationService,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
-            @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl,
-            @Value("${app.admin-account-email.reset-password-url:http://localhost:5173/reset-password}") String resetPasswordUrl) {
+            @Value("${app.admin-account-email.activation-url}") String activationUrl,
+            @Value("${app.admin-account-email.reset-password-url:}") String resetPasswordUrl) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.phoneNormalizer = phoneNormalizer;
@@ -61,7 +61,7 @@ public class AdminUserService {
         this.notificationService = notificationService;
         this.activationTokenGenerator = activationTokenGenerator;
         this.activationUrl = activationUrl;
-        this.resetPasswordUrl = resetPasswordUrl;
+        this.resetPasswordUrl = resolveResetPasswordUrl(resetPasswordUrl, activationUrl);
     }
 
     public AdminUserService(UserRepository userRepository,
@@ -72,7 +72,7 @@ public class AdminUserService {
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             String activationUrl) {
         this(userRepository, passwordEncoder, phoneNormalizer, passwordGenerator, notificationService,
-                activationTokenGenerator, activationUrl, "http://localhost:5173/reset-password");
+                activationTokenGenerator, activationUrl, "");
     }
 
     @Transactional(readOnly = true)
@@ -373,6 +373,16 @@ public class AdminUserService {
 
     private String buildActivationLink(String activationToken) {
         return buildLink(activationUrl, activationToken);
+    }
+
+    private static String resolveResetPasswordUrl(String configuredUrl, String activationUrl) {
+        if (configuredUrl != null && !configuredUrl.isBlank()) return configuredUrl;
+        return UriComponentsBuilder.fromUriString(activationUrl)
+                .replacePath("/reset-password")
+                .replaceQuery(null)
+                .fragment(null)
+                .build()
+                .toUriString();
     }
 
     private String buildLink(String baseUrl, String token) {

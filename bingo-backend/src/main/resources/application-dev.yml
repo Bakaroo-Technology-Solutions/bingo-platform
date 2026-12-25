@@ -34,6 +34,8 @@ spring:
       enabled: true
 
 app:
+  admin-account-email:
+    activation-url: ${ADMIN_ACCOUNT_ACTIVATION_URL:http://localhost:5173/activate-account}
   email:
     from: ${APP_EMAIL_FROM:no-reply@bingo.local}
   wallet:

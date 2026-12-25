@@ -27,6 +27,8 @@ management:
       show-details: never
 
 app:
+  admin-account-email:
+    activation-url: http://localhost:5173/activate-account
   payment-gateway:
     # Keep the recovery bean callable by integration tests without racing the
     # persistent lease assertions with its background scheduler.
