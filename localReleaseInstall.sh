@@ -8,6 +8,7 @@ ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
 IOS_APP="$APP_DIR/build/ios/iphonesimulator/Runner.app"
 IOS_DEVICE_APP="$APP_DIR/build/ios/iphoneos/Runner.app"
 ANDROID_PACKAGE="com.bakaroo.bingo_app"
+ANDROID_BUILD_ENV=()
 IOS_BUNDLE_ID="com.bakaroo.bingo.bingoApp"
 TARGET_PLATFORM="${1:-both}"
 TARGET_ENVIRONMENT="${2:-prod}"
@@ -190,6 +191,8 @@ case "$TARGET_ENVIRONMENT" in
     API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
     MOBILE_BUILD_MODE=debug
     ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-debug.apk"
+    ANDROID_PACKAGE="com.bakaroo.bingo_app.local"
+    ANDROID_BUILD_ENV=("ORG_GRADLE_PROJECT_playerApplicationId=$ANDROID_PACKAGE")
     ;;
   test)
     API_BASE_URL="https://api.test.bingo.bakaroo.com"
@@ -399,7 +402,7 @@ installed_ios=0
 
 if [[ "$install_android" == true ]]; then
   echo "Building Android $MOBILE_BUILD_MODE APK with $API_BASE_URL..."
-  flutter build apk "--$MOBILE_BUILD_MODE" \
+  env "${ANDROID_BUILD_ENV[@]}" flutter build apk "--$MOBILE_BUILD_MODE" \
     "${API_CONFIG_ARGS[@]}" \
     --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true
 

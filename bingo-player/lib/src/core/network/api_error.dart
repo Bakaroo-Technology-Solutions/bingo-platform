@@ -224,7 +224,9 @@ class ApiError implements Exception {
       return localizations.errorValidation;
     }
     if (statusCode == 429) return localizations.errorTooManyAttempts;
-    if (statusCode == 503) return localizations.errorServiceUnavailable;
+    if (statusCode != null && statusCode! >= 500) {
+      return localizations.errorServiceUnavailable;
+    }
     return localizations.errorGeneric;
   }
 
@@ -249,10 +251,10 @@ class ApiError implements Exception {
       return 'You don’t have permission to perform this action.';
     }
     if (statusCode == 0) {
-      return 'Unable to connect. Check your internet connection and try again.';
+      return 'We’re reconnecting. One moment, then try again.';
     }
-    if (statusCode == 503) {
-      return 'The service is temporarily unavailable. Please try again later.';
+    if (statusCode != null && statusCode! >= 500) {
+      return 'We’re getting things ready. One moment, then try again.';
     }
     return 'Something went wrong. Please try again.';
   }

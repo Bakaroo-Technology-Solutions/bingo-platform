@@ -1,5 +1,6 @@
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -62,7 +63,8 @@ class TicketPreviewScreen extends ConsumerWidget {
           loading: () => Center(child: Text(l10n.loading)),
           error: (error, stack) => AppStatusView(
             title: l10n.errorGeneric,
-            message: l10n.ticketPreviewLoadError,
+            message:
+                userFacingApiError(error, l10n) ?? l10n.ticketPreviewLoadError,
             onAction: () =>
                 ref.invalidate(ticketPreviewProvider((sessionId, roomId))),
           ),

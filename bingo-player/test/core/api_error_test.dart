@@ -162,7 +162,7 @@ void main() {
     );
 
     expect(loginError.userMessage(amharic), amharic.errorInvalidCredentials);
-    expect(unknownError.userMessage(amharic), amharic.errorGeneric);
+    expect(unknownError.userMessage(amharic), amharic.errorServiceUnavailable);
   });
 
   test('maps PHONE_REQUIRED to a safe inline phone-field message', () {
@@ -285,7 +285,10 @@ void main() {
         ),
       );
 
-      expect(malformed.userMessage(localizations), localizations.errorGeneric);
+      expect(
+        malformed.userMessage(localizations),
+        localizations.errorServiceUnavailable,
+      );
       expect(
         malformed.userMessage(localizations),
         isNot(contains('Exception')),

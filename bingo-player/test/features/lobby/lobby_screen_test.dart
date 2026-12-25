@@ -198,6 +198,47 @@ void main() {
   });
 
   testWidgets(
+    'completed game shows only the latest claim state per ticket and prize',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(sessions: []),
+          history: _PlayerContentApi([
+            [_historyEntry(90, ticketId: 900, sessionState: 'CLOSED')],
+          ]),
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            claims: [
+              _winClaim(
+                id: 1,
+                ticketId: 900,
+                ticketCode: 'T-900',
+                pattern: 'LINE',
+                status: 'FAILED_SERVER_VALIDATION',
+                serverValidationPassed: false,
+                sessionId: 90,
+              ),
+              _winClaim(
+                id: 2,
+                ticketId: 900,
+                ticketCode: 'T-900',
+                pattern: 'LINE',
+                status: 'PENDING_REVIEW',
+                serverValidationPassed: true,
+                sessionId: 90,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Pending review'), findsOneWidget);
+      expect(find.textContaining('Server validation failed'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'My Games lists active games above only the last seven days of completed games',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 2400));
@@ -424,8 +465,9 @@ void main() {
     expect(find.byKey(const ValueKey('buy-tickets-12')), findsOneWidget);
     expect(find.textContaining('Ticket sales close:'), findsNothing);
     expect(find.textContaining('Available seats:'), findsNothing);
-    expect(find.text('Game patterns: LINE'), findsOneWidget);
-    expect(find.text('Prize: Up to 78 ETB'), findsOneWidget);
+    expect(find.textContaining('Game patterns:'), findsNothing);
+    expect(find.text('Max prize'), findsOneWidget);
+    expect(find.text('78 ETB'), findsOneWidget);
   });
 
   testWidgets(
@@ -449,7 +491,8 @@ void main() {
       await tester.pumpAndSettle();
       await _openUpcomingGames(tester);
 
-      expect(find.text('Prize is 3 ETB'), findsOneWidget);
+      expect(find.text('Max prize'), findsOneWidget);
+      expect(find.text('3 ETB'), findsWidgets);
       expect(find.textContaining('Available seats:'), findsNothing);
     },
   );
@@ -475,7 +518,8 @@ void main() {
     await tester.pumpAndSettle();
     await _openUpcomingGames(tester);
 
-    expect(find.text('Prize: Up to 10,000 ETB'), findsOneWidget);
+    expect(find.text('Max prize'), findsOneWidget);
+    expect(find.text('10,000 ETB'), findsOneWidget);
   });
 
   testWidgets(
@@ -505,7 +549,8 @@ void main() {
       await tester.pumpAndSettle();
       await _openUpcomingGames(tester);
 
-      expect(find.text('Prize: Up to 800 ETB'), findsOneWidget);
+      expect(find.text('Max prize'), findsOneWidget);
+      expect(find.text('800 ETB'), findsOneWidget);
     },
   );
 
@@ -817,7 +862,10 @@ void main() {
     )!;
     expect(
       find.text(
-        '${localizations.gameStarts}: ${EthiopianDateTime.deviceDateTime(DateTime.utc(2030), languageCode: 'en')}',
+        EthiopianDateTime.deviceDateTime(
+          DateTime.utc(2030),
+          languageCode: 'en',
+        ),
       ),
       findsOneWidget,
     );
@@ -1002,12 +1050,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          "Couldn't load ticket information. Check your connection and retry.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Something went wrong.'), findsOneWidget);
 
       repository.failPreview = false;
       await tester.tap(find.text('Try again'));
@@ -1079,10 +1122,7 @@ void main() {
     final repository = _LobbyRepository(failSessions: true);
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
-    expect(
-      find.text("Couldn't load rooms. Check your connection and retry."),
-      findsOneWidget,
-    );
+    expect(find.text('Something went wrong.'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
 
     repository.failSessions = false;

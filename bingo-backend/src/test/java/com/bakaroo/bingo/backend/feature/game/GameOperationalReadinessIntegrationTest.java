@@ -148,7 +148,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         games.updateSessionState(session, new GameSessionStateUpdateRequest(state));
     }
     private void calls(int through) {
-        for (int i = 1; i <= through; i++) {
+        int firstSequence = (int) draws.countBySessionId(session) + 1;
+        for (int i = firstSequence; i <= through; i++) {
             DrawEvent event = new DrawEvent(); event.setSession(sessions.findById(session).orElseThrow());
             event.setSequenceNo(i); event.setNumberDrawn(i); event.setDrawnAt(Instant.now());
             event.setOperationId(UUID.randomUUID().toString()); draws.save(event);
@@ -467,6 +468,86 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sameBallTieClaimRemainsOpenForTheWholeSessionAfterLaterNumbersAreDrawn() throws Exception {
+        Long first = buy(one), second = buy(two);
+        makeTicketsIdentical(first, second);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(true);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(5);
+
+        assertTrue(claim(first, one).serverValidationPassed());
+        calls(6);
+
+        WinClaimResponse lateTieClaim = claim(second, two);
+        assertTrue(lateTieClaim.serverValidationPassed());
+        assertEquals(5, lateTieClaim.winningDrawSequence());
+        assertFalse(games.getMyTickets(session, new BingoUserPrincipal(two),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst().disqualified());
+        assertEquals(2, claims.countBySessionIdAndStatus(session, WinClaimStatus.PENDING_REVIEW));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void firstClaimCanComeFromALaterCompletionAndThenOnlyItsBallCallCanTie() throws Exception {
+        Long first = buy(one), later = buy(two);
+        Ticket firstTicket = tickets.findById(first).orElseThrow();
+        Ticket laterTicket = tickets.findById(later).orElseThrow();
+        firstTicket.setGridJson(grid(1));
+        laterTicket.setGridJson(grid(6));
+        tickets.saveAllAndFlush(List.of(firstTicket, laterTicket));
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(true);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(10);
+
+        WinClaimResponse firstClaim = games.submitWinClaim(later, new BingoUserPrincipal(two),
+                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+
+        assertTrue(firstClaim.serverValidationPassed());
+        assertEquals(winners.winningSequence(laterTicket, BingoPatternType.LINE),
+                firstClaim.winningDrawSequence());
+        ConflictException differentBall = assertThrows(ConflictException.class,
+                () -> claim(first, one));
+        assertEquals("WIN_ALREADY_CLAIMED", differentBall.getCode());
+        assertFalse(games.getMyTickets(session, new BingoUserPrincipal(one),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst().disqualified());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void sameBallTieClaimSurvivesSessionCloseTriggeredByFirstAcceptedWinner() throws Exception {
+        Long first = buy(one), second = buy(two);
+        makeTicketsIdentical(first, second);
+        GameSession game = sessions.findById(session).orElseThrow();
+        game.setAllowMultipleWinnersPerPrize(true);
+        sessions.saveAndFlush(game);
+        state(GameSessionState.STARTED);
+        calls(5);
+
+        WinClaimResponse firstClaim = claim(first, one);
+        calls(75);
+        state(GameSessionState.CLOSED);
+        var secondPlayerTicket = games.getMyTickets(session, new BingoUserPrincipal(two),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst();
+        assertEquals(List.of(BingoPatternType.LINE), secondPlayerTicket.eligibleClaimPatterns(),
+                "A same-ball peer must see the claim action during the closed-game tie window");
+        ConflictException reviewTooEarly = assertThrows(ConflictException.class,
+                () -> games.reviewWinClaim(firstClaim.id(), new BingoUserPrincipal(admin),
+                        new WinClaimReviewRequest("Wait for same-ball ties"), true));
+        assertEquals("CLAIM_WINDOW_OPEN", reviewTooEarly.getCode());
+        WinClaimResponse tiedClaim = claim(second, two);
+
+        assertTrue(firstClaim.serverValidationPassed());
+        assertTrue(tiedClaim.serverValidationPassed());
+        assertEquals(firstClaim.winningDrawSequence(), tiedClaim.winningDrawSequence());
+        assertEquals(2, claims.countBySessionIdAndStatus(session, WinClaimStatus.PENDING_REVIEW));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void onePlayersOtherWinningTicketDoesNotBlockTheirValidBingoClaim() throws Exception {
         Long first = buy(one), second = buy(one);
         makeTicketsIdentical(first, second);
@@ -477,12 +558,26 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         calls(5);
         closeCurrentClaimWindow();
 
+        var page = org.springframework.data.domain.PageRequest.of(0, 10);
+        assertTrue(games.getMyTickets(
+                session, new BingoUserPrincipal(one), page).getContent().stream()
+                .filter(ticket -> ticket.id().equals(second)).findFirst().orElseThrow().eligibleClaimPatterns().isEmpty(),
+                "Unclaimed candidate tickets must not reveal the winning pattern");
+
         WinClaimResponse submitted = claim(second, one);
 
         assertTrue(submitted.serverValidationPassed());
         assertTrue(submitted.playerInitiated());
         assertEquals(second, submitted.ticketId());
         assertEquals(5, submitted.winningDrawSequence());
+        assertEquals(List.of(second), games.getMyTickets(
+                session, new BingoUserPrincipal(one), page).getContent().stream()
+                .filter(ticket -> ticket.eligibleClaimPatterns().contains(BingoPatternType.LINE))
+                .map(TicketResponse::id).toList(),
+                "After the first accepted single-winner claim, peer tickets must no longer appear eligible");
+        ConflictException secondTicketClaim = assertThrows(ConflictException.class,
+                () -> claim(first, one));
+        assertEquals("WIN_ALREADY_CLAIMED", secondTicketClaim.getCode());
     }
 
     @Test
@@ -507,9 +602,50 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         WinClaimResponse accepted = claim(winningTicket, one);
 
         assertFalse(rejected.serverValidationPassed());
+        assertEquals(WinClaimStatus.DISQUALIFIED, rejected.status());
+        assertTrue(games.getMyTickets(session, new BingoUserPrincipal(one),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().stream()
+                .filter(ticket -> ticket.id().equals(invalidTicket))
+                .findFirst().orElseThrow().disqualified());
         assertTrue(accepted.serverValidationPassed());
         assertEquals(winningTicket, accepted.ticketId());
         assertEquals(List.of(winningTicket), winners.eligibleWinners(session, BingoPatternType.LINE, true).ticketIds());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void technicalServerValidationFailureDoesNotDisqualifyTheTicket() throws Exception {
+        Long ticketId = buy(one);
+        state(GameSessionState.STARTED);
+        calls(5);
+        Ticket ticket = tickets.findById(ticketId).orElseThrow();
+        ticket.setGridJson("[[1,16,31,46,61],[2,17,32,47,62],[3,18,0,48,63],[4,19,33,49,64],[5,20,35,50,65]]");
+        tickets.saveAndFlush(ticket);
+        WinClaim previousTechnicalFailure = new WinClaim();
+        previousTechnicalFailure.setTicket(ticket);
+        previousTechnicalFailure.setSession(sessions.findById(session).orElseThrow());
+        previousTechnicalFailure.setClaimant(one);
+        previousTechnicalFailure.setClaimedPattern(BingoPatternType.LINE);
+        previousTechnicalFailure.setStatus(WinClaimStatus.FAILED_SERVER_VALIDATION);
+        previousTechnicalFailure.setServerValidationPassed(false);
+        previousTechnicalFailure.setPlayerInitiated(true);
+        previousTechnicalFailure.setServerValidationCode("VALIDATION_UNAVAILABLE");
+        previousTechnicalFailure.setDrawSequenceSnapshot(5);
+        previousTechnicalFailure.setCalledNumbersSnapshotJson("[1,2,3,4,5]");
+        previousTechnicalFailure.setEvidenceJson("{}");
+        previousTechnicalFailure.setOperationId(UUID.randomUUID().toString());
+        claims.saveAndFlush(previousTechnicalFailure);
+
+        WinClaimResponse recoveredClaim = claim(ticketId, one);
+
+        assertTrue(recoveredClaim.serverValidationPassed());
+        assertEquals(WinClaimStatus.PENDING_REVIEW, recoveredClaim.status());
+        assertFalse(games.getMyTickets(session, new BingoUserPrincipal(one),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst().disqualified());
+        assertEquals(2, claims.findBySessionIdOrderByCreatedAtDesc(session).stream()
+                .filter(claim -> claim.getTicket().getId().equals(ticketId)
+                        && claim.getClaimedPattern() == BingoPatternType.LINE)
+                .count());
     }
 
     @Test
@@ -526,7 +662,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         assertEquals(before, claims.count());
         calls(5);
-        assertEquals(List.of(BingoPatternType.LINE), games.getMyTickets(session, new BingoUserPrincipal(one), page).getContent().getFirst().eligibleClaimPatterns());
+        assertTrue(games.getMyTickets(session, new BingoUserPrincipal(one), page).getContent().getFirst().eligibleClaimPatterns().isEmpty());
         assertTrue(games.getMyTickets(session, new BingoUserPrincipal(two), page).getContent().getFirst().eligibleClaimPatterns().isEmpty());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         GameSession checkpointed = sessions.findById(session).orElseThrow();
@@ -884,8 +1020,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         var page = org.springframework.data.domain.PageRequest.of(0,10);
         var displayA = games.getMyTickets(session,new BingoUserPrincipal(one),page).getContent().getFirst();
         var displayB = games.getMyTickets(session,new BingoUserPrincipal(two),page).getContent().getFirst();
-        assertEquals(new BigDecimal("10.01"),displayA.winningPrizeAmounts().get(BingoPatternType.LINE));
-        assertEquals(new BigDecimal("10.01"),displayB.winningPrizeAmounts().get(BingoPatternType.LINE));
+        assertTrue(displayA.eligibleClaimPatterns().isEmpty());
+        assertTrue(displayB.eligibleClaimPatterns().isEmpty());
+        assertFalse(displayA.winningPrizeAmounts().containsKey(BingoPatternType.LINE));
+        assertFalse(displayB.winningPrizeAmounts().containsKey(BingoPatternType.LINE));
         assertEquals("ETB",displayA.prizeCurrency());
         WinClaimResponse cb = claim(second, two);
         assertTrue(cb.serverValidationPassed());
@@ -959,17 +1097,19 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.countOverdueUnclaimedWinsForSweep().overdueWins());
     }
 
-    @Test void playerClaimSubmissionBeforeAWinningDrawDoesNotCreateFinancialOrReviewRecords() {
+    @Test void falseClaimAfterGameStartsBeforeFirstBallDisqualifiesOnlyTheTicket() {
         long existingClaims = claims.count();
         long existingEntitlements = prizes.count();
         Long ticket = buy(one);
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
         state(GameSessionState.STARTED);
-        ConflictException failure = assertThrows(ConflictException.class,
-                () -> games.submitWinClaim(ticket, new BingoUserPrincipal(one),
-                        new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()));
-        assertEquals("WIN_CLAIM_WINDOW_EXPIRED", failure.getCode());
-        assertEquals(existingClaims, claims.count());
+        WinClaimResponse claim = games.submitWinClaim(ticket, new BingoUserPrincipal(one),
+                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+        assertEquals(WinClaimStatus.DISQUALIFIED, claim.status());
+        assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", claim.serverValidationCode());
+        assertEquals(existingClaims + 1, claims.count());
+        assertTrue(games.getMyTickets(session, new BingoUserPrincipal(one),
+                org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst().disqualified());
         assertEquals(existingEntitlements, prizes.count());
         assertEquals(balanceBefore, wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
     }

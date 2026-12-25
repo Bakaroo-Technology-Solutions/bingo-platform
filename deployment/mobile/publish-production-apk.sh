@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APK_PATH="${1:?Usage: publish-production-apk.sh <versioned-apk> <compatibility-report>}"
 REPORT_PATH="${2:?Usage: publish-production-apk.sh <versioned-apk> <compatibility-report>}"
-SERVER="${SERVER:?SERVER must be set to the production SSH target}"
-SSH_KEY="${SSH_KEY:?SSH_KEY must point to the configured production SSH key}"
-KNOWN_HOSTS="${DEPLOY_SSH_KNOWN_HOSTS_FILE:?Pinned SSH known-hosts file is required}"
-RUN_ID="${GITHUB_RUN_ID:-0}"
-RUN_ATTEMPT="${GITHUB_RUN_ATTEMPT:-1}"
+API_BASE_URL="${PRODUCTION_API_BASE_URL:-https://api.bingo.bakaroo.com}"
+ADMIN_EMAIL="${APK_PUBLISH_ADMIN_EMAIL:?APK_PUBLISH_ADMIN_EMAIL must be set to the production APK publisher account}"
+ADMIN_PASSWORD="${APK_PUBLISH_ADMIN_PASSWORD:?APK_PUBLISH_ADMIN_PASSWORD must be set to the production APK publisher account password}"
 
 [[ -s "$APK_PATH" && -s "$REPORT_PATH" ]] || { echo 'APK and compatibility report must exist.' >&2; exit 1; }
-[[ "$RUN_ID" =~ ^[0-9]+$ && "$RUN_ATTEMPT" =~ ^[0-9]+$ ]] || {
-  echo 'GitHub run identifiers must be numeric.' >&2
+[[ "$API_BASE_URL" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
+  echo 'The production API base URL must be an HTTPS origin.' >&2
   exit 1
 }
 
@@ -45,123 +42,64 @@ print(version, build, digest, size)
 PY
 )
 
-REMOTE_APK="/tmp/bingo-player-android-${RUN_ID}-${RUN_ATTEMPT}.apk"
-source "$ROOT/deployment/lib/pinned-ssh-host.sh"
-configure_pinned_ssh_host "$SERVER" "$KNOWN_HOSTS"
-scp "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$APK_PATH" "$SERVER:$REMOTE_APK"
+temporary_directory="$(mktemp -d)"
+trap 'rm -rf "$temporary_directory"' EXIT
+chmod 700 "$temporary_directory"
+login_request="$temporary_directory/login.json"
+login_response="$temporary_directory/login-response.json"
+upload_response="$temporary_directory/upload-response.json"
 
-ssh "${SSH_OPTIONS[@]}" -i "$SSH_KEY" "$SERVER" "sudo -n bash -s -- '$REMOTE_APK' '$APP_VERSION' '$BUILD_NUMBER' '$APK_SHA256' '$RUN_ID-$RUN_ATTEMPT'" <<'REMOTE'
-set -euo pipefail
-incoming="$1"
-app_version="$2"
-build_number="$3"
-expected_sha256="$4"
-run_suffix="$5"
-apk_root=/opt/bingo-apk
-apk_name="bingo-player-android-v${app_version}+${build_number}.apk"
-versioned_apk="$apk_root/$apk_name"
-current_apk="$apk_root/bingo-player-android.apk"
-backup_directory="$apk_root/backups"
-temporary_apk="$apk_root/.${apk_name}.${run_suffix}.tmp"
-temporary_alias="$apk_root/.bingo-player-android-current-${run_suffix}.tmp"
-temporary_backup=''
+APK_PUBLISH_ADMIN_EMAIL="$ADMIN_EMAIL" APK_PUBLISH_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+python3 - > "$login_request" <<'PY'
+import json
+import os
+print(json.dumps({
+    'email': os.environ['APK_PUBLISH_ADMIN_EMAIL'],
+    'password': os.environ['APK_PUBLISH_ADMIN_PASSWORD'],
+}))
+PY
+chmod 600 "$login_request"
 
-[[ "$app_version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo 'Invalid APK app version.' >&2; exit 1; }
-[[ "$build_number" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid APK build number.' >&2; exit 1; }
-[[ "$expected_sha256" =~ ^[a-f0-9]{64}$ ]] || { echo 'Invalid APK checksum.' >&2; exit 1; }
-[[ "$run_suffix" =~ ^[0-9]+-[0-9]+$ ]] || { echo 'Invalid publish run identifier.' >&2; exit 1; }
-[[ "$incoming" =~ ^/tmp/bingo-player-android-[0-9]+-[0-9]+\.apk$ && -f "$incoming" && ! -L "$incoming" ]] || {
-  echo 'The staged APK is missing or has an invalid path.' >&2
-  exit 1
+curl --silent --show-error --fail-with-body \
+  --connect-timeout 15 --max-time 60 \
+  -H 'Content-Type: application/json' \
+  --data-binary "@$login_request" \
+  "$API_BASE_URL/api/v1/admin/login" > "$login_response"
+
+access_token="$(python3 - "$login_response" <<'PY'
+import json
+import sys
+from pathlib import Path
+response = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+token = response.get('accessToken', '')
+if not isinstance(token, str) or not token:
+    raise SystemExit('Admin login response did not contain an access token.')
+print(token)
+PY
+)"
+
+curl --silent --show-error --fail-with-body \
+  --connect-timeout 15 --max-time 600 \
+  -H "Authorization: Bearer $access_token" \
+  -F "file=@$APK_PATH;type=application/vnd.android.package-archive" \
+  "$API_BASE_URL/api/v1/admin/player-app/apk" > "$upload_response"
+unset access_token
+
+python3 - "$upload_response" "$APP_VERSION" "$BUILD_NUMBER" "$APK_SHA256" "$APK_SIZE" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+response = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+expected = {
+    'fileName': f'bingo-player-android-v{sys.argv[2]}+{sys.argv[3]}.apk',
+    'sha256': sys.argv[4],
+    'sizeBytes': int(sys.argv[5]),
 }
-trap 'rm -f -- "$incoming" "$temporary_apk" "$temporary_alias"; if [[ -n "$temporary_backup" ]]; then rm -f -- "$temporary_backup"; fi' EXIT
-
-actual_size="$(stat -c '%s' "$incoming")"
-[[ "$actual_size" =~ ^[0-9]+$ ]] && (( actual_size > 0 && actual_size <= 104857600 )) || {
-  echo 'APK must be 100 MB or smaller.' >&2
-  exit 1
-}
-actual_sha256="$(sha256sum "$incoming" | awk '{print $1}')"
-[[ "$actual_sha256" == "$expected_sha256" ]] || { echo 'Staged APK checksum changed during transfer.' >&2; exit 1; }
-
-install -d -o bingo -g bingo -m 755 "$apk_root" "$backup_directory"
-if [[ -e "$versioned_apk" || -L "$versioned_apk" ]]; then
-  [[ -f "$versioned_apk" && ! -L "$versioned_apk" ]] || { echo 'Versioned APK path is not a regular file.' >&2; exit 1; }
-  existing_sha256="$(sha256sum "$versioned_apk" | awk '{print $1}')"
-  [[ "$existing_sha256" == "$expected_sha256" ]] || {
-    echo 'An APK with this version and build number already exists with different contents.' >&2
-    exit 1
-  }
-fi
-
-if [[ -L "$current_apk" ]]; then
-  current_name="$(readlink -- "$current_apk")"
-  [[ "$current_name" =~ ^bingo-player-android-v[0-9]+(\.[0-9]+){1,2}\+[0-9]+\.apk$ ]] || {
-    echo 'Current APK link does not point to a versioned release.' >&2
-    exit 1
-  }
-  current_target="$apk_root/$current_name"
-  [[ -f "$current_target" && ! -L "$current_target" ]] || { echo 'Current APK release is missing.' >&2; exit 1; }
-elif [[ -f "$current_apk" ]]; then
-  target_marker="$apk_root/.bingo-player-android-current"
-  if [[ -e "$target_marker" ]]; then
-    [[ -f "$target_marker" && ! -L "$target_marker" ]] || {
-      echo 'Current APK target marker is not a regular file.' >&2
-      exit 1
-    }
-    current_name="$(cat "$target_marker")"
-    [[ "$current_name" =~ ^bingo-player-android-v[0-9]+(\.[0-9]+){1,2}\+[0-9]+\.apk$ ]] || {
-      echo 'Current APK target marker does not name a versioned release.' >&2
-      exit 1
-    }
-    current_target="$apk_root/$current_name"
-    [[ -f "$current_target" && ! -L "$current_target" ]] || { echo 'Current APK release is missing.' >&2; exit 1; }
-  else
-    current_target="$current_apk"
-  fi
-elif [[ -e "$current_apk" ]]; then
-  echo 'Current APK path is not a regular file or release link.' >&2
-  exit 1
-else
-  current_target=''
-fi
-
-if [[ -n "${current_name:-}" ]]; then
-  if [[ "$current_name" == "$apk_name" ]]; then
-    current_sha256="$(sha256sum "$current_target" | awk '{print $1}')"
-    if [[ "$current_sha256" == "$expected_sha256" ]]; then
-      echo "$apk_name is already the current production APK."
-      exit 0
-    fi
-    echo 'The current release has this version and build number with different contents.' >&2
-    exit 1
-  fi
-  [[ "$current_name" =~ \+([0-9]+)\.apk$ ]] || { echo 'Could not read the current APK build number.' >&2; exit 1; }
-  current_build_number="${BASH_REMATCH[1]}"
-  if (( build_number <= current_build_number )); then
-    echo "Refusing to replace APK build $current_build_number with stale build $build_number." >&2
-    exit 1
-  fi
-fi
-
-if [[ ! -e "$versioned_apk" ]]; then
-  install -o bingo -g bingo -m 644 "$incoming" "$temporary_apk"
-  mv -T "$temporary_apk" "$versioned_apk"
-fi
-
-if [[ -n "$current_target" ]]; then
-  timestamp="$(date -u +%Y%m%dT%H%M%S%3NZ)"
-  backup="$backup_directory/bingo-player-android-${timestamp}-${run_suffix}.apk"
-  temporary_backup="$backup_directory/.bingo-player-android-backup-${run_suffix}.tmp"
-  install -o bingo -g bingo -m 600 "$current_target" "$temporary_backup"
-  mv -T "$temporary_backup" "$backup"
-  temporary_backup=''
-fi
-
-ln -s "$apk_name" "$temporary_alias"
-chown -h bingo:bingo "$temporary_alias"
-mv -Tf "$temporary_alias" "$current_apk"
-chown bingo:bingo "$versioned_apk"
-chmod 644 "$versioned_apk"
-echo "Published $apk_name to $current_apk (sha256 $expected_sha256)."
-REMOTE
+if response.get('enabled') is not True or response.get('available') is not True:
+    raise SystemExit('Admin API did not report an available APK release.')
+for field, value in expected.items():
+    if response.get(field) != value:
+        raise SystemExit(f'Admin API published APK metadata does not match the build ({field}).')
+print(f"Published {expected['fileName']} through the Admin APK upload endpoint.")
+PY

@@ -2,11 +2,13 @@ import 'package:bingo_player/src/features/game/presentation/ticket_availability_
 import 'package:bingo_player/src/features/game/presentation/ticket_quantity_dialog.dart';
 import 'package:bingo_player/src/features/game/presentation/watch_game_screen.dart';
 import 'package:bingo_player/src/features/game/presentation/win_claim_status.dart';
+import 'package:bingo_player/src/features/game/domain/ticket_models.dart';
 import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/features/support/presentation/support_shortcut.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
@@ -14,6 +16,7 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/app_status_view.dart';
 import 'package:bingo_player/src/core/widgets/purchase_progress_dialog.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/lobby/data/lobby_repository.dart';
 import 'package:bingo_player/src/features/lobby/domain/lobby_models.dart';
 import 'package:bingo_player/src/features/game/presentation/session_detail_screen.dart';
@@ -410,8 +413,22 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
       length: 3,
       child: Scaffold(
         appBar: AppBar(
+          centerTitle: false,
+          titleSpacing: 24,
+          toolbarHeight: 80,
+          title: Text(
+            localizations.homeGames,
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              color: Colors.white,
+              fontSize: 32,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
           bottom: TabBar(
-            isScrollable: true,
+            isScrollable: MediaQuery.textScalerOf(context).scale(1) > 1.15,
+            tabAlignment: MediaQuery.textScalerOf(context).scale(1) > 1.15
+                ? TabAlignment.start
+                : TabAlignment.fill,
             tabs: [
               Tab(text: localizations.myGamesTab),
               Tab(text: localizations.upcomingGamesTab),
@@ -452,7 +469,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
             ),
             error: (error, stack) => AppStatusView(
               title: localizations.errorGeneric,
-              message: localizations.lobbyLoadError,
+              message:
+                  userFacingApiError(error, localizations) ??
+                  localizations.lobbyLoadError,
               onAction: () => unawaited(_refreshSessions()),
             ),
             data: (sessions) => TabBarView(
@@ -476,7 +495,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                               const Center(child: CircularProgressIndicator()),
                           error: (error, stack) => AppStatusView(
                             title: localizations.errorGeneric,
-                            message: localizations.lobbyLoadError,
+                            message:
+                                userFacingApiError(error, localizations) ??
+                                localizations.lobbyLoadError,
                             onAction: () => unawaited(_refreshSessions()),
                           ),
                           data: (upcomingSessions) {
@@ -507,6 +528,10 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                                     error: (error, stack) => AppStatusView(
                                       title: localizations.errorGeneric,
                                       message:
+                                          userFacingApiError(
+                                            error,
+                                            localizations,
+                                          ) ??
                                           localizations.gameHistoryLoadError,
                                       onAction: () => ref.invalidate(
                                         myGameSessionTicketCountsProvider,
@@ -540,7 +565,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
                             const Center(child: CircularProgressIndicator()),
                         error: (error, stack) => AppStatusView(
                           title: localizations.errorGeneric,
-                          message: localizations.lobbyLoadError,
+                          message:
+                              userFacingApiError(error, localizations) ??
+                              localizations.lobbyLoadError,
                           onAction: () => unawaited(_refreshSessions()),
                         ),
                         data: (liveSessions) => _SessionList(
@@ -616,7 +643,9 @@ class _MyGamesTabState extends ConsumerState<_MyGamesTab> {
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, stack) => AppStatusView(
             title: localizations.errorGeneric,
-            message: localizations.gameHistoryLoadError,
+            message:
+                userFacingApiError(error, localizations) ??
+                localizations.gameHistoryLoadError,
             onAction: () => ref.invalidate(myGameSessionTicketCountsProvider),
           ),
           data: (myGames) {
@@ -801,13 +830,25 @@ class _CompletedGameCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    final claimSummaries = claims
+    final latestClaimByTicketPattern = <String, WinClaimRecord>{};
+    for (final claim in claims) {
+      final key = '${claim.ticketId}:${claim.claimedPattern}';
+      final current = latestClaimByTicketPattern[key];
+      if (current == null ||
+          claim.updatedAt.isAfter(current.updatedAt) ||
+          (claim.updatedAt.isAtSameMomentAs(current.updatedAt) &&
+              claim.id > current.id)) {
+        latestClaimByTicketPattern[key] = claim;
+      }
+    }
+    final claimSummaries = latestClaimByTicketPattern.values
         .map(
           (claim) => (
             label: localizations.claimTicketStatus(
-              claim.publicTicketCode?.isNotEmpty == true
-                  ? claim.publicTicketCode!
-                  : claim.ticketId.toString(),
+              formatTicketDisplayCode(
+                claim.publicTicketCode ?? '',
+                fallbackId: claim.ticketId,
+              ),
               claim.claimedPattern.replaceAll('_', ' '),
               localizedWinClaimStatus(localizations, claim),
             ),
@@ -939,7 +980,9 @@ _GameStatusTone _claimStatusTone(WinClaimRecord claim) {
       return _GameStatusTone.expired;
   }
   return switch (claim.status.toUpperCase()) {
-    'REJECTED' || 'FAILED_SERVER_VALIDATION' => _GameStatusTone.rejected,
+    'REJECTED' ||
+    'FAILED_SERVER_VALIDATION' ||
+    'DISQUALIFIED' => _GameStatusTone.rejected,
     'EXPIRED' || 'VOID' => _GameStatusTone.expired,
     'APPROVED' =>
       claim.prizeStatus?.toUpperCase() == 'PENDING'
@@ -1114,6 +1157,33 @@ class _SessionList extends StatelessWidget {
                   (session.maxTicketsPerPlayer == null ||
                       ownedTicketCount < session.maxTicketsPerPlayer!) &&
                   (salesCutoff == null || now.isBefore(salesCutoff));
+              if (!embedded && onBuy != null) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _UpcomingSessionCard(
+                    session: session,
+                    prizeAmount: prizeAmount,
+                    ownedTicketCount: ownedTicketCount,
+                    onBuy: () {
+                      if (session.availableSeats > 0 && purchasesEnabled) {
+                        onBuy!(session);
+                        return;
+                      }
+                      final message = session.availableSeats <= 0
+                          ? localizations.ticketsSoldOutTitle
+                          : localizations.ticketPurchaseDisabledBody;
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text(message)));
+                    },
+                    onRules: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => GameRulesScreen(session: session),
+                      ),
+                    ),
+                  ),
+                );
+              }
               if (embedded) {
                 return Card(
                   margin: const EdgeInsets.only(bottom: 8),
@@ -1313,6 +1383,195 @@ class _SessionList extends StatelessWidget {
     return embedded
         ? list
         : RefreshIndicator(onRefresh: onRefresh, child: list);
+  }
+}
+
+class _UpcomingSessionCard extends StatelessWidget {
+  const _UpcomingSessionCard({
+    required this.session,
+    required this.prizeAmount,
+    required this.ownedTicketCount,
+    required this.onBuy,
+    required this.onRules,
+  });
+
+  final GameSession session;
+  final num prizeAmount;
+  final int? ownedTicketCount;
+  final VoidCallback onBuy;
+  final VoidCallback onRules;
+
+  @override
+  Widget build(BuildContext context) {
+    final localizations = AppLocalizations.of(context)!;
+    final colors = Theme.of(context).colorScheme;
+    final startsAt = EthiopianDateTime.deviceDateTime(
+      session.scheduledStartAt,
+      languageCode: Localizations.localeOf(context).languageCode,
+    );
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.sessionName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.event_outlined,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              startsAt,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Divider(height: 1, color: colors.outlineVariant),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: _UpcomingSessionMetric(
+                    label: localizations.roomPriceLabel,
+                    value: formatCurrencyAmount(
+                      session.ticketPrice,
+                      session.currency,
+                      localizations.localeName,
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 1,
+                  height: 30,
+                  color: colors.outlineVariant,
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                Expanded(
+                  child: _UpcomingSessionMetric(
+                    label: localizations.maxPrizeLabel,
+                    value: formatCurrencyAmount(
+                      prizeAmount,
+                      session.currency,
+                      localizations.localeName,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    key: ValueKey('session-details-${session.id}'),
+                    onPressed: onRules,
+                    style: _compactUpcomingActionStyle,
+                    child: Text(localizations.gameRules),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    key: ValueKey('buy-tickets-${session.id}'),
+                    onPressed: session.availableSeats <= 0 ? null : onBuy,
+                    style: _compactUpcomingActionStyle,
+                    child: Text(
+                      session.availableSeats <= 0
+                          ? localizations.ticketsSoldOutTitle
+                          : ownedTicketCount != null && ownedTicketCount! > 0
+                          ? localizations.buyMoreTicketsButton
+                          : localizations.buyTicketsButton,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const _compactUpcomingActionStyle = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll(Size(0, 38)),
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  visualDensity: VisualDensity.compact,
+);
+
+class _UpcomingSessionMetric extends StatelessWidget {
+  const _UpcomingSessionMetric({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        SizedBox(
+          width: double.infinity,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1565,7 +1824,9 @@ class RoomDetailsScreen extends ConsumerWidget {
           loading: () => Center(child: Text(localizations.loading)),
           error: (error, stack) => AppStatusView(
             title: localizations.errorGeneric,
-            message: localizations.roomDetailsLoadError,
+            message:
+                userFacingApiError(error, localizations) ??
+                localizations.roomDetailsLoadError,
             onAction: () {
               ref.invalidate(roomDetailsProvider(roomId));
               ref.invalidate(roomSessionsProvider(roomId));
@@ -1635,7 +1896,9 @@ class RoomDetailsScreen extends ConsumerWidget {
                   ),
                   error: (error, stack) => AppStatusView(
                     title: localizations.errorGeneric,
-                    message: localizations.sessionsLoadError,
+                    message:
+                        userFacingApiError(error, localizations) ??
+                        localizations.sessionsLoadError,
                     onAction: () =>
                         ref.invalidate(roomSessionsProvider(roomId)),
                   ),

@@ -37,6 +37,7 @@ GameSession game({
   int ticketCount = 1,
   int sessionCapacity = 50,
   bool allowMultipleWinnersPerPrize = false,
+  List<String> configuredPatterns = const ['LINE'],
   List<BingoPrizeConfig>? configuredPrizes,
 }) => GameSession(
   id: 42,
@@ -56,7 +57,7 @@ GameSession game({
   allowMultipleWinnersPerPrize: allowMultipleWinnersPerPrize,
   ticketCount: ticketCount,
   drawCount: 21,
-  configuredPatterns: const ['LINE'],
+  configuredPatterns: configuredPatterns,
   configuredPrizes:
       configuredPrizes ??
       const [
@@ -495,9 +496,7 @@ void main() {
     },
   );
 
-  testWidgets('flashes the last number needed for a configured line', (
-    tester,
-  ) async {
+  testWidgets('does not reveal one-away numbers on the ticket', (tester) async {
     final semantics = tester.ensureSemantics();
     final controller = await mount(
       tester,
@@ -517,55 +516,14 @@ void main() {
     );
     await tester.pump();
 
-    final nearWinCell = find.byKey(const ValueKey('ticket-one-away-101-5'));
-    expect(nearWinCell, findsOneWidget);
-    expect(find.byKey(const ValueKey('ticket-one-away-101-16')), findsNothing);
+    expect(find.byKey(const ValueKey('ticket-one-away-101-5')), findsNothing);
     final cell = find.byKey(const ValueKey('ticket-cell-4-0'));
-    expect(
-      tester.getSemantics(cell).label,
-      'B 5, One number away from completing a winning pattern.',
+    expect(tester.getSemantics(cell).label, 'B 5');
+    final cellWidget = tester.widget<AnimatedContainer>(
+      find.descendant(of: cell, matching: find.byType(AnimatedContainer)),
     );
-    BoxDecoration cellForeground() =>
-        tester
-                .widget<AnimatedContainer>(
-                  find.descendant(
-                    of: nearWinCell,
-                    matching: find.byType(AnimatedContainer),
-                  ),
-                )
-                .foregroundDecoration!
-            as BoxDecoration;
-    Color? cellBackground() =>
-        (tester
-                    .widget<AnimatedContainer>(
-                      find.descendant(
-                        of: nearWinCell,
-                        matching: find.byType(AnimatedContainer),
-                      ),
-                    )
-                    .decoration!
-                as BoxDecoration)
-            .color;
-    final initialBorderColor = cellForeground().border!.top.color;
-    final initialBackgroundColor = cellBackground();
-    final initialTextColor = tester
-        .widget<Text>(
-          find.descendant(of: nearWinCell, matching: find.text('5')),
-        )
-        .style!
-        .color;
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(cellForeground().border!.top.color, isNot(initialBorderColor));
-    expect(cellBackground(), initialBackgroundColor);
-    expect(
-      tester
-          .widget<Text>(
-            find.descendant(of: nearWinCell, matching: find.text('5')),
-          )
-          .style!
-          .color,
-      initialTextColor,
-    );
+    expect(cellWidget.foregroundDecoration, isNull);
+    expect((cellWidget.decoration! as BoxDecoration).border, isNull);
     expect(tester.takeException(), isNull);
     semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -597,37 +555,6 @@ void main() {
     expect(tester.widget<AlertDialog>(dialog).scrollable, isTrue);
     expect(find.byKey(const ValueKey('ticket-quantity-input')), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('one-away screen-reader hint remains with reduced motion', (
-    tester,
-  ) async {
-    final semantics = tester.ensureSemantics();
-    final controller = await mount(
-      tester,
-      count: 0,
-      brightness: Brightness.dark,
-      disableAnimations: true,
-    );
-    controller.state = state(0).copyWith(
-      draws: [
-        for (var number = 1; number <= 4; number++)
-          LiveDrawEvent(
-            sessionId: 42,
-            sequenceNo: number,
-            numberDrawn: number,
-            drawnAt: DateTime.utc(2026, 11, 11),
-          ),
-      ],
-    );
-    await tester.pump();
-
-    expect(
-      tester.getSemantics(find.byKey(const ValueKey('ticket-cell-4-0'))).label,
-      'B 5, One number away from completing a winning pattern.',
-    );
-    semantics.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1006,7 +933,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('ticket grid keeps two columns on narrow mobile screens', (
+  testWidgets('ticket grid fits three columns on narrow mobile screens', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({'player.ticketGridColumns': 4});
@@ -1016,10 +943,10 @@ void main() {
     final grid =
         tester.widget<GridView>(boardFinder).gridDelegate
             as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(grid.crossAxisCount, 2);
+    expect(grid.crossAxisCount, 3);
     expect(
       tester.getSize(find.byKey(const ValueKey('live-ticket-card-101'))).width,
-      greaterThanOrEqualTo(136),
+      greaterThanOrEqualTo(80),
     );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -1892,7 +1819,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('pregame screen does not show the removed Rules action', (tester) async {
+  testWidgets('pregame screen does not show the removed Rules action', (
+    tester,
+  ) async {
     final controller = await mount(tester, count: 0);
     controller.state = state(0).copyWith(session: game(status: 'OPEN'));
     await tester.pump();
@@ -1985,50 +1914,51 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('ticket cards show purchase position over total owned tickets', (
-    tester,
-  ) async {
-    await mount(tester, count: 0, ownedCount: 3);
+  testWidgets(
+    'ticket cards center the ticket identity without a position count',
+    (tester) async {
+      await mount(tester, count: 0, ownedCount: 3);
 
-    for (var index = 0; index < 3; index++) {
-      final ticketId = 101 + index;
-      final positionFinder = find.byKey(ValueKey('ticket-position-$ticketId'));
-      final position = tester.widget<Text>(positionFinder);
-      final identityFinder = find.byKey(ValueKey('ticket-identity-$ticketId'));
-      final cardFinder = find.byKey(ValueKey('live-ticket-card-$ticketId'));
-      final bingoHeader = find.descendant(
-        of: cardFinder,
-        matching: find.byKey(const ValueKey('bingo-header-B')),
-      );
-      expect(position.data, '${index + 1}/3');
+      for (var index = 0; index < 3; index++) {
+        final ticketId = 101 + index;
+        final identityFinder = find.byKey(
+          ValueKey('ticket-identity-$ticketId'),
+        );
+        final cardFinder = find.byKey(ValueKey('live-ticket-card-$ticketId'));
+        final bingoHeader = find.descendant(
+          of: cardFinder,
+          matching: find.byKey(const ValueKey('bingo-header-B')),
+        );
+        expect(
+          tester.widget<Text>(identityFinder).data,
+          '789-${ticketId.toString().padLeft(3, '0')}',
+        );
+        expect(find.byKey(ValueKey('ticket-position-$ticketId')), findsNothing);
+        expect(
+          tester.getCenter(identityFinder).dx,
+          closeTo(tester.getCenter(cardFinder).dx, 1),
+        );
+        expect(
+          tester.getRect(identityFinder).top - tester.getRect(cardFinder).top,
+          lessThan(18),
+        );
+        expect(
+          tester.getRect(bingoHeader).top,
+          greaterThan(tester.getRect(identityFinder).bottom),
+        );
+      }
       expect(
-        tester.widget<Text>(identityFinder).data,
-        '789-${ticketId.toString().padLeft(3, '0')}',
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              RegExp(r'^\d+/\d+\s+[A-Z ]+$').hasMatch(widget.data ?? ''),
+        ),
+        findsNothing,
       );
-      expect(
-        tester.getRect(identityFinder).top - tester.getRect(cardFinder).top,
-        lessThan(18),
-      );
-      expect(
-        tester.getRect(bingoHeader).top - tester.getRect(positionFinder).bottom,
-        lessThan(60),
-      );
-      expect(
-        tester.getRect(positionFinder).right,
-        closeTo(tester.getRect(cardFinder).right - 9, 1),
-      );
-    }
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            RegExp(r'^\d+/\d+\s+[A-Z ]+$').hasMatch(widget.data ?? ''),
-      ),
-      findsNothing,
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('two owned tickets both render before the game starts', (
     tester,
@@ -2371,7 +2301,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('validated claim locks only its ticket Bingo button', (
+  testWidgets('validated prize claim locks only that ticket and prize', (
     tester,
   ) async {
     final controller = await mount(
@@ -2475,10 +2405,93 @@ void main() {
             find.byKey(const ValueKey('ticket-bingo-button-101')),
           )
           .onPressed,
-      isNotNull,
+      isNull,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('same-ball tie candidate can claim after game closes', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 21, initialStatus: 'CLOSED');
+    final tiedTicket = ticket(id: 101, eligibleClaimPatterns: const ['LINE']);
+    final laterTicket = ticket(id: 102, eligibleClaimPatterns: const []);
+    controller.state = state(21, status: 'CLOSED', ownedCount: 2).copyWith(
+      session: game(
+        status: 'CLOSED',
+        allowMultipleWinnersPerPrize: true,
+        ticketCount: 2,
+      ),
+      allTickets: [tiedTicket, laterTicket],
+      ticketPage: PageResult(
+        content: [tiedTicket, laterTicket],
+        page: 0,
+        size: 10,
+        totalElements: 2,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('ticket-bingo-button-101')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('ticket-bingo-button-102')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'claiming one prize keeps ticket Bingo action available for other patterns',
+    (tester) async {
+      final controller = await mount(tester, count: 21);
+      final lineClaim = WinClaimRecord.fromJson({
+        'id': 903,
+        'ticketId': 101,
+        'sessionId': 42,
+        'claimantId': 7,
+        'claimedPattern': 'LINE',
+        'status': 'PENDING_REVIEW',
+        'serverValidationPassed': true,
+        'playerInitiated': true,
+        'drawSequenceSnapshot': 20,
+      });
+      controller.state = state(21).copyWith(
+        session: game(configuredPatterns: const ['LINE', 'FULL_HOUSE']),
+        claimPage: PageResult(
+          content: [lineClaim],
+          page: 0,
+          size: 20,
+          totalElements: 1,
+          totalPages: 1,
+          first: true,
+          last: true,
+        ),
+      );
+      await tester.pump();
+
+      final bingoButton = find.byKey(const ValueKey('ticket-bingo-button-101'));
+      expect(controller.state.session?.configuredPatterns, [
+        'LINE',
+        'FULL_HOUSE',
+      ]);
+      expect(tester.widget<FilledButton>(bingoButton).onPressed, isNotNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('live play scrolls tickets and keeps details in a sheet', (
     tester,

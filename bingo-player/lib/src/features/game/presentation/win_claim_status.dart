@@ -5,6 +5,7 @@ String localizedWinClaimStatus(
   AppLocalizations localizations,
   WinClaimRecord claim,
 ) {
+  final validationCode = claim.serverValidationCode?.toUpperCase();
   switch (claim.prizeStatus?.toUpperCase()) {
     case 'SETTLED':
       return localizations.prizePaid;
@@ -20,8 +21,11 @@ String localizedWinClaimStatus(
           ? localizations.statusPending
           : localizations.claimPatternApproved,
     'REJECTED' => localizations.claimPatternRejected,
-    'FAILED_SERVER_VALIDATION' => localizations.claimPatternFailed,
-    'DISQUALIFIED' => localizations.claimPatternFailed,
+    'FAILED_SERVER_VALIDATION' =>
+      validationCode == 'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS'
+          ? localizations.claimPatternDisqualified
+          : localizations.claimPatternFailed,
+    'DISQUALIFIED' => localizations.claimPatternDisqualified,
     'EXPIRED' => localizations.prizeExpired,
     'VOID' => localizations.prizeVoid,
     _ => localizations.statusPending,
