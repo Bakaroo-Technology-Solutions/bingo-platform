@@ -38,6 +38,13 @@ spring:
             required: true
 
 logging:
+  file:
+    name: ${LOG_FILE:logs/bingo-backend.log}
+  logback:
+    rollingpolicy:
+      max-file-size: ${LOG_FILE_MAX_SIZE:10MB}
+      max-history: ${LOG_FILE_MAX_HISTORY:14}
+      total-size-cap: ${LOG_FILE_TOTAL_SIZE_CAP:1GB}
   level:
     root: ${LOG_LEVEL_ROOT:INFO}
     com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:INFO}

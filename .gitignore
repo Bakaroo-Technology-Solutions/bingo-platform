@@ -35,6 +35,7 @@ target/
 /support-tickets-verification.png
 .tmp/
 *.log
+/bingo-backend/logs/
 
 # Generated builds, dependencies and tool caches in every project
 build/
