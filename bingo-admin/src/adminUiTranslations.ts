@@ -1444,7 +1444,7 @@ export const adminUiTranslations = {
   "Win claims": "የሽልማት ጥያቄዎች",
   "Unclaimed eligible wins": "ያልተጠየቁ ብቁ ድሎች",
   "Your account is authenticated but does not have a required admin role.": "መለያዎ ተረጋግጧል፣ ግን የሚያስፈልገው የአስተዳዳሪ ሚና የለውም።",
-  "A password will be generated automatically and emailed to the new user.": "ለአዲሱ ተጠቃሚ የይለፍ ቃል በራስ-ሰር ይፈጠራልና በኢሜይል ይላካል።",
+  "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.": "የመጀመሪያ የሰራተኛ ሚናዎች እስኪመደቡና የሚያስፈልጉ ገለልተኛ ማጽደቆች እስኪጠናቀቁ ድረስ መለያው በመጠባበቅ ላይ ይቆያል። ከዚያ የማግበሪያ ማገናኛ ለተጠቃሚው በኢሜይል ይላካል።",
   "A player receipt or review note is not payment evidence. Use an independently reconciled bank statement entry.": "የተጫዋች ደረሰኝ ወይም የግምገማ ማስታወሻ የክፍያ ማስረጃ አይደለም። በግል የተረጋገጠ የባንክ መግለጫ መዝገብ ይጠቀሙ።",
   "Enter the same payment reference submitted by the player. A match will credit the deposit.": "ተጫዋቹ ያስገባውን ተመሳሳይ የክፍያ ማጣቀሻ ያስገቡ። ከተዛመደ ተቀማጩ ይገባል።",
   APPROVE: "አጽድቅ",

@@ -197,6 +197,37 @@ describe("AdminUsersPage", () => {
     });
   }, 20000);
 
+  it("explains that the activation link follows initial role provisioning in English and Amharic", async () => {
+    adminUsersMock.mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 20,
+      totalElements: 0,
+      totalPages: 0,
+      first: true,
+      last: true,
+    });
+
+    const user = userEvent.setup();
+    render(<AdminUsersPage />, { wrapper: createWrapper() });
+    await user.click(
+      await screen.findByRole("button", { name: "Create admin user" }),
+    );
+
+    const englishMessage =
+      "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.";
+    expect(await screen.findByText(englishMessage)).toBeInTheDocument();
+
+    await act(async () => {
+      await i18n.changeLanguage("am");
+    });
+    expect(
+      screen.getByText(
+        "የመጀመሪያ የሰራተኛ ሚናዎች እስኪመደቡና የሚያስፈልጉ ገለልተኛ ማጽደቆች እስኪጠናቀቁ ድረስ መለያው በመጠባበቅ ላይ ይቆያል። ከዚያ የማግበሪያ ማገናኛ ለተጠቃሚው በኢሜይል ይላካል።",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("rejects empty and invalid create-form values without calling a mutation", async () => {
     adminUsersMock.mockResolvedValue({
       content: [],

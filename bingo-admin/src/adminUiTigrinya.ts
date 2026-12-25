@@ -1468,7 +1468,7 @@ export const adminUiTigrinya = {
   "Email cannot be changed after account creation.": "ሕሳብ ምስ ተፈጥረ ኢመይል ክቕየር ኣይክእልን።",
   "Phone number (optional)": "ቁጽሪ ተሌፎን (ኣማራጺ)",
   "Leave blank or enter exactly 10 digits.": "ጥርሑ ግደፎ ወይ ብትኽክል 10 ኣሃዛት ኣእቱ።",
-  "A password will be generated automatically and emailed to the new user.": "መሕለፊ ቃል ብኣውቶማቲክ ክፍጠርን ናብ ሓድሽ ተጠቃሚ ብኢመይል ክለኣኽን እዩ።",
+  "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.": "እቲ ሕሳብ ቀዳሞት ተራታት ሰራሕተኛታት ክሳብ ዝምደቡን ዝድለዩ ናጻ ምጽዳቓት ክሳብ ዝዛዘሙን ኣብ ትጽቢት ይጸንሕ። ድሕሪኡ ሊንክ ምንቃሕ ብኢመይል ናብቲ ተጠቃሚ ክለኣኽ እዩ።",
   "You cannot change your own account status.": "ኩነታት ናይ ባዕልኻ ሕሳብ ክትቅይር ኣይትኽእልን።",
   "Status stays pending until the invited user activates the account.": "እቲ ዕዱም ተጠቃሚ ክሳብ ሕሳቡ ዘንቅሕ ኩነታቱ ብጽበት ይጸንሕ።",
   "Disabled accounts are permanently deactivated and cannot be reactivated.": "ዝተሰናኸሉ ሕሳባት ብቐዋሚ ይእገዱ፤ ዳግም ክንቅሑ ኣይክእሉን።",

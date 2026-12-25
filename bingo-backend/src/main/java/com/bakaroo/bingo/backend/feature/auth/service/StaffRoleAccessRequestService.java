@@ -174,6 +174,7 @@ public class StaffRoleAccessRequestService {
         List<StaffRole> matchingRoles = roles.findAllById(proposedRoleKeys);
         if (matchingRoles.size() != proposedRoleKeys.size()) {
             finishStale(request, approver, target, "REQUESTED_ROLE_REMOVED", decisionReason, correlationId);
+            onboardingService.issueActivationIfReady(target);
             return findResponse(requestId);
         }
         target.replaceStaffRoles(Set.copyOf(matchingRoles));

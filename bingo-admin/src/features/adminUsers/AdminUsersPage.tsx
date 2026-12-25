@@ -603,7 +603,7 @@ export function AdminUsersPage() {
                     {!selectedUser ? (
                       <Alert severity="info">
                         {t(
-                          "A password will be generated automatically and emailed to the new user.",
+                          "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.",
                         )}
                       </Alert>
                     ) : null}
