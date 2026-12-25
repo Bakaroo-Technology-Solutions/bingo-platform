@@ -215,7 +215,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
-            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': '',
         }
         for minimum, maximum in [('', '5000.00'), ('10.001', '5000.00'), ('20.00', '10.00')]:
             invalid_policy = subprocess.run([sys.executable, str(AWS / 'validate-config.py')],
@@ -284,7 +284,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
             'APP_EMAIL_PROVIDER': 'smtp',
             'SPRING_MAIL_USERNAME': 'test@example.invalid',
-            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': '',
         }
         test_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -347,7 +347,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
             'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
             'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
-            'ADMIN_BOOTSTRAP_EMAILS': 'test-admin@example.invalid',
+            'ADMIN_BOOTSTRAP_EMAILS': '',
         }
         missing_provider = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
@@ -398,80 +398,96 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             'ADMIN_BOOTSTRAP_IDENTITY_VERIFICATION_REFERENCE': 'IDV-001',
             'ADMIN_BOOTSTRAP_APPROVAL_REFERENCE': 'CHG-001',
         }
-        environments = [
-            {
-                **base_env,
-                'DEPLOY_ENVIRONMENT': 'test',
-                'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
-                'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
-                'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
-                'PUBLIC_SITE_INDEXABLE': 'false',
-                'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
-                'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
-                'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
-            },
-            base_env,
-        ]
-        for environment in environments:
-            with self.subTest(environment=environment['DEPLOY_ENVIRONMENT']):
-                success = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **environment),
-                    capture_output=True, text=True,
-                )
-                self.assertEqual(success.returncode, 0, success.stderr)
+        success = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **base_env),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(success.returncode, 0, success.stderr)
 
-                ordinary_restart = {
-                    **environment,
-                    'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'false',
-                    'ADMIN_BOOTSTRAP_EMAILS': '',
-                }
-                ordinary_result = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **ordinary_restart),
-                    capture_output=True, text=True,
-                )
-                self.assertEqual(ordinary_result.returncode, 0, ordinary_result.stderr)
+        ordinary_restart = {
+            **base_env,
+            'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'false',
+            'ADMIN_BOOTSTRAP_EMAILS': '',
+        }
+        ordinary_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **ordinary_restart),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(ordinary_result.returncode, 0, ordinary_result.stderr)
 
-                missing_emails = {**environment, 'ADMIN_BOOTSTRAP_EMAILS': ''}
-                missing_result = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **missing_emails),
-                    capture_output=True, text=True,
-                )
-                self.assertNotEqual(missing_result.returncode, 0)
-                self.assertIn('requires exactly one valid ADMIN_BOOTSTRAP_EMAILS', missing_result.stderr)
+        missing_emails = {**base_env, 'ADMIN_BOOTSTRAP_EMAILS': ''}
+        missing_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **missing_emails),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(missing_result.returncode, 0)
+        self.assertIn('requires exactly one valid ADMIN_BOOTSTRAP_EMAILS', missing_result.stderr)
 
-                invalid_emails = {**environment, 'ADMIN_BOOTSTRAP_EMAILS': 'valid@example.invalid,bad-address'}
-                invalid_result = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **invalid_emails),
-                    capture_output=True, text=True,
-                )
-                self.assertNotEqual(invalid_result.returncode, 0)
-                self.assertIn('exactly one valid ADMIN_BOOTSTRAP_EMAILS', invalid_result.stderr)
+        invalid_emails = {**base_env, 'ADMIN_BOOTSTRAP_EMAILS': 'valid@example.invalid,bad-address'}
+        invalid_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **invalid_emails),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(invalid_result.returncode, 0)
+        self.assertIn('exactly one valid ADMIN_BOOTSTRAP_EMAILS', invalid_result.stderr)
 
-                multiple_emails = {
-                    **environment,
-                    'ADMIN_BOOTSTRAP_EMAILS': 'first@example.invalid,second@example.invalid',
-                }
-                multiple_result = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **multiple_emails),
-                    capture_output=True, text=True,
-                )
-                self.assertNotEqual(multiple_result.returncode, 0)
+        multiple_emails = {
+            **base_env,
+            'ADMIN_BOOTSTRAP_EMAILS': 'first@example.invalid,second@example.invalid',
+        }
+        multiple_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **multiple_emails),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(multiple_result.returncode, 0)
 
-                same_operators = {
-                    **environment,
-                    'ADMIN_BOOTSTRAP_APPROVER': 'DEPLOYMENT-OPERATOR',
-                }
-                same_result = subprocess.run(
-                    [sys.executable, str(AWS / 'validate-config.py')],
-                    env=dict(os.environ, **same_operators),
-                    capture_output=True, text=True,
-                )
-                self.assertNotEqual(same_result.returncode, 0)
+        same_operators = {
+            **base_env,
+            'ADMIN_BOOTSTRAP_APPROVER': 'DEPLOYMENT-OPERATOR',
+        }
+        same_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **same_operators),
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(same_result.returncode, 0)
+
+        test_environment = {
+            **base_env,
+            'DEPLOY_ENVIRONMENT': 'test',
+            'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
+            'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
+            'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
+            'PUBLIC_SITE_INDEXABLE': 'false',
+            'CORS_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+            'WEBSOCKET_ALLOWED_ORIGINS': 'https://admin.test.bingo.bakaroo.com,https://test.bingo.bakaroo.com',
+            'ADMIN_ACCOUNT_ACTIVATION_URL': 'https://admin.test.bingo.bakaroo.com/activate-account',
+            'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'false',
+            'ADMIN_BOOTSTRAP_EMAILS': '',
+        }
+        test_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **test_environment),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(test_result.returncode, 0, test_result.stderr)
+        for setting in (
+            {'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'true'},
+            {'ADMIN_BOOTSTRAP_RECOVERY_ENABLED': 'true'},
+            {'ADMIN_BOOTSTRAP_EMAILS': 'qa-admin@example.invalid'},
+        ):
+            invalid_test = subprocess.run(
+                [sys.executable, str(AWS / 'validate-config.py')],
+                env=dict(os.environ, **{**test_environment, **setting}),
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(invalid_test.returncode, 0)
+            self.assertIn('disabled outside DEPLOY_ENVIRONMENT=prod', invalid_test.stderr)
 
     def test_bootstrap_invitation_recovery_requires_separate_authorization(self):
         base = {
@@ -617,6 +633,9 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn("'ADMIN_BOOTSTRAP_EMAILS':''", backend_deployment)
         self.assertIn("'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'false'", backend_deployment)
         self.assertIn("settings['DEPLOY_ENVIRONMENT']=os.environ['DEPLOY_ENVIRONMENT']", (ROOT / 'deployment/aws/deploy-backend.sh').read_text())
+        deployment_checklist = (ROOT / 'deployment-steps.txt').read_text()
+        self.assertIn('leave `ADMIN_BOOTSTRAP_EMAILS` empty in both Environments', deployment_checklist)
+        self.assertNotIn('bootstrap runs automatically on backend deployments', deployment_checklist)
 
     def test_local_launcher_reads_database_credentials_from_config(self):
         launcher = (ROOT / 'deployment/deploy-local.sh').read_text()

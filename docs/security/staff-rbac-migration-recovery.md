@@ -10,7 +10,9 @@ failed preflight or post-migration check must stop the deployment.
   Production initialization is disabled by default and requires an explicitly
   approved, one-recipient bootstrap. V164 records completion and authorization
   evidence in `staff_admin_initial_bootstrap`; normal deployments do not need
-  `ADMIN_BOOTSTRAP_EMAILS`. QA initialization uses its separately guarded
+  `ADMIN_BOOTSTRAP_EMAILS`. Deployment validation and the production bootstrap
+  runner reject production bootstrap/recovery controls and recipient lists in
+  the `test` lane. QA initialization uses its separately guarded
   `app.qa.bootstrap` flow.
 - An existing database must retain at least one active `STAFF` account with an
   active `SYSTEM_ADMIN` role and effective `ADMIN_ROLE_MANAGE` permission.

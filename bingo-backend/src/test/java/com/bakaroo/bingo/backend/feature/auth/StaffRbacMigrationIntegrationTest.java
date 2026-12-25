@@ -100,11 +100,11 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         var runnerOne = new DeploymentAdminBootstrapRunner(
                 adminBootstrap, true, "fresh-rbac-admin@example.test", "bootstrap-operator",
                 "independent-approver", "IDV-STAFF-001", "CHG-BOOTSTRAP-001",
-                false, "", "", "", "", "");
+                false, "", "", "", "", "", "prod");
         var runnerTwo = new DeploymentAdminBootstrapRunner(
                 adminBootstrap, true, "fresh-rbac-admin@example.test", "bootstrap-operator",
                 "independent-approver", "IDV-STAFF-001", "CHG-BOOTSTRAP-001",
-                false, "", "", "", "", "");
+                false, "", "", "", "", "", "prod");
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> first = executor.submit(() -> runnerOne.run(new DefaultApplicationArguments()));
             Future<?> second = executor.submit(() -> runnerTwo.run(new DefaultApplicationArguments()));
@@ -141,7 +141,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         var recoveryRunner = new DeploymentAdminBootstrapRunner(
                 adminBootstrap, false, "", "", "", "", "", true,
                 "incident-operator", "independent-approver", "IDV-RECOVERY-001",
-                "INC-RECOVERY-001", "Expired initial administrator invitation");
+                "INC-RECOVERY-001", "Expired initial administrator invitation", "prod");
         recoveryRunner.run(new DefaultApplicationArguments());
         User recoveredAdmin = users.findById(initialAdmin.getId()).orElseThrow();
         assertThat(recoveredAdmin.getStatus()).isEqualTo(AccountStatus.PENDING);
@@ -165,7 +165,10 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         new DeploymentAdminBootstrapRunner(
                 adminBootstrap, true, "changed-email@example.test,invalid", "another-operator",
                 "another-approver", "IDV-STAFF-002", "CHG-BOOTSTRAP-002",
-                false, "", "", "", "", "").run(new DefaultApplicationArguments());
+                false, "", "", "", "", "", "prod").run(new DefaultApplicationArguments());
+        assertThat(users.count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_initial_bootstrap where singleton_id=1", Integer.class)).isEqualTo(1);
         cleanable.clean();
 
         Flyway beforeRoles = flyway("151");
@@ -381,6 +384,29 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from staff_admin_bootstrap_recovery_audit", Integer.class)).isZero();
         assertThat(jdbc.queryForObject(
                 "select count(*) from staff_rbac_initial_dual_control_recovery", Integer.class)).isZero();
+        long dualControlTarget = insertStaffIdentity("dual-control-recovery@example.test");
+        String dualControlEvidenceInsert = """
+                insert into staff_rbac_initial_dual_control_recovery
+                    (singleton_id, target_user_id, authorized_operator, approving_operator,
+                     identity_verification_reference, approval_reference, reason, database_actor,
+                     previous_security_token_version, resulting_security_token_version, created_at)
+                values (1, ?, 'recovery-operator', 'independent-approver', 'IDV-DUAL-001',
+                        'CHG-DUAL-001', 'Establish initial dual control', 'integration-runner',
+                        0, 1, current_timestamp(6))
+                """;
+        jdbc.update(dualControlEvidenceInsert, dualControlTarget);
+        assertThatThrownBy(() -> jdbc.update(dualControlEvidenceInsert, dualControlTarget))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                update staff_rbac_initial_dual_control_recovery
+                set reason='Repeated recovery'
+                where singleton_id=1
+                """)).hasRootCauseMessage("Initial dual-control recovery evidence is immutable");
+        assertThatThrownBy(() -> jdbc.update(
+                "delete from staff_rbac_initial_dual_control_recovery where singleton_id=1"))
+                .hasRootCauseMessage("Initial dual-control recovery evidence is immutable");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_rbac_initial_dual_control_recovery", Integer.class)).isEqualTo(1);
         cleanable.clean();
     }
 

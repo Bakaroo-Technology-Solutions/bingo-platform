@@ -8,6 +8,11 @@
 
 System role templates are seeded by `V152__introduce_staff_permission_roles.sql` and mirrored by `StaffRoleTemplate`. `V154` adds the dedicated system-health permission to `SYSTEM_ADMIN`; `V155` grants report visibility to operational templates. The protected `SYSTEM_ADMIN` mapping must equal its 24-permission application template; it does not receive financial transaction or accounting-maintenance permissions. Initial production bootstrap is disabled by default, accepts one new identity only on an empty fresh database, and records its independently authorized completion in V164. It does not promote existing accounts or run again on restarts.
 
+The deployment validator and bootstrap runner both reject production bootstrap,
+recovery, and recipient-list settings in the `test` lane. QA accounts use the
+separate guarded QA bootstrap; ordinary deployments leave production bootstrap
+disabled and do not configure `ADMIN_BOOTSTRAP_EMAILS`.
+
 | Template | Intended scope |
 |---|---|
 | `SYSTEM_ADMIN` | Staff/role administration, audit, player-app and scheduler administration |
@@ -87,10 +92,10 @@ Before rollout:
 
 ## Validation evidence
 
-- Current backend compile and focused bootstrap/RBAC tests — **passed**; `DeploymentAdminBootstrapServiceTest`, `DeploymentAdminBootstrapRunnerTest`, `StaffRbacInitializationValidationRunnerTest`, and `StaffRbacMigrationSafetyCallbackTest` ran 18 tests with 0 failures/errors/skips. Maven also compiled all 172 backend test sources.
+- Current backend compile and focused bootstrap/RBAC tests — **passed**; `DeploymentAdminBootstrapServiceTest`, `DeploymentAdminBootstrapRunnerTest`, `StaffRoleServiceAuthorizationTest`, `StaffRbacInitializationValidationRunnerTest`, and `StaffRbacMigrationSafetyCallbackTest` ran 29 tests with 0 failures/errors/skips. Maven also compiled all 173 backend test sources.
 - Deployment workflow/configuration tests — **30 passed, 0 failures, 3 skipped** using `python deployment/aws/tests/test_selective_deployment.py`.
 - `git diff --check` — **passed**.
-- Current `StaffRbacMigrationIntegrationTest` and `DeploymentAdminBootstrapIntegrationTest` — **not run**. The isolated MySQL URL, username, and password are not configured in this environment; no database was accessed.
+- Current `StaffRbacMigrationIntegrationTest` and `DeploymentAdminBootstrapIntegrationTest` — **not run** in this task. These guarded destructive rehearsals require an explicitly approved disposable MySQL schema; no database was accessed. The migration test now also checks that initial dual-control recovery evidence cannot be replayed or changed.
 - An earlier pre-V164 migration rehearsal passed on an isolated local MySQL 8.0.36 instance. It exercised V156/V158 partial-DDL guard and retry, migration mapping, identity and financial/audit preservation, token invalidation, login, and dashboard access. It does not verify the current V164 bootstrap/recovery behavior.
 - The earlier integration fixture's sanitized reconciliation was synthetic test data, not a count of deployed accounts.
 - The real account `kirshipay+admin@gmail.com` and any existing support accounts have not been queried or verified. No production or QA database was accessed.

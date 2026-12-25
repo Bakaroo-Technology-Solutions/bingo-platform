@@ -30,6 +30,7 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
     private final String recoveryIdentityVerificationReference;
     private final String recoveryApprovalReference;
     private final String recoveryReason;
+    private final String deploymentEnvironment;
 
     public DeploymentAdminBootstrapRunner(DeploymentAdminBootstrapService service,
             @Value("${ADMIN_INITIAL_BOOTSTRAP_ENABLED:false}") boolean initialBootstrapEnabled,
@@ -43,7 +44,8 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
             @Value("${ADMIN_BOOTSTRAP_RECOVERY_APPROVER:}") String recoveryApprover,
             @Value("${ADMIN_BOOTSTRAP_RECOVERY_IDENTITY_VERIFICATION_REFERENCE:}") String recoveryIdentityVerificationReference,
             @Value("${ADMIN_BOOTSTRAP_RECOVERY_APPROVAL_REFERENCE:}") String recoveryApprovalReference,
-            @Value("${ADMIN_BOOTSTRAP_RECOVERY_REASON:}") String recoveryReason) {
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_REASON:}") String recoveryReason,
+            @Value("${DEPLOY_ENVIRONMENT:}") String deploymentEnvironment) {
         this.service = service;
         this.initialBootstrapEnabled = initialBootstrapEnabled;
         this.emails = emails;
@@ -57,10 +59,16 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
         this.recoveryIdentityVerificationReference = recoveryIdentityVerificationReference;
         this.recoveryApprovalReference = recoveryApprovalReference;
         this.recoveryReason = recoveryReason;
+        this.deploymentEnvironment = deploymentEnvironment;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!"prod".equalsIgnoreCase(deploymentEnvironment.trim())
+                && (initialBootstrapEnabled || recoveryEnabled || !emails.isBlank())) {
+            throw new IllegalStateException(
+                    "Production administrator bootstrap controls must be disabled outside DEPLOY_ENVIRONMENT=prod.");
+        }
         if (initialBootstrapEnabled && recoveryEnabled) {
             throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
         }

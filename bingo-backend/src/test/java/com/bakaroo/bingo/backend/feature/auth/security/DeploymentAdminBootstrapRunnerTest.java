@@ -78,14 +78,32 @@ class DeploymentAdminBootstrapRunnerTest {
         assertThrows(IllegalStateException.class, () -> new DeploymentAdminBootstrapRunner(
                 service, true, "admin@example.test", "bootstrap-operator", "security-approver",
                 "IDV-1", "CHG-1", true, "recovery-operator", "independent-approver",
-                "IDV-2", "INC-2", "Expired initial invitation").run(null));
+                "IDV-2", "INC-2", "Expired initial invitation", "prod").run(null));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void productionBootstrapControlsAndRecipientAreRejectedOutsideProduction() {
+        assertThrows(IllegalStateException.class,
+                () -> runner(true, "admin@example.test", false, "test").run(null));
+        assertThrows(IllegalStateException.class,
+                () -> runner(false, "", true, "test").run(null));
+        assertThrows(IllegalStateException.class,
+                () -> runner(false, "admin@example.test", false, "test").run(null));
+        assertThrows(IllegalStateException.class,
+                () -> runner(true, "admin@example.test", false, "").run(null));
         verifyNoInteractions(service);
     }
 
     private DeploymentAdminBootstrapRunner runner(boolean initialEnabled, String emails, boolean recoveryEnabled) {
+        return runner(initialEnabled, emails, recoveryEnabled, "prod");
+    }
+
+    private DeploymentAdminBootstrapRunner runner(
+            boolean initialEnabled, String emails, boolean recoveryEnabled, String deploymentEnvironment) {
         return new DeploymentAdminBootstrapRunner(
                 service, initialEnabled, emails, "bootstrap-operator", "security-approver",
                 "IDV-1", "CHG-1", recoveryEnabled, "recovery-operator", "independent-approver",
-                "IDV-2", "INC-2", "Expired initial invitation");
+                "IDV-2", "INC-2", "Expired initial invitation", deploymentEnvironment);
     }
 }

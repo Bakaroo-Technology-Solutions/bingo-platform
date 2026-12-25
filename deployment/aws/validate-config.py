@@ -66,6 +66,16 @@ if initial_bootstrap_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_INITIAL_BOOTSTRAP_ENABLED must be true or false')
 if recovery_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_BOOTSTRAP_RECOVERY_ENABLED must be true or false')
+if deployment_environment != 'prod':
+    if initial_bootstrap_enabled == 'true' or recovery_enabled == 'true':
+        raise SystemExit(
+            'Production administrator bootstrap and recovery controls are disabled outside DEPLOY_ENVIRONMENT=prod'
+        )
+    if os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').strip():
+        raise SystemExit(
+            'Production administrator bootstrap is disabled outside DEPLOY_ENVIRONMENT=prod; '
+            'ADMIN_BOOTSTRAP_EMAILS must be empty'
+        )
 if initial_bootstrap_enabled == 'true' and recovery_enabled == 'true':
     raise SystemExit('Initial administrator bootstrap and invitation recovery cannot run together')
 

@@ -65,7 +65,10 @@ Once an active administrator is available, use the normal authorized resend
 operation.
 
 The `test` environment uses its separate, explicitly guarded QA bootstrap flow;
-production bootstrap controls must remain disabled there. Existing production
+production bootstrap controls and `ADMIN_BOOTSTRAP_EMAILS` must remain disabled
+or empty there. Both deployment validation and the application runner reject
+production bootstrap/recovery settings in the test lane, even though that lane
+uses the `prod` Spring profile. Existing production
 installations—including the designated
 `kirshipay+admin@gmail.com` identity—must use the existing account and audited
 RBAC recovery procedures. Do not delete, recreate, promote, or change existing
