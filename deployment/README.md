@@ -149,6 +149,13 @@ different CSV path. It requires a pinned server host key, uses only SSH plus
 standard Ubuntu `/proc` and `systemctl` metrics, and does not install agents or
 change the server.
 
+## CloudWatch Agent
+
+`aws/cloudwatch-agent-production.json` is for the production host only. Apply
+it to `/opt/bingo`; do not install or start the CloudWatch Agent for the test
+host at `/opt/bingotest`. The backend log source is
+`/opt/bingo/logs/bingo-backend.log`.
+
 ## Verification and recovery
 
 Follow the deployment run's health checks and inspect sanitized systemd logs

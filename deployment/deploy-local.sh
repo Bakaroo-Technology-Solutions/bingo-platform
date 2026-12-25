@@ -124,6 +124,11 @@ import urllib.request
 
 root, jar = sys.argv[1:]
 processes = []
+backend_dir = Path(root) / "bingo-backend"
+log_file = Path(os.environ.get("LOG_FILE", "logs/bingo-backend.log"))
+if not log_file.is_absolute():
+    log_file = backend_dir / log_file
+log_file.parent.mkdir(parents=True, exist_ok=True)
 
 def stop(signum, frame):
     raise KeyboardInterrupt
@@ -143,7 +148,8 @@ try:
         "--spring.jpa.hibernate.ddl-auto=validate",
         "--app.cors.allowed-origins=http://localhost:3000,http://127.0.0.1:3000",
         "--app.websocket.allowed-origins=http://localhost:3000,http://127.0.0.1:3000",
-    ], cwd=Path(root) / "bingo-backend", start_new_session=True))
+        "--logging.file.name=" + str(log_file),
+    ], cwd=backend_dir, start_new_session=True))
     health_url = "http://127.0.0.1:8080/actuator/health"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + 120

@@ -38,6 +38,8 @@ management:
       show-details: never
 
 logging:
+  file:
+    name: ${LOG_FILE:/opt/bingo/logs/bingo-backend.log}
   level:
     root: ${LOG_LEVEL_ROOT:INFO}
     com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:INFO}
@@ -46,6 +48,7 @@ logging:
   structured:
     format:
       console: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:logstash}
+      file: ${LOGGING_STRUCTURED_FORMAT_FILE:logstash}
     json:
       add:
         service: bingo-backend
