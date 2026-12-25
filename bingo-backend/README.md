@@ -178,17 +178,20 @@ intervals resume. Scheduler checks run every second to honor that timing.
 
 ## Troubleshooting and application logs
 
-The backend writes logs to the console (`stdout`/`stderr`) and does not create
-application log files. Running `mvn spring-boot:run` prints them in that
-terminal; a local background launcher may redirect them to its own files.
-Production runs under systemd with `StandardOutput=journal` and
-`StandardError=journal`; use `journalctl -u bingo-backend` to read logs. Log
-rotation and retention are provided by journald/host operations, not the app.
-Keep deployment retention aligned with the service's operational and privacy
-requirements.
+The backend writes to the console (`stdout`/`stderr`) and to a rolling log file.
+When launched with `deployment/deploy-local.sh`, the file is
+`bingo-backend/logs/bingo-backend.log`; `mvn spring-boot:run` uses
+`logs/bingo-backend.log` relative to the backend module. Set `LOG_FILE` to
+choose another path. Production writes to `/opt/bingo/logs/bingo-backend.log`
+(the test deployment uses its matching `/opt/bingotest/logs` directory). The
+systemd journal remains available with `journalctl -u bingo-backend`.
+
+The app rotates files at 10 MB, retains 14 archives, and caps total log-file
+storage at 1 GB. Override these limits with `LOG_FILE_MAX_SIZE`,
+`LOG_FILE_MAX_HISTORY`, and `LOG_FILE_TOTAL_SIZE_CAP`.
 
 Local logs use readable timestamped lines. The `prod` profile emits structured
-Logstash-compatible JSON to the console. Both formats include service,
+Logstash-compatible JSON to the console and file. Both formats include service,
 environment, severity, and correlation ID. Request records add operation,
 outcome, method, sanitized route, status, and duration. Successful API reads
 and writes are INFO so ordinary business requests are searchable at the
