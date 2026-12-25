@@ -30,22 +30,55 @@ V156 migrates only the explicitly designated legacy ADMIN identity and
 unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
 ADMIN, conflicting staff-role, and LEDGER_APPLY assignments are retained in
 `legacy_staff_role_migration_review` for explicit review; they are not granted
-replacement privileges automatically. On a fresh database, the designated
-account is provisioned only through the existing `ADMIN_BOOTSTRAP_EMAILS`
-activation flow. The migration increments affected security token versions.
+replacement privileges automatically. On an existing database, preserve the
+designated `kirshipay+admin@gmail.com` identity and use normal role approval or
+the separately authorized recovery runbook; deployment email settings never
+promote an existing account. The migration increments affected security token
+versions.
 
 V158 adds an explicit `OPEN`/`RESOLVED` review lifecycle, records whether the
 database was empty before staff bootstrap, and creates the recovery audit
-table. Before V156, the Flyway callback reports sanitized counts and, in
-production and QA, blocks an existing database if neither an active authorized
-SYSTEM_ADMIN nor the active unambiguous designated legacy ADMIN can retain
-access. It also stops on incomplete prerequisite tables or partial V156 DDL.
-After V158 it reconciles the V153 snapshot against role assignments and review
-rows, checks the protected role mappings against the application catalog, and
-verifies an existing installation has an active authorized administrator.
-Production and QA repeat this validation after their explicit bootstrap
-runner; a fresh production installation must have an allowlisted activation
-account before startup completes.
+table. Before V156, the Flyway callback checks the frozen V155 permission and
+protected-role catalog, reports sanitized counts, and, in production and QA,
+blocks an existing database if neither an active authorized SYSTEM_ADMIN nor
+the active unambiguous designated legacy ADMIN can retain access. It also
+stops on incomplete prerequisite tables or partial V156 DDL.
+
+V162 stores immutable per-account evidence of the V156 migration. It copies
+the original legacy roles, inferred migration mapping or review outcome, V156
+completion time, and the review state captured when evidence is recorded.
+Successful migration is inferred from the V156 mapping rules and preserved
+review record—not from current staff assignments, status, or identity fields.
+The evidence table has update/delete guards. Its forward migration can resume
+after compatible partial DDL; malformed partial objects require investigation
+before Flyway repair.
+
+After V162, Flyway validates the evidence against the V153 snapshot and review
+records, checks the protected role mappings against the current application
+catalog, and verifies current authorization invariants. Review resolution fields
+are mutable operational state; the immutable evidence retains the state captured
+when V162 ran and is not compared to later resolutions. Production and QA repeat
+only the current authorization validation after their bootstrap flows. Runtime
+startup does not reconcile historical mappings against current role assignments,
+so later role changes, revocation, suspension, or replacement of the designated
+administrator do not rewrite or invalidate the migration record.
+
+V164 adds an immutable singleton record for explicitly authorized initial
+production administrator provisioning, append-only evidence for recovery of an
+expired initial activation invitation, and a singleton marker for initial
+dual-control recovery. The production runner accepts exactly one initial
+recipient only when explicitly enabled on a fresh empty database, locks the
+durable initialization row to serialize application instances, verifies the
+exact protected `SYSTEM_ADMIN` template, and records distinct operator and
+approver identities, verification/approval references, and the permission
+fingerprint. Once that record exists, later deployments ignore the recipient
+configuration and cannot create or promote another administrator. Ordinary
+deployments need no `ADMIN_BOOTSTRAP_EMAILS`; remove bootstrap controls after
+initialization. If the initial pending account's token expires before activation,
+the separate recovery mode only rotates that recorded account's token after
+independent identity verification and approval. Normal additional
+`SYSTEM_ADMIN` assignments remain subject to independent sensitive-role
+approval.
 
 V160 captures the users, assigned roles, identity types, statuses, and legacy
 financial permissions affected by the permission split in
@@ -86,9 +119,11 @@ where review.resolution_status = 'OPEN'
 order by u.id;
 ```
 
-The V158 callback emits a sanitized report with migrated, unresolved, inactive,
-conflicting, unclassified, and invalid-review-row counts. Before enabling Admin
-UAT, independently verify that at least one active staff identity is assigned
+The V162 callback emits sanitized counts from the immutable evidence, including
+migrated and review-required outcomes. Historical review records remain
+available for investigation and are never used to restore roles
+automatically. Before enabling Admin UAT, independently verify that at least
+one active staff identity is assigned
 the active `SYSTEM_ADMIN` role with role-management permission:
 
 ```sql

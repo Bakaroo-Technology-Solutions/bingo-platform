@@ -49,14 +49,16 @@ public class StaffRoleAccessRequestService {
     private final StaffRoleRepository roles;
     private final AuditLogService audit;
     private final ObjectMapper objectMapper;
+    private final StaffAccountOnboardingService onboardingService;
 
     public StaffRoleAccessRequestService(JdbcTemplate jdbc, UserRepository users, StaffRoleRepository roles,
-            AuditLogService audit, ObjectMapper objectMapper) {
+            AuditLogService audit, ObjectMapper objectMapper, StaffAccountOnboardingService onboardingService) {
         this.jdbc = jdbc;
         this.users = users;
         this.roles = roles;
         this.audit = audit;
         this.objectMapper = objectMapper;
+        this.onboardingService = onboardingService;
     }
 
     @Transactional
@@ -120,9 +122,13 @@ public class StaffRoleAccessRequestService {
     public List<StaffRoleAccessRequestResponse> list(BingoUserPrincipal principal) {
         User actor = requireCurrentStaff(principal, false);
         requirePermission(actor, ROLE_ASSIGN);
-        requirePermission(actor, SENSITIVE_ASSIGN);
-        return jdbc.query(responseSelect() + " order by request.submitted_at desc, request.id desc limit 200",
-                this::mapResponse);
+        boolean reviewer = actor.getEffectiveStaffPermissions().contains(SENSITIVE_ASSIGN);
+        String requesterFilter = reviewer ? "" : " where request.requester_user_id=?";
+        String sql = responseSelect() + requesterFilter
+                + " order by request.submitted_at desc, request.id desc limit 200";
+        return reviewer
+                ? jdbc.query(sql, this::mapResponse)
+                : jdbc.query(sql, this::mapResponse, actor.getId());
     }
 
     @Transactional
@@ -135,8 +141,8 @@ public class StaffRoleAccessRequestService {
                 preview.targetUserId(), preview.requesterUserId(), principal.getUser().getId()));
         RequestSnapshot request = findRequest(requestId, true);
         User approver = lockedUsers.get(principal.getUser().getId());
-        User requester = lockedUsers.get(request.requesterUserId());
         User target = lockedUsers.get(request.targetUserId());
+        User requester = lockedUsers.get(request.requesterUserId());
         requireCurrentStaff(approver);
         requirePermission(approver, ROLE_ASSIGN);
         requirePermission(approver, SENSITIVE_ASSIGN);
@@ -150,6 +156,7 @@ public class StaffRoleAccessRequestService {
         String staleReason = validateForApproval(request, requester, target, approver);
         if (staleReason != null) {
             finishStale(request, approver, target, staleReason, decisionReason, correlationId);
+            onboardingService.issueActivationIfReady(target);
             return findResponse(requestId);
         }
 
@@ -204,6 +211,7 @@ public class StaffRoleAccessRequestService {
                         "finalRoleKeys", finalRoleKeys,
                         "finalPermissions", finalPermissions,
                         "securityTokenVersion", saved.getSecurityTokenVersion()));
+        onboardingService.issueActivationIfReady(saved);
         return findResponse(requestId);
     }
 
@@ -217,6 +225,7 @@ public class StaffRoleAccessRequestService {
                 preview.targetUserId(), preview.requesterUserId(), principal.getUser().getId()));
         RequestSnapshot request = findRequest(requestId, true);
         User approver = lockedUsers.get(principal.getUser().getId());
+        User target = lockedUsers.get(request.targetUserId());
         requireCurrentStaff(approver);
         requirePermission(approver, ROLE_ASSIGN);
         requirePermission(approver, SENSITIVE_ASSIGN);
@@ -244,6 +253,53 @@ public class StaffRoleAccessRequestService {
                         "targetUserId", request.targetUserId(),
                         "previousRoleKeys", request.previousRoleKeys(),
                         "proposedRoleKeys", request.proposedRoleKeys()));
+        onboardingService.issueActivationIfReady(target);
+        return findResponse(requestId);
+    }
+
+    @Transactional
+    public StaffRoleAccessRequestResponse cancel(
+            Long requestId, BingoUserPrincipal principal, Long expectedRequestVersion,
+            String reason, String correlationId) {
+        RequestSnapshot preview = findRequest(requestId, false);
+        Map<Long, User> lockedUsers = lockUsers(List.of(
+                preview.targetUserId(), preview.requesterUserId(), principal.getUser().getId()));
+        RequestSnapshot request = findRequest(requestId, true);
+        User actor = lockedUsers.get(principal.getUser().getId());
+        User target = lockedUsers.get(request.targetUserId());
+        requireCurrentStaff(actor);
+        boolean isRequester = actor.getId().equals(request.requesterUserId());
+        if (!isRequester) {
+            requirePermission(actor, ROLE_ASSIGN);
+            requirePermission(actor, SENSITIVE_ASSIGN);
+            requireIndependentReviewer(request, actor);
+        } else {
+            requirePermission(actor, ROLE_ASSIGN);
+        }
+        requirePending(request, expectedRequestVersion);
+        Instant now = Instant.now();
+        String outcome = isRequester ? "CANCELLED_BY_REQUESTER" : "CANCELLED_BY_REVIEWER";
+        int updated = jdbc.update("""
+                update staff_role_access_requests
+                set status='CANCELLED', approver_user_id=?, request_version=request_version+1,
+                    decision_reason=?, decided_at=?, final_role_keys=?, final_permissions=?, outcome=?
+                where id=? and status='PENDING' and request_version=?
+                """, actor.getId(), reason.trim(), Timestamp.from(now),
+                json(sorted(target.getStaffRoleKeys())), json(sorted(target.getEffectiveStaffPermissions())),
+                outcome, requestId, request.requestVersion());
+        if (updated != 1) {
+            throw new ConflictException("STAFF_ROLE_ACCESS_REQUEST_VERSION_CONFLICT",
+                    "The access request changed while it was being cancelled. Refresh and try again.");
+        }
+        audit.record(actor, "STAFF_ROLE_ACCESS_CANCELLED", "STAFF_ROLE_ACCESS_REQUEST", requestId,
+                reason.trim(), correlationId, Map.of(
+                        "schemaVersion", 1,
+                        "requesterUserId", request.requesterUserId(),
+                        "actorUserId", actor.getId(),
+                        "targetUserId", target.getId(),
+                        "proposedRoleKeys", request.proposedRoleKeys(),
+                        "outcome", outcome));
+        onboardingService.issueActivationIfReady(target);
         return findResponse(requestId);
     }
 
@@ -295,8 +351,9 @@ public class StaffRoleAccessRequestService {
         if (!approverScope.containsAll(addedPermissions)) {
             return "APPROVER_DELEGATION_SCOPE_MISMATCH";
         }
-        if (!isActiveStaff(target) || !target.getId().equals(request.targetUserId())) {
-            return "TARGET_NO_LONGER_ACTIVE_STAFF";
+        if ((!isActiveStaff(target) && target.getStatus() != AccountStatus.PENDING)
+                || !target.isStaffIdentity() || !target.getId().equals(request.targetUserId())) {
+            return "TARGET_NO_LONGER_PROVISIONABLE_STAFF";
         }
         if (target.getSecurityTokenVersion() != request.expectedSecurityTokenVersion()
                 || !target.getStaffRoleKeys().equals(Set.copyOf(request.expectedRoleKeys()))

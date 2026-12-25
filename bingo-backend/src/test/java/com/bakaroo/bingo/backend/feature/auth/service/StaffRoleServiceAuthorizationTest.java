@@ -28,6 +28,7 @@ import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
@@ -45,7 +46,8 @@ class StaffRoleServiceAuthorizationTest {
         AuditLogService audit = mock(AuditLogService.class);
         StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        StaffRoleService service = new StaffRoleService(roles, users, audit, requests, jdbc);
+        StaffRoleService service = new StaffRoleService(
+                roles, users, audit, requests, mock(StaffAccountOnboardingService.class), jdbc);
         StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_MANAGE));
         StaffRole customRole = role("CUSTOM_REPORT_VIEW", Set.of(
                 StaffPermission.DASHBOARD_VIEW, StaffPermission.PLAYER_VIEW));
@@ -162,6 +164,36 @@ class StaffRoleServiceAuthorizationTest {
         assertThat(target.getStaffRoleKeys()).containsExactly("CUSTOM_SUPPORT");
         assertThat(target.getStatus()).isEqualTo(AccountStatus.PENDING);
         verify(users).saveAndFlush(target);
+    }
+
+    @Test
+    void roleAssignmentRejectsSuspendedDisabledPlayerAndMigrationHoldTargets() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        AuditLogService audit = mock(AuditLogService.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, audit, requests);
+        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
+        User actor = principal(UserIdentityType.STAFF,
+                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
+        List<User> invalidTargets = List.of(
+                user(11L, AccountStatus.SUSPENDED, UserIdentityType.STAFF),
+                user(12L, AccountStatus.DISABLED, UserIdentityType.STAFF),
+                user(13L, AccountStatus.ACTIVE, UserIdentityType.PLAYER),
+                user(14L, AccountStatus.ACTIVE, UserIdentityType.MIGRATION_HOLD));
+        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
+        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
+        invalidTargets.forEach(target -> when(users.findByIdForUpdate(target.getId())).thenReturn(Optional.of(target)));
+
+        for (User target : invalidTargets) {
+            assertThatThrownBy(() -> service.assignRoles(target.getId(), new BingoUserPrincipal(actor),
+                    new StaffRoleAssignmentRequest(Set.of(), 0L, "Initial role provisioning"), null))
+                    .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
+                    .hasMessageContaining("pending or active staff account");
+        }
+        verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any());
+        verifyNoInteractions(audit);
     }
 
     @Test
@@ -284,7 +316,8 @@ class StaffRoleServiceAuthorizationTest {
 
     private static StaffRoleService service(StaffRoleRepository roles, UserRepository users,
             AuditLogService audit, StaffRoleAccessRequestService requests) {
-        return new StaffRoleService(roles, users, audit, requests, mock(JdbcTemplate.class));
+        return new StaffRoleService(
+                roles, users, audit, requests, mock(StaffAccountOnboardingService.class), mock(JdbcTemplate.class));
     }
 
     private static BingoUserPrincipal principal(UserIdentityType identityType, StaffRole... staffRoles) {
@@ -300,6 +333,13 @@ class StaffRoleServiceAuthorizationTest {
     private static User staffUser(Long id) {
         User user = User.create("+251911000002", "Target", "hash", AccountStatus.ACTIVE,
                 UserIdentityType.STAFF, Set.of(), Instant.now());
+        setId(user, id);
+        return user;
+    }
+
+    private static User user(Long id, AccountStatus status, UserIdentityType identityType) {
+        Set<UserRole> playerRoles = identityType == UserIdentityType.PLAYER ? Set.of(UserRole.PLAYER) : Set.of();
+        User user = User.create("+251911000002", "Target", "hash", status, identityType, playerRoles, Instant.now());
         setId(user, id);
         return user;
     }

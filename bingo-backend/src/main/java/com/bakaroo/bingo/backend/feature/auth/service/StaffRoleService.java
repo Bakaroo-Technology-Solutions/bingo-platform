@@ -43,14 +43,17 @@ public class StaffRoleService {
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final StaffRoleAccessRequestService accessRequestService;
+    private final StaffAccountOnboardingService onboardingService;
     private final JdbcTemplate jdbc;
 
     public StaffRoleService(StaffRoleRepository staffRoleRepository, UserRepository userRepository,
-            AuditLogService auditLogService, StaffRoleAccessRequestService accessRequestService, JdbcTemplate jdbc) {
+            AuditLogService auditLogService, StaffRoleAccessRequestService accessRequestService,
+            StaffAccountOnboardingService onboardingService, JdbcTemplate jdbc) {
         this.staffRoleRepository = staffRoleRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.accessRequestService = accessRequestService;
+        this.onboardingService = onboardingService;
         this.jdbc = jdbc;
     }
 
@@ -302,6 +305,7 @@ public class StaffRoleService {
         }
 
         if (!approvalRequired) {
+            onboardingService.issueActivationIfReady(saved);
             return assignmentResponse(saved, null, null);
         }
 
@@ -320,6 +324,7 @@ public class StaffRoleService {
                 roleVersions,
                 request.reason().trim(),
                 correlationId);
+        onboardingService.issueActivationIfReady(saved);
         return assignmentResponse(saved, accessRequest.id(), accessRequest.status());
     }
 

@@ -12,6 +12,7 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
@@ -76,6 +77,7 @@ public class DepositFinancialService {
     private final WalletRepository wallets;
     private final WalletTransactionRepository transactions;
     private final UserRepository users;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private final PaymentProvider paymentProvider;
     private final WalletProperties walletProperties;
     private final IdempotencyService idempotencyService;
@@ -96,6 +98,7 @@ public class DepositFinancialService {
             WalletRepository wallets,
             WalletTransactionRepository transactions,
             UserRepository users,
+            TransactionalStaffAuthorizationService staffAuthorization,
             PaymentProvider paymentProvider,
             WalletProperties walletProperties,
             IdempotencyService idempotencyService,
@@ -115,6 +118,7 @@ public class DepositFinancialService {
         this.wallets = wallets;
         this.transactions = transactions;
         this.users = users;
+        this.staffAuthorization = staffAuthorization;
         this.paymentProvider = paymentProvider;
         this.walletProperties = walletProperties;
         this.idempotencyService = idempotencyService;
@@ -141,7 +145,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositVerificationResponse> verify(Long depositId, BingoUserPrincipal principal,
             DepositVerificationRequest input, String idempotencyKey) {
-        User verifier = requireFinancePermission(principal, "FINANCE_DEPOSIT_VERIFY");
+        User verifier = requireCurrentFinancePermission(principal, "FINANCE_DEPOSIT_VERIFY");
         String path = "/api/v1/admin/deposits/" + depositId + "/verify";
         String hash = requestHashService.hash("POST", path, input);
         try {
@@ -160,7 +164,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositStatementEntryResponse> reconcileStatementEntry(
             BingoUserPrincipal principal, DepositStatementReconciliationRequest input, String idempotencyKey) {
-        User recorder = requireFinancePermission(principal, "FINANCE_DEPOSIT_EVIDENCE_RECORD");
+        User recorder = requireCurrentFinancePermission(principal, "FINANCE_DEPOSIT_EVIDENCE_RECORD");
         String hash = requestHashService.hash("POST", "/api/v1/admin/deposits/statement-entries", input);
         return idempotencyService.execute(recorder.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.CREATED.value(), DepositStatementEntryResponse.class, () -> {
@@ -252,7 +256,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> remediateReceivingAccount(Long depositId,
             BingoUserPrincipal principal, DepositReceivingAccountRemediationRequest request, String idempotencyKey) {
-        User actor = requireFinancePermission(principal, "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE");
+        User actor = requireCurrentFinancePermission(principal, "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE");
         claims.findByIdForUpdate(depositId)
                 .orElseThrow(() -> new NotFoundException("DEPOSIT_NOT_FOUND", "Deposit claim not found"));
         String path = "/api/v1/admin/deposits/" + depositId + "/receiving-account-remediation";
@@ -512,7 +516,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> approve(Long depositId, BingoUserPrincipal principal,
             DepositApprovalRequest request, String idempotencyKey) {
-        User maker = requireFinancePermission(principal, "FINANCE_DEPOSIT_APPROVAL_PREPARE");
+        User maker = requireCurrentFinancePermission(principal, "FINANCE_DEPOSIT_APPROVAL_PREPARE");
         if (request.paymentReference() == null || request.paymentReference().isBlank()) {
             throw new BadRequestException("DEPOSIT_PAYMENT_REFERENCE_REQUIRED",
                     "A payment reference is required to submit deposit approval");
@@ -568,7 +572,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> confirmApproval(Long depositId, BingoUserPrincipal principal,
             String idempotencyKey) {
-        User checker = requireFinancePermission(principal, "FINANCE_DEPOSIT_CONFIRM");
+        User checker = requireCurrentFinancePermission(principal, "FINANCE_DEPOSIT_CONFIRM");
         String path = "/api/v1/admin/deposits/" + depositId + "/confirm";
         String requestHash = requestHashService.hash("POST", path, Map.of());
         String operationId = UUID.nameUUIDFromBytes(("PLAYER-DEPOSIT-" + depositId)
@@ -702,7 +706,7 @@ public class DepositFinancialService {
     @Transactional
     public IdempotentResult<DepositClaimResponse> reject(Long depositId, BingoUserPrincipal principal,
             DepositRejectionRequest request, String idempotencyKey) {
-        User reviewer = requireFinancePermission(principal, "FINANCE_DEPOSIT_REJECT");
+        User reviewer = requireCurrentFinancePermission(principal, "FINANCE_DEPOSIT_REJECT");
         if (request.rejectionReason() == null) {
             throw new BadRequestException("DEPOSIT_REJECTION_REASON_REQUIRED",
                     "Choose a supported reason for rejecting the deposit");
@@ -1211,6 +1215,11 @@ public class DepositFinancialService {
 
     private User requireFinancePermission(BingoUserPrincipal principal, String permission) {
         principal.requirePermission(permission);
+        return principal.getUser();
+    }
+
+    private User requireCurrentFinancePermission(BingoUserPrincipal principal, String permission) {
+        staffAuthorization.requireCurrentPermission(principal, permission);
         return principal.getUser();
     }
 

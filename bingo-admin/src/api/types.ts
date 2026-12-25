@@ -183,6 +183,8 @@ const CODE_MESSAGES: Record<string, string> = {
   EMAIL_DELIVERY_UNAVAILABLE: "The invitation email couldn’t be sent. Check the email delivery settings and try again.",
   SELF_ACCOUNT_STATUS_CHANGE_FORBIDDEN: "You can’t change your own account status.",
   SELF_ACTIVATION_RESEND_FORBIDDEN: "You can’t resend an activation email to your own account.",
+  STAFF_ROLE_APPROVAL_PENDING: "A separate authorized reviewer must approve the initial staff role assignment before activation.",
+  STAFF_INITIAL_ROLE_ASSIGNMENT_REQUIRED: "An active staff role must be assigned before this account can be activated.",
   INVALID_PIN: "Enter a valid PIN.",
   INVALID_PHONE_NUMBER: "Enter a valid phone number.",
   PHONE_REQUIRED: "Enter a valid phone number.",

@@ -5,6 +5,8 @@ import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,6 +52,8 @@ class AdminUserServiceTest {
 
         AdminAccountActivationTokenGenerator activationTokenGenerator;
 
+        StaffAccountOnboardingService onboardingService;
+
         RecordingAdminAccountNotificationService notificationService;
 
         EthiopianPhoneNormalizer phoneNormalizer = new EthiopianPhoneNormalizer();
@@ -71,9 +75,22 @@ class AdminUserServiceTest {
                 };
                 activationTokenGenerator = new AdminAccountActivationTokenGenerator();
                 notificationService = new RecordingAdminAccountNotificationService();
+                onboardingService = mock(StaffAccountOnboardingService.class);
+                when(onboardingService.pendingApprovalTargets(anyCollection())).thenReturn(Set.of());
+                when(onboardingService.state(any(User.class), anyBoolean())).thenAnswer(invocation -> {
+                        User user = invocation.getArgument(0);
+                        return switch (user.getStatus()) {
+                                case ACTIVE -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.ACTIVE;
+                                case SUSPENDED -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.SUSPENDED;
+                                case DISABLED -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.DISABLED;
+                                case PENDING -> user.getEffectiveStaffPermissions().isEmpty()
+                                                ? com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT
+                                                : com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.READY_FOR_ACTIVATION;
+                        };
+                });
                 service = new AdminUserService(userRepository, staffRoleRepository, passwordEncoder, phoneNormalizer, passwordGenerator,
-                                notificationService, activationTokenGenerator,
-                                "http://localhost:5174/activate-account");
+                                notificationService, activationTokenGenerator, onboardingService,
+                                "http://localhost:5173/reset-password");
         }
 
         @Test
@@ -165,7 +182,7 @@ class AdminUserServiceTest {
         void createUserNormalizesInputsAndPersistsSummary() {
                 when(passwordEncoder.encode("Secret123!")).thenReturn("encoded-password");
 
-                User saved = User.create("251911000001", "New Admin", "encoded-password", AccountStatus.ACTIVE,
+                User saved = User.create("251911000001", "New Admin", "encoded-password", AccountStatus.PENDING,
                                 UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(saved, "id", 21L);
                 saved.setEmail("admin@example.com");
@@ -195,19 +212,12 @@ class AdminUserServiceTest {
                 assertThat(createdUser.getIdentityType()).isEqualTo(UserIdentityType.STAFF);
                 assertThat(createdUser.getRoles()).isEmpty();
                 assertThat(createdUser.isMustChangePassword()).isTrue();
-                assertThat(createdUser.getAccountActivationTokenHash()).matches("[a-f0-9]{64}");
-                Duration timeUntilExpiry = Duration.between(Instant.now(), createdUser.getAccountActivationExpiresAt());
-                assertThat(timeUntilExpiry).isBetween(Duration.ofHours(23).plusMinutes(59),
-                                Duration.ofHours(24).plusSeconds(5));
-                assertThat(notificationService.lastUser).isSameAs(saved);
-                assertThat(notificationService.lastActivationLink).startsWith("http://localhost:5174/activate-account#token=");
-                String rawToken = org.springframework.web.util.UriComponentsBuilder
-                                .fromUriString(notificationService.lastActivationLink)
-                                .build()
-                                .getFragment()
-                                .substring("token=".length());
-                assertThat(activationTokenGenerator.hashToken(rawToken))
-                                .isEqualTo(createdUser.getAccountActivationTokenHash());
+                assertThat(createdUser.getStatus()).isEqualTo(AccountStatus.PENDING);
+                assertThat(createdUser.getAccountActivationTokenHash()).isNull();
+                assertThat(response.onboardingState()).isEqualTo(
+                                com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT);
+                assertThat(notificationService.lastUser).isNull();
+                assertThat(notificationService.lastActivationLink).isNull();
         }
 
         @Test
@@ -330,7 +340,7 @@ class AdminUserServiceTest {
                 }
 
                 @Override
-                public void sendActivationLink(User user, String activationLink) {
+                public void sendActivationLink(User user, String activationLink, String activationTokenHash) {
                         this.lastUser = user;
                         this.lastActivationLink = activationLink;
                 }

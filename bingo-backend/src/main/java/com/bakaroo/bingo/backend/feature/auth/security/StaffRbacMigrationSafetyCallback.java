@@ -7,9 +7,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -24,43 +30,46 @@ import org.slf4j.LoggerFactory;
 public final class StaffRbacMigrationSafetyCallback implements Callback {
     private static final Logger log = LoggerFactory.getLogger(StaffRbacMigrationSafetyCallback.class);
     private static final String DESIGNATED_ADMIN_EMAIL = "kirshipay+admin@gmail.com";
-    private static final Set<String> V156_PERMISSION_ADDITIONS = Set.of(
-            "SYSTEM_ADMIN:GAME_POLICY_MANAGE",
-            "SYSTEM_ADMIN:NOTIFICATION_TEMPLATE_MANAGE",
-            "SYSTEM_ADMIN:NOTIFICATION_RULE_MANAGE",
-            "SYSTEM_ADMIN:REWARD_CAMPAIGN_MANAGE",
-            "CUSTOMER_SUPPORT:FINANCE_DEPOSIT_VIEW",
-            "CUSTOMER_SUPPORT:FINANCE_WITHDRAWAL_VIEW",
-            "CUSTOMER_SUPPORT:GAME_CLAIM_REVIEW");
-    private static final Set<String> V157_PERMISSION_ADDITIONS = Set.of(
-            "SYSTEM_ADMIN:PLAYER_VERIFY",
-            "SYSTEM_ADMIN:PLAYER_STATUS_MANAGE",
-            "FINANCE_APPROVER:FINANCE_DEPOSIT_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_WITHDRAWAL_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_TRANSFER_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_LEDGER_BACKFILL_APPLY",
-            "FINANCE_APPROVER:FINANCE_PRIZE_CREDIT_CONTROL",
-            "FINANCE_APPROVER:PLAYER_VERIFY",
-            "CUSTOMER_SUPPORT:PLAYER_VERIFY");
-    private static final Set<String> V160_ADDED_PERMISSIONS = Set.of(
-            "FINANCE_LEDGER_BACKFILL_PREVIEW",
-            "FINANCE_LEDGER_BACKFILL_PREPARE",
-            "FINANCE_LEDGER_BACKFILL_APPROVE",
-            "FINANCE_LEDGER_BACKFILL_EXECUTE");
-    private static final Set<String> V160_ADDED_ROLES = Set.of(
-            "FINANCE_POLICY_MANAGER",
-            "FINANCE_LEDGER_PREPARER",
-            "FINANCE_LEDGER_APPROVER",
-            "FINANCE_LEDGER_EXECUTOR");
-    private static final Set<String> V160_REMOVED_ROLE_MAPPINGS = Set.of(
-            "FINANCE_APPROVER:FINANCE_DEPOSIT_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_WITHDRAWAL_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_TRANSFER_POLICY_MANAGE",
-            "FINANCE_APPROVER:FINANCE_PRIZE_CREDIT_CONTROL",
-            "FINANCE_APPROVER:FINANCE_LEDGER_BACKFILL_APPLY");
+    private static final Map<String, CatalogFingerprint> HISTORICAL_CATALOG_FINGERPRINTS = Map.of(
+            "V155", new CatalogFingerprint(
+                    "909d08405f1a1e5ad71892b5d51a5dc56e93f491381fbba6249205c06a27ed01",
+                    "d529eda0bd5354f3c95a1d5d304c7984f9ffc6e54ddda084e8584e2f78325fdb",
+                    "4e2ce6a7431e537a0545371c3fe35277cc7ab81a4d2395bdc235fab9feb356d8"),
+            "V158", new CatalogFingerprint(
+                    "909d08405f1a1e5ad71892b5d51a5dc56e93f491381fbba6249205c06a27ed01",
+                    "d529eda0bd5354f3c95a1d5d304c7984f9ffc6e54ddda084e8584e2f78325fdb",
+                    "f91b3c095310b6c42d5b94c597016e73bca24a46ee0fffd7ad985d0f644c868b"),
+            "V160", new CatalogFingerprint(
+                    "ed7e341553821039352850c43813a9f76facc1cbd4a1c16d1bb36c33c824c1c4",
+                    "57c7a08ecf14ce5ef3c0f10a8993347e67e091877c82ac4ab21c8c2ac6a58cfa",
+                    "e31e76bcb4d981d6ba30d825e34492ce32669d11365a944454ab85a24f47f605"));
     private static final Set<String> PRE_V156_REQUIRED_TABLES = Set.of(
             "users", "user_roles", "staff_roles", "staff_role_permissions", "staff_permissions",
             "user_staff_roles", "legacy_staff_role_migration_snapshot");
+    private static final Set<String> V162_EVIDENCE_COLUMNS = Set.of(
+            "migration_version", "user_id", "legacy_roles", "mapped_role_key", "migration_outcome",
+            "review_reason", "review_status_at_capture", "review_resolved_at", "review_resolved_by_user_id",
+            "review_resolution_reason", "completed_at", "recorded_at");
+    private static final Map<String, Set<String>> V164_BOOTSTRAP_COLUMNS = Map.of(
+            "staff_admin_initial_bootstrap", Set.of(
+                    "singleton_id", "target_user_id", "target_email", "authorized_operator",
+                    "approving_operator", "identity_verification_reference", "approval_reference",
+                    "system_admin_permissions_sha256", "completed_at"),
+            "staff_admin_bootstrap_recovery_audit", Set.of(
+                    "id", "target_user_id", "authorized_operator", "approving_operator",
+                    "identity_verification_reference", "approval_reference", "reason", "database_actor",
+                    "previous_activation_expires_at", "resulting_activation_expires_at", "created_at"),
+            "staff_rbac_initial_dual_control_recovery", Set.of(
+                    "singleton_id", "target_user_id", "authorized_operator", "approving_operator",
+                    "identity_verification_reference", "approval_reference", "reason", "database_actor",
+                    "previous_security_token_version", "resulting_security_token_version", "created_at"));
+    private static final Set<String> V164_IMMUTABILITY_TRIGGERS = Set.of(
+            "trg_staff_admin_initial_bootstrap_no_update",
+            "trg_staff_admin_initial_bootstrap_no_delete",
+            "trg_staff_admin_bootstrap_recovery_no_update",
+            "trg_staff_admin_bootstrap_recovery_no_delete",
+            "trg_staff_rbac_initial_dual_control_no_update",
+            "trg_staff_rbac_initial_dual_control_no_delete");
     private final boolean requireActiveAdministrator;
 
     public StaffRbacMigrationSafetyCallback(boolean requireActiveAdministrator) {
@@ -75,8 +84,11 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
         String version = migration.getVersion().getVersion();
         return (event == Event.BEFORE_EACH_MIGRATE
-                && ("156".equals(version) || "158".equals(version) || "160".equals(version)))
-                || (event == Event.AFTER_EACH_MIGRATE && ("158".equals(version) || "160".equals(version)));
+                && ("156".equals(version) || "158".equals(version) || "160".equals(version)
+                        || "162".equals(version) || "164".equals(version)))
+                || (event == Event.AFTER_EACH_MIGRATE
+                        && ("158".equals(version) || "160".equals(version) || "162".equals(version)
+                                || "164".equals(version)));
     }
 
     @Override
@@ -93,11 +105,13 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                     case "156" -> preflightV156(context.getConnection());
                     case "158" -> preflightV158(context.getConnection());
                     case "160" -> preflightV160(context.getConnection());
+                    case "162" -> preflightV162(context.getConnection());
+                    case "164" -> preflightV164(context.getConnection());
                     default -> throw new IllegalStateException("Unsupported staff RBAC preflight version " + version);
                 }
             } else {
                 validateAfterMigration(context.getConnection(),
-                        "160".equals(context.getMigrationInfo().getVersion().getVersion()));
+                        context.getMigrationInfo().getVersion().getVersion());
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Staff RBAC migration safety check failed: " + exception.getMessage(),
@@ -110,18 +124,30 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         return "Staff RBAC migration safety";
     }
 
-    public void validateProductionStartup(Connection connection, Set<String> bootstrapEmails) throws SQLException {
-        validateMigrationState(connection);
+    public void validateProductionStartup(Connection connection) throws SQLException {
+        validateRuntimeAuthorizationState(connection);
         if ("FRESH".equals(initializationMode(connection))
                 && countActiveSystemAdministrators(connection) == 0
-                && !hasPendingBootstrapAdministrator(connection, bootstrapEmails)) {
+                && !hasPendingBootstrapAdministrator(connection)) {
             throw new IllegalStateException("Fresh production database has no active SYSTEM_ADMIN or pending "
-                    + "SYSTEM_ADMIN bootstrap account; verify ADMIN_BOOTSTRAP_EMAILS and activation delivery.");
+                    + "SYSTEM_ADMIN account with a valid initial-bootstrap activation invitation.");
         }
     }
 
-    public void validateMigrationState(Connection connection) throws SQLException {
-        validateAfterMigration(connection, true);
+    public void validateRuntimeAuthorizationState(Connection connection) throws SQLException {
+        List<String> blockers = new ArrayList<>();
+        validateCurrentCatalog(connection, blockers);
+        validateCurrentAuthorizationState(connection, blockers);
+        String mode = initializationMode(connection);
+        if (mode == null) {
+            blockers.add("initialization mode is missing or ambiguous");
+        } else if ("EXISTING".equals(mode) && requireActiveAdministrator
+                && countActiveSystemAdministrators(connection) == 0) {
+            blockers.add("existing database has no active staff identity with SYSTEM_ADMIN and ADMIN_ROLE_MANAGE");
+        }
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC runtime validation failed: " + String.join("; ", blockers));
+        }
     }
 
     private void preflightV156(Connection connection) throws SQLException {
@@ -191,7 +217,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         long expectedMigrated = eligibleSupport + activeDesignatedCandidates;
         long unresolved = Math.max(0, legacyAccounts - expectedMigrated);
         boolean missingAdministrator = userCount > 0 && activeAdmins == 0 && activeDesignatedCandidates == 0;
-        validatePreV157Mappings(connection, blockers);
+        validateHistoricalCatalog(connection, "V155", blockers);
         log.info("Staff RBAC V156 preflight: legacyAccounts={}, expectedMigrated={}, unresolved={}, "
                         + "inactive={}, conflicting={}, missingAdministrator={}, activeSystemAdmins={}",
                 legacyAccounts, expectedMigrated, unresolved, inactive, conflicts, missingAdministrator, activeAdmins);
@@ -241,9 +267,67 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             throw new IllegalStateException("Staff RBAC V160 preflight blocked migration: "
                     + String.join("; ", blockers));
         }
+        validateHistoricalCatalog(connection, "V158", blockers);
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC V160 preflight blocked migration: "
+                    + String.join("; ", blockers));
+        }
     }
 
-    private void validateAfterMigration(Connection connection, boolean includeV160) throws SQLException {
+    private static void preflightV164(Connection connection) throws SQLException {
+        List<String> blockers = new ArrayList<>();
+        for (String table : List.of("users", "staff_rbac_initialization_state", "staff_rbac_recovery_audit")) {
+            if (!tableExists(connection, table)) {
+                blockers.add("required pre-V164 table `" + table + "` is missing");
+            }
+        }
+        for (String table : V164_BOOTSTRAP_COLUMNS.keySet()) {
+            if (tableExists(connection, table)) {
+                blockers.add("V164 left partial DDL table `" + table + "`; reconcile it before retry");
+            }
+        }
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC V164 preflight blocked migration: "
+                    + String.join("; ", blockers));
+        }
+    }
+
+    private static void preflightV162(Connection connection) throws SQLException {
+        List<String> blockers = new ArrayList<>();
+        for (String table : List.of(
+                "users", "staff_permissions", "staff_roles", "staff_role_permissions",
+                "user_staff_roles", "legacy_staff_role_migration_snapshot",
+                "legacy_staff_role_migration_review", "flyway_schema_history")) {
+            if (!tableExists(connection, table)) {
+                blockers.add("required V162 RBAC table `" + table + "` is missing");
+            }
+        }
+        if (count(connection, """
+                select count(*) from flyway_schema_history
+                where version = '156' and success = true
+                """) != 1) {
+            blockers.add("successful V156 migration history is missing or ambiguous");
+        }
+        if (tableExists(connection, "staff_rbac_migration_evidence")) {
+            for (String column : V162_EVIDENCE_COLUMNS) {
+                if (!columnExists(connection, "staff_rbac_migration_evidence", column)) {
+                    blockers.add("partial V162 evidence table is missing column `" + column + "`");
+                }
+            }
+            if (!hasPrimaryKeyColumns(connection, "staff_rbac_migration_evidence",
+                    List.of("migration_version", "user_id"))) {
+                blockers.add("partial V162 evidence table has an unexpected primary key");
+            }
+        }
+        validateHistoricalReviewSnapshot(connection, blockers);
+        validateHistoricalCatalog(connection, "V160", blockers);
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC V162 preflight blocked migration: "
+                    + String.join("; ", blockers));
+        }
+    }
+
+    private void validateAfterMigration(Connection connection, String version) throws SQLException {
         List<String> blockers = new ArrayList<>();
         if (!tableExists(connection, "staff_rbac_initialization_state")
                 || !tableExists(connection, "staff_rbac_recovery_audit")
@@ -256,23 +340,106 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             blockers.add("initialization mode is missing or ambiguous");
         }
 
-        Set<String> expectedPermissions = includeV160 ? expectedPermissions() : expectedPermissionsBeforeV160();
+        if ("158".equals(version)) {
+            validateHistoricalCatalog(connection, "V158", blockers);
+        } else if ("160".equals(version)) {
+            validateHistoricalCatalog(connection, "V160", blockers);
+        } else if ("162".equals(version)) {
+            validateCurrentCatalog(connection, blockers);
+            validateHistoricalReviewSnapshot(connection, blockers);
+            validateHistoricalEvidence(connection, blockers);
+        } else if ("164".equals(version)) {
+            validateCurrentCatalog(connection, blockers);
+            validateHistoricalReviewSnapshot(connection, blockers);
+            validateHistoricalEvidence(connection, blockers);
+            validateV164Schema(connection, blockers);
+        } else {
+            blockers.add("unsupported post-migration validation version " + version);
+        }
+
+        validateCurrentAuthorizationState(connection, blockers);
+        if (Set.of("160", "162", "164").contains(version)
+                && !tableExists(connection, "staff_financial_permission_migration_impact")) {
+            blockers.add("V160 financial permission impact snapshot table is missing");
+        }
+
+        if ("EXISTING".equals(mode) && requireActiveAdministrator
+                && countActiveSystemAdministrators(connection) == 0) {
+            blockers.add("existing database has no active staff identity with SYSTEM_ADMIN and ADMIN_ROLE_MANAGE");
+        }
+
+        log.info("Staff RBAC post-migration validation: version={}, mode={}, permissionCatalogVersion={}",
+                version, mode, Set.of("162", "164").contains(version) ? "application" : version);
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC post-migration validation failed: "
+                    + String.join("; ", blockers));
+        }
+    }
+
+    private static void validateV164Schema(Connection connection, List<String> blockers) throws SQLException {
+        for (Map.Entry<String, Set<String>> entry : V164_BOOTSTRAP_COLUMNS.entrySet()) {
+            if (!tableExists(connection, entry.getKey())) {
+                blockers.add("V164 bootstrap evidence table `" + entry.getKey() + "` is missing");
+                continue;
+            }
+            for (String column : entry.getValue()) {
+                if (!columnExists(connection, entry.getKey(), column)) {
+                    blockers.add("V164 bootstrap evidence table `" + entry.getKey()
+                            + "` is missing column `" + column + "`");
+                }
+            }
+        }
+        if (tableExists(connection, "staff_admin_initial_bootstrap")
+                && !hasPrimaryKeyColumns(connection, "staff_admin_initial_bootstrap", List.of("singleton_id"))) {
+            blockers.add("V164 initial bootstrap evidence has an unexpected primary key");
+        }
+        if (tableExists(connection, "staff_rbac_initial_dual_control_recovery")
+                && !hasPrimaryKeyColumns(
+                        connection, "staff_rbac_initial_dual_control_recovery", List.of("singleton_id"))) {
+            blockers.add("V164 dual-control recovery evidence has an unexpected primary key");
+        }
+        for (String trigger : V164_IMMUTABILITY_TRIGGERS) {
+            if (!triggerExists(connection, trigger)) {
+                blockers.add("V164 immutable bootstrap evidence trigger `" + trigger + "` is missing");
+            }
+        }
+    }
+
+    private static void validateCurrentCatalog(Connection connection, List<String> blockers) throws SQLException {
+        Set<String> expectedPermissions = expectedPermissions();
         Set<String> actualPermissions = readColumn(connection, "select permission_key from staff_permissions");
         if (!expectedPermissions.equals(actualPermissions)) {
             blockers.add("permission catalog differs from the application catalog "
                     + differenceSummary(expectedPermissions, actualPermissions));
         }
 
-        Set<String> expectedMappings = includeV160 ? expectedRoleMappings() : expectedRoleMappingsBeforeV160();
+        Set<String> expectedProtectedRoles = Arrays.stream(StaffRoleTemplate.values())
+                .map(Enum::name)
+                .collect(Collectors.toCollection(TreeSet::new));
+        Set<String> actualProtectedRoles = readColumn(connection,
+                "select role_key from staff_roles where system_protected = true");
+        if (!expectedProtectedRoles.equals(actualProtectedRoles)) {
+            blockers.add("protected role catalog differs from the application templates "
+                    + differenceSummary(expectedProtectedRoles, actualProtectedRoles));
+        }
+        long inactiveProtectedRoles = count(connection, """
+                select count(*) from staff_roles
+                where system_protected = true and active = false
+                """);
+        if (inactiveProtectedRoles > 0) {
+            blockers.add(inactiveProtectedRoles + " protected role(s) are inactive");
+        }
+
+        Set<String> expectedMappings = expectedRoleMappings();
         Set<String> actualMappings = readRoleMappings(connection);
         if (!expectedMappings.equals(actualMappings)) {
             blockers.add("protected role permission mappings differ from the application templates "
                     + differenceSummary(expectedMappings, actualMappings));
         }
-        if (includeV160 && !tableExists(connection, "staff_financial_permission_migration_impact")) {
-            blockers.add("V160 financial permission impact snapshot table is missing");
-        }
+    }
 
+    private static void validateCurrentAuthorizationState(Connection connection, List<String> blockers)
+            throws SQLException {
         long invalidAssignments = count(connection, """
                 select count(*)
                 from user_staff_roles assignment
@@ -290,146 +457,43 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         if (remainingLegacyRoles > 0) {
             blockers.add(remainingLegacyRoles + " legacy user-role assignment(s) remain outside permission-based RBAC");
         }
-
-        ReconciliationReport report = reconciliationReport(connection);
-        if (report.unclassified() > 0) {
-            blockers.add(report.unclassified() + " legacy assignment account(s) are neither migrated nor in review");
-        }
-        if (report.invalidReviewRows() > 0) {
-            blockers.add(report.invalidReviewRows() + " review row(s) do not reconcile to the legacy snapshot");
-        }
-        if ("EXISTING".equals(mode) && requireActiveAdministrator
-                && countActiveSystemAdministrators(connection) == 0) {
-            blockers.add("existing database has no active staff identity with SYSTEM_ADMIN and ADMIN_ROLE_MANAGE");
-        }
-
-        log.info("Staff RBAC migration reconciliation: mode={}, migrated={}, unresolved={}, inactive={}, "
-                        + "conflicting={}, unclassified={}, invalidReviewRows={}, permissionCatalogVersion={}",
-                mode, report.migrated(), report.unresolved(), report.inactive(), report.conflicting(),
-                report.unclassified(), report.invalidReviewRows(), includeV160 ? "V160" : "V158");
-        if (!blockers.isEmpty()) {
-            throw new IllegalStateException("Staff RBAC post-migration validation failed: "
-                    + String.join("; ", blockers));
-        }
-    }
-
-    private static void validatePreV157Mappings(Connection connection, List<String> blockers) throws SQLException {
-        Set<String> expectedPermissions = expectedPermissionsBeforeV160();
-        Set<String> actualPermissions = readColumn(connection, "select permission_key from staff_permissions");
-        if (!expectedPermissions.equals(actualPermissions)) {
-            blockers.add("permission catalog differs from the application catalog "
-                    + differenceSummary(expectedPermissions, actualPermissions));
-        }
-        Set<String> expectedMappings = expectedRoleMappingsBeforeV160();
-        expectedMappings.removeAll(V156_PERMISSION_ADDITIONS);
-        expectedMappings.removeAll(V157_PERMISSION_ADDITIONS);
-        Set<String> actualMappings = readRoleMappings(connection);
-        if (!expectedMappings.equals(actualMappings)) {
-            blockers.add("protected role permission mappings are invalid before V156 "
-                    + differenceSummary(expectedMappings, actualMappings));
-        }
-    }
-
-    private static Set<String> expectedPermissions() {
-        return Arrays.stream(StaffPermission.values())
-                .map(Enum::name)
-                .collect(Collectors.toCollection(TreeSet::new));
-    }
-
-    private static Set<String> expectedPermissionsBeforeV160() {
-        Set<String> permissions = expectedPermissions();
-        permissions.removeAll(V160_ADDED_PERMISSIONS);
-        permissions.add("FINANCE_LEDGER_BACKFILL_APPLY");
-        return permissions;
-    }
-
-    private static Set<String> expectedRoleMappings() {
-        return Arrays.stream(StaffRoleTemplate.values())
-                .flatMap(role -> role.permissions().stream().map(permission -> role.name() + ":" + permission.name()))
-                .collect(Collectors.toCollection(TreeSet::new));
-    }
-
-    private static Set<String> expectedRoleMappingsBeforeV160() {
-        Set<String> mappings = expectedRoleMappings();
-        mappings.removeIf(mapping -> V160_ADDED_ROLES.contains(mapping.substring(0, mapping.indexOf(':'))));
-        mappings.addAll(V160_REMOVED_ROLE_MAPPINGS);
-        return mappings;
-    }
-    private static ReconciliationReport reconciliationReport(Connection connection) throws SQLException {
-        long migrated = count(connection, """
+        long inactiveRoleAssignments = count(connection, """
                 select count(*)
-                from (
-                    select u.id, count(*) as legacy_count, max(legacy.role) as legacy_role,
-                           max(u.identity_type) as identity_type, max(lower(trim(coalesce(u.email, '')))) as email
-                    from users u
-                    join legacy_staff_role_migration_snapshot legacy on legacy.user_id = u.id
-                    group by u.id
-                ) grouped_legacy
-                join user_staff_roles assignment on assignment.user_id = grouped_legacy.id
-                left join legacy_staff_role_migration_review review
-                  on review.user_id = grouped_legacy.id and review.resolution_status = 'OPEN'
-                where review.user_id is null
-                  and grouped_legacy.identity_type = 'STAFF'
-                  and grouped_legacy.legacy_count = 1
-                  and ((grouped_legacy.legacy_role = 'ADMIN'
-                        and grouped_legacy.email = ?
-                        and assignment.role_key = 'SYSTEM_ADMIN')
-                    or (grouped_legacy.legacy_role = 'SUPPORT'
-                        and assignment.role_key = 'CUSTOMER_SUPPORT'))
-                """, DESIGNATED_ADMIN_EMAIL);
-        long unresolved = count(connection, """
-                select count(*)
-                from legacy_staff_role_migration_review
-                where resolution_status = 'OPEN'
+                from user_staff_roles assignment
+                join staff_roles role on role.role_key = assignment.role_key
+                where role.active = false
                 """);
-        long inactive = count(connection, """
-                select count(*) from (
-                    select u.id
-                    from users u
-                    join legacy_staff_role_migration_snapshot legacy on legacy.user_id = u.id
-                    where u.status <> 'ACTIVE'
-                    group by u.id
-                ) inactive_accounts
-                """);
-        long conflicting = count(connection, """
-                select count(*) from (
-                    select u.id
-                    from users u
-                    join legacy_staff_role_migration_snapshot legacy on legacy.user_id = u.id
-                    group by u.id, u.identity_type
-                    having count(*) > 1 or u.identity_type <> 'STAFF'
-                ) conflicting_accounts
-                """);
-        long unclassified = count(connection, """
-                select count(*)
-                from (
-                    select u.id, count(*) as legacy_count, max(legacy.role) as legacy_role,
-                           max(u.identity_type) as identity_type, max(lower(trim(coalesce(u.email, '')))) as email
-                    from users u
-                    join legacy_staff_role_migration_snapshot legacy on legacy.user_id = u.id
-                    group by u.id
-                ) grouped_legacy
-                left join legacy_staff_role_migration_review review on review.user_id = grouped_legacy.id
-                left join user_staff_roles assignment
-                  on assignment.user_id = grouped_legacy.id
-                 and assignment.role_key = case
-                     when grouped_legacy.identity_type = 'STAFF'
-                          and grouped_legacy.legacy_count = 1
-                          and grouped_legacy.legacy_role = 'ADMIN'
-                          and grouped_legacy.email = ? then 'SYSTEM_ADMIN'
-                     when grouped_legacy.identity_type = 'STAFF'
-                          and grouped_legacy.legacy_count = 1
-                          and grouped_legacy.legacy_role = 'SUPPORT' then 'CUSTOMER_SUPPORT'
-                     else ''
-                 end
-                where (review.user_id is null and assignment.user_id is null)
-                   or (review.resolution_status = 'OPEN' and assignment.user_id is not null)
-                   or (review.resolution_status = 'RESOLVED'
-                       and (review.resolution_reason is null or review.resolved_at is null
-                            or review.resolved_by_user_id is null))
-                """, DESIGNATED_ADMIN_EMAIL);
+        if (inactiveRoleAssignments > 0) {
+            blockers.add(inactiveRoleAssignments + " staff assignment(s) reference inactive roles");
+        }
+    }
+
+    private static void validateHistoricalCatalog(
+            Connection connection, String version, List<String> blockers) throws SQLException {
+        CatalogFingerprint expected = HISTORICAL_CATALOG_FINGERPRINTS.get(version);
+        if (expected == null) {
+            blockers.add("no frozen RBAC catalog fingerprint is defined for " + version);
+            return;
+        }
+        String permissions = fingerprint(readColumn(connection, "select permission_key from staff_permissions"));
+        String roles = fingerprint(readColumn(connection,
+                "select role_key from staff_roles where system_protected = true"));
+        String mappings = fingerprint(readRoleMappings(connection));
+        if (!expected.permissions().equals(permissions)
+                || !expected.protectedRoles().equals(roles)
+                || !expected.roleMappings().equals(mappings)) {
+            blockers.add(version + " historical RBAC catalog differs from its frozen migration baseline "
+                    + "(permissionFingerprint=" + permissions
+                    + ", protectedRoleFingerprint=" + roles
+                    + ", mappingFingerprint=" + mappings + ")");
+        }
+    }
+
+    private static void validateHistoricalReviewSnapshot(Connection connection, List<String> blockers)
+            throws SQLException {
         long invalidReviewRows = count(connection, """
-                select count(*) from (
+                select count(*)
+                from (
                     select review.user_id, review.legacy_roles, review.resolution_status,
                            review.resolved_at, review.resolved_by_user_id, review.resolution_reason,
                            group_concat(snapshot.role order by snapshot.role separator ',') as expected_roles
@@ -449,7 +513,121 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                             or review_rows.resolved_by_user_id is null
                             or review_rows.resolution_reason is null))
                 """);
-        return new ReconciliationReport(migrated, unresolved, inactive, conflicting, unclassified, invalidReviewRows);
+        if (invalidReviewRows > 0) {
+            blockers.add(invalidReviewRows + " legacy review row(s) do not reconcile to the historical snapshot");
+        }
+        long missingReviews = count(connection, """
+                select count(*)
+                from (
+                    select user_id, group_concat(role order by role separator ',') as legacy_roles
+                    from legacy_staff_role_migration_snapshot
+                    group by user_id
+                ) legacy
+                left join legacy_staff_role_migration_review review on review.user_id = legacy.user_id
+                where review.user_id is null
+                  and legacy.legacy_roles not in ('ADMIN', 'SUPPORT')
+                """);
+        if (missingReviews > 0) {
+            blockers.add(missingReviews + " unmigrated legacy account(s) have no preserved review record");
+        }
+    }
+
+    private static void validateHistoricalEvidence(Connection connection, List<String> blockers)
+            throws SQLException {
+        long snapshotAccounts = count(connection, """
+                select count(distinct user_id) from legacy_staff_role_migration_snapshot
+                """);
+        long evidenceRows = count(connection, """
+                select count(*) from staff_rbac_migration_evidence where migration_version = '156'
+                """);
+        if (snapshotAccounts != evidenceRows) {
+            blockers.add("historical migration evidence row count differs from the V153 snapshot");
+        }
+        long mismatches = count(connection, """
+                select count(*)
+                from (
+                    select legacy.user_id,
+                           group_concat(legacy.role order by legacy.role separator ',') as legacy_roles
+                    from legacy_staff_role_migration_snapshot legacy
+                    group by legacy.user_id
+                ) source
+                left join legacy_staff_role_migration_review review on review.user_id = source.user_id
+                left join staff_rbac_migration_evidence evidence
+                  on evidence.migration_version = '156' and evidence.user_id = source.user_id
+                where evidence.user_id is null
+                   or evidence.legacy_roles <> source.legacy_roles
+                   or not (evidence.mapped_role_key <=> case
+                       when review.user_id is null and source.legacy_roles = 'ADMIN' then 'SYSTEM_ADMIN'
+                       when review.user_id is null and source.legacy_roles = 'SUPPORT' then 'CUSTOMER_SUPPORT'
+                       else null
+                   end)
+                   or evidence.migration_outcome <> case
+                       when review.user_id is null and source.legacy_roles in ('ADMIN', 'SUPPORT')
+                           then 'MIGRATED'
+                       else 'REVIEW_REQUIRED'
+                   end
+                   or not (evidence.review_reason <=> review.review_reason)
+                   or not (
+                       (evidence.migration_outcome = 'MIGRATED'
+                           and evidence.review_status_at_capture = 'NOT_REQUIRED'
+                           and evidence.review_reason is null)
+                       or (evidence.migration_outcome = 'REVIEW_REQUIRED'
+                           and evidence.review_status_at_capture in ('OPEN', 'RESOLVED')
+                           and evidence.review_reason is not null)
+                   )
+                   or evidence.completed_at <> (
+                       select installed_on from flyway_schema_history
+                       where version = '156' and success = true
+                   )
+                   or evidence.migration_version <> '156'
+                """);
+        long extraRows = count(connection, """
+                select count(*)
+                from staff_rbac_migration_evidence evidence
+                left join legacy_staff_role_migration_snapshot snapshot
+                  on snapshot.user_id = evidence.user_id
+                where evidence.migration_version <> '156' or snapshot.user_id is null
+                """);
+        if (mismatches > 0 || extraRows > 0) {
+            blockers.add("historical migration evidence has " + mismatches
+                    + " mismatched and " + extraRows + " extraneous row(s)");
+        }
+        if (!triggerExists(connection, "trg_staff_rbac_migration_evidence_no_update")
+                || !triggerExists(connection, "trg_staff_rbac_migration_evidence_no_delete")) {
+            blockers.add("historical migration evidence immutability triggers are missing");
+        }
+        if (snapshotAccounts == evidenceRows && mismatches == 0 && extraRows == 0) {
+            log.info("Staff RBAC historical migration evidence: migrationVersion=156, migrated={}, "
+                            + "reviewRequired={}, openReviewAtCapture={}, resolvedReviewAtCapture={}",
+                    count(connection, """
+                            select count(*) from staff_rbac_migration_evidence
+                            where migration_version = '156' and migration_outcome = 'MIGRATED'
+                            """),
+                    count(connection, """
+                            select count(*) from staff_rbac_migration_evidence
+                            where migration_version = '156' and migration_outcome = 'REVIEW_REQUIRED'
+                            """),
+                    count(connection, """
+                            select count(*) from staff_rbac_migration_evidence
+                            where migration_version = '156' and review_status_at_capture = 'OPEN'
+                            """),
+                    count(connection, """
+                            select count(*) from staff_rbac_migration_evidence
+                            where migration_version = '156' and review_status_at_capture = 'RESOLVED'
+                            """));
+        }
+    }
+
+    private static Set<String> expectedPermissions() {
+        return Arrays.stream(StaffPermission.values())
+                .map(Enum::name)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static Set<String> expectedRoleMappings() {
+        return Arrays.stream(StaffRoleTemplate.values())
+                .flatMap(role -> role.permissions().stream().map(permission -> role.name() + ":" + permission.name()))
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static long countActiveSystemAdministrators(Connection connection) throws SQLException {
@@ -462,30 +640,29 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 where u.identity_type = 'STAFF'
                   and u.status = 'ACTIVE'
                   and role.role_key = 'SYSTEM_ADMIN'
+                  and role.system_protected = true
                   and role.active = true
                   and permission.permission_key = 'ADMIN_ROLE_MANAGE'
                 """);
     }
 
-    private static boolean hasPendingBootstrapAdministrator(Connection connection, Set<String> emails)
-            throws SQLException {
-        if (emails.isEmpty()) {
-            return false;
-        }
-        String placeholders = String.join(",", java.util.Collections.nCopies(emails.size(), "?"));
-        String sql = """
+    private static boolean hasPendingBootstrapAdministrator(Connection connection) throws SQLException {
+        return count(connection, """
                 select count(distinct u.id)
                 from users u
+                join staff_admin_initial_bootstrap bootstrap on bootstrap.target_user_id=u.id
                 join user_staff_roles assignment on assignment.user_id = u.id
                 join staff_roles role on role.role_key = assignment.role_key
-                where lower(trim(coalesce(u.email, ''))) in (%s)
-                  and u.identity_type = 'STAFF'
+                join staff_role_permissions permission on permission.role_key = role.role_key
+                where u.identity_type = 'STAFF'
                   and u.status = 'PENDING'
                   and u.account_activation_token_hash is not null
+                  and u.account_activation_expires_at > current_timestamp(6)
                   and role.role_key = 'SYSTEM_ADMIN'
+                  and role.system_protected = true
                   and role.active = true
-                """.formatted(placeholders);
-        return count(connection, sql, emails.toArray(String[]::new)) > 0;
+                  and permission.permission_key = 'ADMIN_ROLE_MANAGE'
+                """) > 0;
     }
 
     private static String initializationMode(Connection connection) throws SQLException {
@@ -527,6 +704,50 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             }
         }
         return mappings;
+    }
+
+    static String fingerprint(Collection<String> values) {
+        String canonical = values.stream().sorted().collect(Collectors.joining("\n", "", "\n"));
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is required to validate the versioned RBAC catalog", exception);
+        }
+    }
+
+    private static boolean hasPrimaryKeyColumns(Connection connection, String table, List<String> expected)
+            throws SQLException {
+        List<String> actual = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                select column_name
+                from information_schema.statistics
+                where table_schema = ? and table_name = ? and index_name = 'PRIMARY'
+                order by seq_in_index
+                """)) {
+            statement.setString(1, connection.getCatalog());
+            statement.setString(2, table);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    actual.add(rows.getString(1));
+                }
+            }
+        }
+        return expected.equals(actual);
+    }
+
+    private static boolean triggerExists(Connection connection, String triggerName) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                select 1
+                from information_schema.triggers
+                where trigger_schema = ? and trigger_name = ?
+                """)) {
+            statement.setString(1, connection.getCatalog());
+            statement.setString(2, triggerName);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
     }
 
     private static String differenceSummary(Set<String> expected, Set<String> actual) {
@@ -585,12 +806,6 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
     }
 
-    private record ReconciliationReport(
-            long migrated,
-            long unresolved,
-            long inactive,
-            long conflicting,
-            long unclassified,
-            long invalidReviewRows) {
+    private record CatalogFingerprint(String permissions, String protectedRoles, String roleMappings) {
     }
 }

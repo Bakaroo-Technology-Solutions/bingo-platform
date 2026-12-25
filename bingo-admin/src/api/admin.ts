@@ -10,6 +10,10 @@ export interface ReportDefinition {
   sortableColumns: string[]; groupableColumns: string[]; exportFormats: string[];
   drillDownTemplate: string | null; executable: boolean; maximumPeriodDays: number; maximumPageSize: number;
 }
+
+export interface AdminAccountActivationValidationResponse {
+  onboardingState: "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION";
+}
 export interface ReportExecutionRequest {
   from: string; to: string; dateField?: string; timezone: string; filters: Record<string, string>;
   page: number; pageSize: number; sortBy?: string; sortDirection?: 'ASC' | 'DESC'; groupBy?: string;
@@ -17,6 +21,17 @@ export interface ReportExecutionRequest {
 export interface ReportExecutionResponse {
   reportId: string; generatedAt: string; reportingTimezone: string; page: number; pageSize: number;
   totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
+}
+
+export async function cancelStaffRoleAccessRequest(
+  requestId: number,
+  request: { expectedRequestVersion: number; reason: string },
+) {
+  const { data } = await http.post<StaffRoleAccessRequestResponse>(
+    `/api/v1/admin/roles/access-requests/${requestId}/cancel`,
+    request,
+  );
+  return data;
 }
 
 export interface PaymentGatewayDailyReconciliationResponse {
@@ -753,6 +768,7 @@ export interface UserSummaryResponse {
   phoneNumber: string | null;
   roles: "PLAYER"[];
   identityType: "STAFF" | "PLAYER" | "MIGRATION_HOLD";
+  onboardingState: "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "DISABLED";
   staffRoles: string[];
   effectivePermissions: string[];
   securityTokenVersion: number;
@@ -2164,7 +2180,11 @@ export async function login(request: LoginRequest) {
 }
 
 export async function validateAdminAccountActivationToken(token: string) {
-  await publicHttp.post<void>('/api/v1/admin/activate/validate', { token });
+  const { data } = await publicHttp.post<AdminAccountActivationValidationResponse>(
+    '/api/v1/admin/activate/validate',
+    { token },
+  );
+  return data;
 }
 
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {

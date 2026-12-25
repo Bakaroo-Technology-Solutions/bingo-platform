@@ -92,7 +92,7 @@ public class StaffRoleController {
     }
 
     @GetMapping("/access-requests")
-    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN')")
     public List<StaffRoleAccessRequestResponse> accessRequests(
             @AuthenticationPrincipal BingoUserPrincipal actor) {
         return accessRequestService.list(actor);
@@ -115,6 +115,16 @@ public class StaffRoleController {
             @Valid @RequestBody StaffRoleAccessDecisionRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
         return accessRequestService.reject(requestId, actor, request.expectedRequestVersion(),
+                request.reason(), correlationId);
+    }
+
+    @PostMapping("/access-requests/{requestId}/cancel")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN')")
+    public StaffRoleAccessRequestResponse cancelAccessRequest(@PathVariable Long requestId,
+            @AuthenticationPrincipal BingoUserPrincipal actor,
+            @Valid @RequestBody StaffRoleAccessDecisionRequest request,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
+        return accessRequestService.cancel(requestId, actor, request.expectedRequestVersion(),
                 request.reason(), correlationId);
     }
 }

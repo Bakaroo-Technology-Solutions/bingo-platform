@@ -74,7 +74,8 @@ class AdminAccountNotificationServiceTest {
         }).when(mailSender).send(any(SimpleMailMessage.class));
 
         new AdminAccountNotificationService(mailSender, "no-reply@example.invalid")
-                .sendActivationLink(USER, "https://admin.example.invalid/activate-account?token=single-use");
+                .sendActivationLink(USER, "https://admin.example.invalid/activate-account?token=single-use",
+                        "activation-token-hash");
 
         assertEquals("no-reply@example.invalid", sentMessage[0].getFrom());
         assertEquals("admin@example.invalid", sentMessage[0].getTo()[0]);
@@ -123,7 +124,8 @@ class AdminAccountNotificationServiceTest {
         AdminAccountNotificationService service = new AdminAccountNotificationService(
                 mailSender, "no-reply@example.invalid");
         assertDoesNotThrow(() -> service.sendActivationLink(
-                USER, "http://localhost:5173/activate-account#token=activation-sentinel&otp=activation-link-sentinel"));
+                USER, "http://localhost:5173/activate-account#token=activation-sentinel&otp=activation-link-sentinel",
+                "activation-token-hash"));
         assertDoesNotThrow(() -> service.sendPasswordResetLink(
                 USER, "http://localhost:5173/reset-password#token=reset-sentinel&password=reset-link-sentinel"));
 
@@ -140,6 +142,22 @@ class AdminAccountNotificationServiceTest {
         org.junit.jupiter.api.Assertions.assertFalse(logs.contains("reset-link-sentinel"));
         org.junit.jupiter.api.Assertions.assertFalse(logs.contains("admin@example.invalid"));
         org.junit.jupiter.api.Assertions.assertFalse(logs.contains("encoded-password"));
+    }
+
+    @Test
+    void successfulActivationDeliveryStatusIsBoundToTheDeliveredTokenHash() {
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        User user = createUser();
+        ReflectionTestUtils.setField(user, "id", 83L);
+
+        new AdminAccountNotificationService(mailSender, userRepository, "no-reply@example.invalid")
+                .sendActivationLink(user, "https://admin.example.invalid/activate-account#token=single-use",
+                        "activation-token-hash");
+
+        verify(userRepository).recordActivationEmailSent(
+                eq(83L), eq("activation-token-hash"),
+                eq(com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus.SENT), any(Instant.class));
     }
 
     private static User createUser() {

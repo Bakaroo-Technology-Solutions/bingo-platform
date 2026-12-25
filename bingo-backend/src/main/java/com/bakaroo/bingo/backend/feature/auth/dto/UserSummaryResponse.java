@@ -28,5 +28,6 @@ public record UserSummaryResponse(
         Set<String> staffRoles,
         Set<String> effectivePermissions,
         long securityTokenVersion,
-        UserIdentityType identityType) {
+        UserIdentityType identityType,
+        StaffOnboardingState onboardingState) {
 }

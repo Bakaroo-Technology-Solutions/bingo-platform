@@ -270,6 +270,14 @@ export function AdminUserReviewPage() {
   const isPending = user.status === "PENDING";
   const isActive = user.status === "ACTIVE";
   const isEditingOwnAccount = user.id === session?.user.id;
+  const onboardingState = user.onboardingState ?? (
+    user.status === "ACTIVE" ? "ACTIVE"
+      : user.status === "SUSPENDED" ? "SUSPENDED"
+        : user.status === "DISABLED" ? "DISABLED"
+          : (user.effectivePermissions ?? []).length > 0
+            ? "READY_FOR_ACTIVATION"
+            : "PENDING_ROLE_ASSIGNMENT"
+  );
   const availableStatusTransitions = getStatusTransitions(user.status);
   const activationStatus = user.activationEmailStatus;
   const passwordResetStatus = user.passwordResetEmailStatus;
@@ -332,7 +340,7 @@ export function AdminUserReviewPage() {
                 status={user.status}
                 label={translateAdminStatus(user.status, t)}
               />
-              {isPending && canManageStaffAccount ? (
+              {isPending && canManageStaffAccount && onboardingState === "READY_FOR_ACTIVATION" ? (
                 <Button
                   size="small"
                   variant="outlined"
@@ -380,12 +388,16 @@ export function AdminUserReviewPage() {
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(300px, 1.25fr)" },
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(320px, 0.9fr) minmax(0, 1.1fr)" },
+            gridTemplateAreas: {
+              xs: '"account" "access" "activity"',
+              lg: '"account access" "activity access"',
+            },
             gap: 1,
             alignItems: "start",
           }}
         >
-          <Card component="section" aria-label={t("Account details")}>
+          <Card component="section" aria-label={t("Account details")} sx={{ gridArea: "account" }}>
             <CardContent>
               <Stack spacing={1.25}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
@@ -535,26 +547,32 @@ export function AdminUserReviewPage() {
                 {saveSuccess ? (
                   <Alert severity="success" role="status">{t(saveSuccess)}</Alert>
                 ) : null}
-              </Stack>
-            </CardContent>
-          </Card>
-
-          <Card component="section" aria-label={t("Account information")}>
-            <CardContent>
-              <Stack spacing={1.25}>
-                <Typography component="h2" variant="h6">{t("Account information")}</Typography>
-                <Detail label={t("Email")} value={user.email} />
-                <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
-                <Detail
-                  label={t("Last login")}
-                  value={user.lastLoginAt ? formatEthiopianDateTime(user.lastLoginAt) : t("Not recorded")}
-                />
+                <Divider />
+                <Typography component="h3" variant="subtitle1" fontWeight={600}>
+                  {t("Account information")}
+                </Typography>
+                <Box
+                  component="dl"
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" },
+                    gap: 1.25,
+                    m: 0,
+                  }}
+                >
+                  <Detail label={t("Email")} value={user.email} />
+                  <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
+                  <Detail
+                    label={t("Last login")}
+                    value={user.lastLoginAt ? formatEthiopianDateTime(user.lastLoginAt) : t("Not recorded")}
+                  />
+                </Box>
                 <Divider />
                 <Box
                   component="dl"
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" },
+                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" },
                     gap: 1.25,
                     m: 0,
                   }}
@@ -567,21 +585,17 @@ export function AdminUserReviewPage() {
               </Stack>
             </CardContent>
           </Card>
-        </Box>
-
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1.35fr) minmax(280px, 0.65fr)" },
-            gap: 1,
-            alignItems: "start",
-          }}
-        >
-        <Card component="section" aria-label={t("Staff roles and permissions")}>
+        <Card component="section" aria-label={t("Staff roles and permissions")} sx={{ gridArea: "access" }}>
           <CardContent>
             <Stack spacing={1.25}>
-              {isPending && !(user.effectivePermissions ?? []).length ? <Alert severity="info">
+              <Alert severity={onboardingState === "AWAITING_INDEPENDENT_APPROVAL" ? "warning" : "info"}>
+                {t("onboarding.status")}: {t(`onboarding.${onboardingState}`)}
+              </Alert>
+              {onboardingState === "PENDING_ROLE_ASSIGNMENT" ? <Alert severity="info">
                 {t("Assign an initial staff role before this user activates their account.")}
+              </Alert> : null}
+              {onboardingState === "AWAITING_INDEPENDENT_APPROVAL" ? <Alert severity="warning">
+                {t("Initial staff roles are awaiting independent approval. Unapproved permissions are not active.")}
               </Alert> : null}
               <Box>
                 <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
@@ -592,8 +606,9 @@ export function AdminUserReviewPage() {
               <Box
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 1fr) minmax(0, 1fr)" },
+                  gridTemplateColumns: "minmax(0, 1fr)",
                   gap: 1.5,
+                  alignItems: "start",
                 }}
               >
                 <Stack component="section" aria-label={t("Assigned staff roles")} spacing={0.75}>
@@ -738,9 +753,14 @@ export function AdminUserReviewPage() {
                     {t("These permissions come from the assigned active roles.")}
                   </Typography>
                   {(user.effectivePermissions ?? []).length > 0 ? (
-                    <Stack
-                      spacing={0.5}
-                      sx={{ maxHeight: 220, overflowY: "auto", pr: 1 }}
+                    <Box
+                      component="div"
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
+                        columnGap: 2,
+                        rowGap: 0.5,
+                      }}
                     >
                       {(user.effectivePermissions ?? []).map((permissionKey) => {
                         const permission = staffPermissionsQuery.data?.find((item) => item.key === permissionKey);
@@ -769,7 +789,7 @@ export function AdminUserReviewPage() {
                           </Stack>
                         );
                       })}
-                    </Stack>
+                    </Box>
                   ) : (
                     <Typography color="text.secondary" variant="body2">
                       {t("No effective permissions")}
@@ -781,7 +801,7 @@ export function AdminUserReviewPage() {
           </CardContent>
         </Card>
 
-        <Card component="section" aria-label={t("Account activity")}>
+        <Card component="section" aria-label={t("Account activity")} sx={{ gridArea: "activity" }}>
           <CardContent>
             <Stack spacing={1}>
               <Typography component="h2" variant="h6">{t("Account activity")}</Typography>

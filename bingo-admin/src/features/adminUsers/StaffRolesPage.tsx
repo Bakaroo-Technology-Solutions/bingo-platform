@@ -20,6 +20,7 @@ import {
   createStaffRole,
   decideStaffRoleAccessRequest,
   deactivateStaffRole,
+  cancelStaffRoleAccessRequest,
   staffPermissions,
   staffRoleAccessRequests,
   staffRoles,
@@ -571,19 +572,25 @@ function StaffRoleAccessRequestsPanel() {
   const [decisionReasons, setDecisionReasons] = useState<Record<number, string>>({});
   const canReview = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN")
     && hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE");
+  const canView = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN");
   const query = useQuery({
     queryKey: ["staffRoleAccessRequests"],
     queryFn: staffRoleAccessRequests,
-    enabled: canReview,
+    enabled: canView,
   });
   const decisionMutation = useMutation({
     mutationFn: ({ request, decision }: {
       request: StaffRoleAccessRequestResponse;
-      decision: "approve" | "reject";
-    }) => decideStaffRoleAccessRequest(request.id, decision, {
-      expectedRequestVersion: request.requestVersion,
-      reason: decisionReasons[request.id]?.trim() ?? "",
-    }),
+      decision: "approve" | "reject" | "cancel";
+    }) => {
+      const body = {
+        expectedRequestVersion: request.requestVersion,
+        reason: decisionReasons[request.id]?.trim() ?? "",
+      };
+      return decision === "cancel"
+        ? cancelStaffRoleAccessRequest(request.id, body)
+        : decideStaffRoleAccessRequest(request.id, decision, body);
+    },
     onSuccess: async (_result, variables) => {
       setDecisionReasons((current) => ({ ...current, [variables.request.id]: "" }));
       await queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] });
@@ -592,7 +599,7 @@ function StaffRoleAccessRequestsPanel() {
     },
   });
   const requests = query.data ?? [];
-  if (!canReview) return null;
+  if (!canView) return null;
 
   return (
     <Card component="section" aria-labelledby="staff-role-access-requests-heading" variant="outlined">
@@ -667,7 +674,7 @@ function StaffRoleAccessRequestsPanel() {
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
                       <TextField
                         size="small"
-                        label={t("Decision reason")}
+                        label={t(canReview && independent ? "Decision reason" : "Reason for cancellation")}
                         value={decisionReasons[request.id] ?? ""}
                         onChange={(event) => setDecisionReasons((current) => ({
                           ...current,
@@ -676,24 +683,37 @@ function StaffRoleAccessRequestsPanel() {
                         inputProps={{ maxLength: 500 }}
                         fullWidth
                       />
-                      <Button
-                        variant="contained"
-                        disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
-                        onClick={() => decisionMutation.mutate({ request, decision: "approve" })}
-                      >
-                        {t("Approve")}
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        color="error"
-                        disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
-                        onClick={() => decisionMutation.mutate({ request, decision: "reject" })}
-                      >
-                        {t("Reject")}
-                      </Button>
+                      {canReview ? (
+                        <>
+                          <Button
+                            variant="contained"
+                            disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                            onClick={() => decisionMutation.mutate({ request, decision: "approve" })}
+                          >
+                            {t("Approve")}
+                          </Button>
+                          <Button
+                            variant="outlined"
+                            color="error"
+                            disabled={!independent || !decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                            onClick={() => decisionMutation.mutate({ request, decision: "reject" })}
+                          >
+                            {t("Reject")}
+                          </Button>
+                        </>
+                      ) : null}
+                      {(request.requesterUserId === session?.user.id || (canReview && independent)) ? (
+                        <Button
+                          variant="outlined"
+                          disabled={!decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                          onClick={() => decisionMutation.mutate({ request, decision: "cancel" })}
+                        >
+                          {t("Cancel request")}
+                        </Button>
+                      ) : null}
                     </Stack>
                   ) : null}
-                  {!independent && pending ? (
+                  {canReview && !independent && pending ? (
                     <Typography variant="caption" color="text.secondary">
                       {t("The requester and target cannot review this request.")}
                     </Typography>

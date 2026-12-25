@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
@@ -37,7 +38,8 @@ public class AdminAccountNotificationService {
     }
 
     @Async
-    public void sendActivationLink(User user, String activationLink) {
+    public void sendActivationLink(User user, String activationLink, String activationTokenHash) {
+        Objects.requireNonNull(activationTokenHash, "Activation token hash is required for delivery tracking");
         try {
             mailSender.send(buildActivationMessage(user, activationLink));
         } catch (RuntimeException exception) {
@@ -48,7 +50,7 @@ public class AdminAccountNotificationService {
                     .addKeyValue("failureType", exception.getClass().getSimpleName())
                     .addKeyValue("causeType", causeType(exception))
                     .log("Admin activation email delivery failed");
-            persistActivationStatus(user, ActivationEmailStatus.FAILED);
+            persistActivationStatus(user, activationTokenHash, ActivationEmailStatus.FAILED);
             return;
         }
         log.atInfo()
@@ -56,7 +58,7 @@ public class AdminAccountNotificationService {
                 .addKeyValue("outcome", "sent")
                 .addKeyValue("userId", user.getId())
                 .log("Admin activation email sent");
-        persistActivationStatus(user, ActivationEmailStatus.SENT);
+        persistActivationStatus(user, activationTokenHash, ActivationEmailStatus.SENT);
     }
 
     public void sendActivationLinkSynchronously(User user, String activationLink) {
@@ -72,13 +74,13 @@ public class AdminAccountNotificationService {
         return message;
     }
 
-    private void persistActivationStatus(User user, ActivationEmailStatus status) {
+    private void persistActivationStatus(User user, String activationTokenHash, ActivationEmailStatus status) {
         if (users != null) {
             try {
                 if (status == ActivationEmailStatus.SENT) {
-                    users.recordActivationEmailSent(user.getId(), status, Instant.now());
+                    users.recordActivationEmailSent(user.getId(), activationTokenHash, status, Instant.now());
                 } else {
-                    users.updateActivationEmailStatus(user.getId(), status, Instant.now());
+                    users.updateActivationEmailStatus(user.getId(), activationTokenHash, status, Instant.now());
                 }
             } catch (RuntimeException exception) {
                 log.atError()

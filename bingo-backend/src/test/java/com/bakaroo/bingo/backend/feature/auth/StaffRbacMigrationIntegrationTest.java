@@ -3,8 +3,11 @@ package com.bakaroo.bingo.backend.feature.auth;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -13,7 +16,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.config.V59MigrationSafetyCallback;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.security.DeploymentAdminBootstrapRunner;
 import com.bakaroo.bingo.backend.feature.auth.security.DeploymentAdminBootstrapService;
+import com.bakaroo.bingo.backend.feature.auth.security.StaffRbacInitializationValidationRunner;
 import com.bakaroo.bingo.backend.feature.auth.security.StaffRbacMigrationSafetyCallback;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -33,13 +38,18 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -63,9 +73,9 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
     private static final Instant UPDATED_AT = Instant.parse("2025-02-03T04:05:06Z");
 
     @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
     @Autowired UserRepository users;
     @Autowired DeploymentAdminBootstrapService adminBootstrap;
-    @Autowired StaffRbacMigrationSafetyCallback rbacValidator;
     @Autowired JwtService jwtService;
     @Autowired ObjectMapper objectMapper;
     @Autowired MockMvc mockMvc;
@@ -86,9 +96,76 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 "select initialization_mode from staff_rbac_initialization_state where singleton_id=1", String.class))
                 .isEqualTo("FRESH");
         assertThat(jdbc.queryForObject("select count(*) from users", Integer.class)).isZero();
-        assertThat(adminBootstrap.bootstrap("fresh-rbac-admin@example.test")).isTrue();
-        assertDoesNotThrow(() -> validateProductionStartup(Set.of("fresh-rbac-admin@example.test")));
-        assertThat(adminBootstrap.bootstrap("fresh-rbac-admin@example.test")).isFalse();
+        assertThat(jdbc.queryForObject("select count(*) from staff_rbac_migration_evidence", Integer.class)).isZero();
+        var runnerOne = new DeploymentAdminBootstrapRunner(
+                adminBootstrap, true, "fresh-rbac-admin@example.test", "bootstrap-operator",
+                "independent-approver", "IDV-STAFF-001", "CHG-BOOTSTRAP-001",
+                false, "", "", "", "", "");
+        var runnerTwo = new DeploymentAdminBootstrapRunner(
+                adminBootstrap, true, "fresh-rbac-admin@example.test", "bootstrap-operator",
+                "independent-approver", "IDV-STAFF-001", "CHG-BOOTSTRAP-001",
+                false, "", "", "", "", "");
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> runnerOne.run(new DefaultApplicationArguments()));
+            Future<?> second = executor.submit(() -> runnerTwo.run(new DefaultApplicationArguments()));
+            first.get();
+            second.get();
+        }
+        assertDoesNotThrow(this::validateProductionStartup);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_initial_bootstrap where singleton_id=1", Integer.class)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update(
+                "update staff_admin_initial_bootstrap set target_email='tampered@example.test' where singleton_id=1"))
+                .hasRootCauseMessage("Initial administrator bootstrap evidence is immutable");
+        assertThatThrownBy(() -> jdbc.update("delete from staff_admin_initial_bootstrap where singleton_id=1"))
+                .hasRootCauseMessage("Initial administrator bootstrap evidence is immutable");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from information_schema.triggers
+                where trigger_name in (
+                    'trg_staff_admin_initial_bootstrap_no_update',
+                    'trg_staff_admin_initial_bootstrap_no_delete',
+                    'trg_staff_admin_bootstrap_recovery_no_update',
+                    'trg_staff_admin_bootstrap_recovery_no_delete',
+                    'trg_staff_rbac_initial_dual_control_no_update',
+                    'trg_staff_rbac_initial_dual_control_no_delete')
+                """, Integer.class)).isEqualTo(6);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from users where email='fresh-rbac-admin@example.test'", Integer.class)).isEqualTo(1);
+        User initialAdmin = users.findByEmailIgnoreCase("fresh-rbac-admin@example.test").orElseThrow();
+        String originalPasswordHash = initialAdmin.getPasswordHash();
+        long originalTokenVersion = initialAdmin.getSecurityTokenVersion();
+        jdbc.update("update users set account_activation_expires_at=? where id=?",
+                Timestamp.from(Instant.now().minusSeconds(1)), initialAdmin.getId());
+        assertThatThrownBy(this::validateProductionStartup)
+                .hasMessageContaining("no active SYSTEM_ADMIN");
+        var recoveryRunner = new DeploymentAdminBootstrapRunner(
+                adminBootstrap, false, "", "", "", "", "", true,
+                "incident-operator", "independent-approver", "IDV-RECOVERY-001",
+                "INC-RECOVERY-001", "Expired initial administrator invitation");
+        recoveryRunner.run(new DefaultApplicationArguments());
+        User recoveredAdmin = users.findById(initialAdmin.getId()).orElseThrow();
+        assertThat(recoveredAdmin.getStatus()).isEqualTo(AccountStatus.PENDING);
+        assertThat(recoveredAdmin.getIdentityType()).isEqualTo(UserIdentityType.STAFF);
+        assertThat(recoveredAdmin.getStaffRoleKeys()).containsOnly("SYSTEM_ADMIN");
+        assertThat(recoveredAdmin.getPasswordHash()).isEqualTo(originalPasswordHash);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_bootstrap_recovery_audit", Integer.class)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update("delete from staff_admin_bootstrap_recovery_audit where id=1"))
+                .hasRootCauseMessage("Initial administrator recovery audit is append-only");
+        assertThat(recoveredAdmin.getSecurityTokenVersion()).isEqualTo(originalTokenVersion);
+        assertThat(recoveredAdmin.getAccountActivationExpiresAt()).isAfter(Instant.now());
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_bootstrap_recovery_audit", Integer.class)).isEqualTo(1);
+        assertDoesNotThrow(this::validateProductionStartup);
+        assertThatThrownBy(() -> recoveryRunner.run(new DefaultApplicationArguments()))
+                .hasMessageContaining("Only the expired invitation");
+        verify(notifications, times(2))
+                .sendActivationLinkSynchronously(org.mockito.ArgumentMatchers.any(User.class),
+                        org.mockito.ArgumentMatchers.anyString());
+        new DeploymentAdminBootstrapRunner(
+                adminBootstrap, true, "changed-email@example.test,invalid", "another-operator",
+                "another-approver", "IDV-STAFF-002", "CHG-BOOTSTRAP-002",
+                false, "", "", "", "", "").run(new DefaultApplicationArguments());
         cleanable.clean();
 
         Flyway beforeRoles = flyway("151");
@@ -156,7 +233,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from user_staff_roles where user_id=? and role_key='SYSTEM_ADMIN'",
                 Integer.class, partialV158Admin.id())).isEqualTo(1);
-        assertDoesNotThrow(this::validateMigrationState);
+        assertDoesNotThrow(this::validateProductionStartup);
         cleanable.clean();
 
         flyway("151").migrate();
@@ -170,10 +247,29 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("update users set security_token_version=5 where id=?", fixture.admin().id());
         String staleToken = jwtService.generateToken(users.findByEmailIgnoreCase(DESIGNATED_ADMIN).orElseThrow());
 
-        Flyway migration = flyway(null);
-        migration.migrate();
+        Flyway beforeEvidence = flyway("161");
+        beforeEvidence.migrate();
         verifyUpgradeFixture(fixture);
-        assertDoesNotThrow(this::validateMigrationState);
+        jdbc.update("delete from user_staff_roles where user_id=? and role_key='CUSTOMER_SUPPORT'",
+                fixture.activeSupport().id());
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'FINANCE_OFFICER')",
+                fixture.activeSupport().id());
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'GAME_OPERATOR')",
+                fixture.activeSupport().id());
+        jdbc.update("update users set status='DISABLED' where id=?", fixture.suspendedSupport().id());
+        jdbc.update("delete from user_staff_roles where user_id=?", fixture.suspendedSupport().id());
+
+        execute("create table staff_rbac_migration_evidence (user_id bigint not null primary key)");
+        RuntimeException partialV162Failure = assertThrows(RuntimeException.class, () -> flyway(null).migrate());
+        assertThat(causeMessages(partialV162Failure))
+                .contains("partial V162 evidence table is missing column");
+        assertNoSuccessfulMigration("162");
+        execute("drop table staff_rbac_migration_evidence");
+        flyway(null).repair();
+
+        flyway(null).migrate();
+        assertMigrationEvidence(fixture);
+        assertDoesNotThrow(this::validateProductionStartup);
         assertThat(jdbc.queryForObject("""
                 select count(*)
                 from staff_financial_permission_migration_impact
@@ -224,6 +320,85 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/admin/roles").header("Authorization", "Bearer " + freshToken))
                 .andExpect(status().isOk());
+
+        long replacementAdminId = insertStaffIdentity("replacement-admin@example.test");
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'SYSTEM_ADMIN')",
+                replacementAdminId);
+        jdbc.update("delete from user_staff_roles where user_id=? and role_key='SYSTEM_ADMIN'",
+                fixture.admin().id());
+        assertDoesNotThrow(this::runStartupValidation);
+        assertDoesNotThrow(this::runStartupValidation);
+        assertThat(jdbc.queryForObject("""
+                select mapped_role_key from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, String.class, fixture.admin().id())).isEqualTo("SYSTEM_ADMIN");
+
+        jdbc.update("delete from user_staff_roles where user_id=?", fixture.activeSupport().id());
+        assertDoesNotThrow(this::runStartupValidation);
+        assertThat(jdbc.queryForObject("""
+                select mapped_role_key from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, String.class, fixture.activeSupport().id())).isEqualTo("CUSTOMER_SUPPORT");
+
+        resolveLegacyReview(fixture.admin().id(), fixture.ledger().id());
+        assertDoesNotThrow(this::runStartupValidation);
+        assertThat(jdbc.queryForList(
+                "select role_key from user_staff_roles where user_id=?", String.class, fixture.ledger().id()))
+                .isEmpty();
+        assertThat(jdbc.queryForObject("""
+                select review_status_at_capture
+                from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, String.class, fixture.ledger().id())).isEqualTo("OPEN");
+
+        jdbc.update("insert into staff_role_permissions (role_key, permission_key) "
+                + "values ('SYSTEM_ADMIN', 'FINANCE_DEPOSIT_CONFIRM')");
+        assertThatThrownBy(this::validateProductionStartup)
+                .hasMessageContaining("protected role permission mappings differ");
+        jdbc.update("delete from staff_role_permissions "
+                + "where role_key='SYSTEM_ADMIN' and permission_key='FINANCE_DEPOSIT_CONFIRM'");
+
+        jdbc.update("delete from user_staff_roles where user_id=? and role_key='SYSTEM_ADMIN'",
+                replacementAdminId);
+        assertThatThrownBy(this::validateProductionStartup)
+                .hasMessageContaining("no active staff identity with SYSTEM_ADMIN");
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'SYSTEM_ADMIN')",
+                fixture.admin().id());
+        assertDoesNotThrow(this::runStartupValidation);
+
+        cleanable.clean();
+        flyway("163").migrate();
+        execute("create table staff_admin_initial_bootstrap (singleton_id tinyint primary key)");
+        RuntimeException partialV164Failure = assertThrows(RuntimeException.class, () -> flyway(null).migrate());
+        assertThat(causeMessages(partialV164Failure)).contains("V164 left partial DDL table");
+        assertNoSuccessfulMigration("164");
+        execute("drop table staff_admin_initial_bootstrap");
+        flyway(null).repair();
+        flyway(null).migrate();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_initial_bootstrap", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_admin_bootstrap_recovery_audit", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_rbac_initial_dual_control_recovery", Integer.class)).isZero();
+        cleanable.clean();
+    }
+
+    private void resolveLegacyReview(long actorUserId, long reviewedUserId) {
+        String reason = "Reviewed without granting replacement permissions";
+        assertThat(jdbc.update("""
+                update legacy_staff_role_migration_review
+                set resolution_status='RESOLVED',
+                    resolved_at=current_timestamp(6),
+                    resolved_by_user_id=?,
+                    resolution_reason=?
+                where user_id=? and resolution_status='OPEN'
+                """, actorUserId, reason, reviewedUserId)).isEqualTo(1);
+        jdbc.update("""
+                insert into audit_log_entries
+                    (actor_user_id, action, target_type, target_id, reason, operation_id, metadata_json, created_at)
+                values (?, 'LEGACY_STAFF_ROLE_REVIEW_RESOLVED', 'USER', ?, ?, ?, '{}', current_timestamp(6))
+                """, actorUserId, reviewedUserId, reason, UUID.randomUUID().toString());
     }
 
     private UpgradeFixture seedUpgradeFixture() throws SQLException {
@@ -402,19 +577,73 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 .contains(roleKey);
     }
 
-    private void validateProductionStartup(Set<String> emails) {
+    private void validateProductionStartup() {
         StaffRbacMigrationSafetyCallback strictValidator = new StaffRbacMigrationSafetyCallback(true);
         jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
-            strictValidator.validateProductionStartup(connection, emails);
+            strictValidator.validateProductionStartup(connection);
             return null;
         });
     }
 
-    private void validateMigrationState() {
-        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
-            rbacValidator.validateMigrationState(connection);
-            return null;
-        });
+    private void runStartupValidation() {
+        StaffRbacInitializationValidationRunner runner = new StaffRbacInitializationValidationRunner(
+                dataSource, new StaffRbacMigrationSafetyCallback(true));
+        runner.run(new DefaultApplicationArguments());
+    }
+
+    private void assertMigrationEvidence(UpgradeFixture fixture) {
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_rbac_migration_evidence", Integer.class))
+                .isEqualTo(jdbc.queryForObject(
+                        "select count(distinct user_id) from legacy_staff_role_migration_snapshot", Integer.class));
+        assertEvidence(fixture.admin(), "ADMIN", "SYSTEM_ADMIN", "MIGRATED", "NOT_REQUIRED", null);
+        assertEvidence(fixture.activeSupport(), "SUPPORT", "CUSTOMER_SUPPORT", "MIGRATED", "NOT_REQUIRED", null);
+        assertEvidence(fixture.suspendedSupport(), "SUPPORT", "CUSTOMER_SUPPORT", "MIGRATED", "NOT_REQUIRED", null);
+        assertEvidence(fixture.ledger(), "LEDGER_APPLY", null, "REVIEW_REQUIRED", "OPEN",
+                "LEDGER_APPLY_REQUIRES_PERMISSION_REVIEW");
+
+        Timestamp migrationCompletedAt = jdbc.queryForObject(
+                "select installed_on from flyway_schema_history where version='156' and success=true",
+                Timestamp.class);
+        Timestamp adminEvidenceCompletedAt = jdbc.queryForObject("""
+                select completed_at from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, Timestamp.class, fixture.admin().id());
+        assertThat(adminEvidenceCompletedAt).isEqualTo(migrationCompletedAt);
+        assertThatThrownBy(() -> jdbc.update("""
+                update staff_rbac_migration_evidence
+                set mapped_role_key='FINANCE_OFFICER'
+                where migration_version='156' and user_id=?
+                """, fixture.admin().id()));
+        assertThatThrownBy(() -> jdbc.update("""
+                delete from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, fixture.admin().id()));
+        assertThat(jdbc.queryForList(
+                "select role_key from user_staff_roles where user_id=?", String.class, fixture.activeSupport().id()))
+                .containsExactlyInAnyOrder("FINANCE_OFFICER", "GAME_OPERATOR");
+        assertThat(jdbc.queryForObject(
+                "select status from users where id=?", String.class, fixture.suspendedSupport().id()))
+                .isEqualTo("DISABLED");
+        assertThat(jdbc.queryForList(
+                "select role_key from user_staff_roles where user_id=?", String.class,
+                fixture.suspendedSupport().id())).isEmpty();
+    }
+
+    private void assertEvidence(
+            SeededUser user, String legacyRoles, String mappedRole, String outcome, String reviewStatus,
+            String reviewReason) {
+        Map<String, Object> evidence = jdbc.queryForMap("""
+                select legacy_roles, mapped_role_key, migration_outcome,
+                       review_status_at_capture, review_reason
+                from staff_rbac_migration_evidence
+                where migration_version='156' and user_id=?
+                """, user.id());
+        assertThat(evidence.get("legacy_roles")).isEqualTo(legacyRoles);
+        assertThat(evidence.get("mapped_role_key")).isEqualTo(mappedRole);
+        assertThat(evidence.get("migration_outcome")).isEqualTo(outcome);
+        assertThat(evidence.get("review_status_at_capture")).isEqualTo(reviewStatus);
+        assertThat(evidence.get("review_reason")).isEqualTo(reviewReason);
     }
 
     private void assertNoSuccessfulMigration(String version) {

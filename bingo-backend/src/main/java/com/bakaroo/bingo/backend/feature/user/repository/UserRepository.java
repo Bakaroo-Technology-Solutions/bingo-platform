@@ -24,8 +24,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Modifying
     @Transactional
     @Query("update User u set u.activationEmailStatus = :status, "
-            + "u.activationEmailStatusUpdatedAt = :statusUpdatedAt where u.id = :id")
+            + "u.activationEmailStatusUpdatedAt = :statusUpdatedAt "
+            + "where u.id = :id and u.accountActivationTokenHash = :tokenHash")
     int updateActivationEmailStatus(@Param("id") Long id,
+            @Param("tokenHash") String tokenHash,
             @Param("status") com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus status,
             @Param("statusUpdatedAt") Instant statusUpdatedAt);
 
@@ -33,8 +35,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Transactional
     @Query("update User u set u.activationEmailStatus = :status, "
             + "u.activationEmailSentAt = :sentAt, "
-            + "u.activationEmailStatusUpdatedAt = :sentAt where u.id = :id")
+            + "u.activationEmailStatusUpdatedAt = :sentAt "
+            + "where u.id = :id and u.accountActivationTokenHash = :tokenHash")
     int recordActivationEmailSent(@Param("id") Long id,
+            @Param("tokenHash") String tokenHash,
             @Param("status") com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus status,
             @Param("sentAt") Instant sentAt);
 

@@ -2,13 +2,11 @@ package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
-import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserSummaryResponse;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
-import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
@@ -44,7 +42,7 @@ public class AdminUserService {
     private final AdminPasswordGenerator passwordGenerator;
     private final AdminAccountNotificationService notificationService;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
-    private final String activationUrl;
+    private final StaffAccountOnboardingService onboardingService;
     private final String resetPasswordUrl;
 
     @Autowired
@@ -55,7 +53,7 @@ public class AdminUserService {
             AdminPasswordGenerator passwordGenerator,
             AdminAccountNotificationService notificationService,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
-            @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl,
+            StaffAccountOnboardingService onboardingService,
             @Value("${app.admin-account-email.reset-password-url:http://localhost:5173/reset-password}") String resetPasswordUrl) {
         this.userRepository = userRepository;
         this.staffRoleRepository = staffRoleRepository;
@@ -64,27 +62,17 @@ public class AdminUserService {
         this.passwordGenerator = passwordGenerator;
         this.notificationService = notificationService;
         this.activationTokenGenerator = activationTokenGenerator;
-        this.activationUrl = activationUrl;
+        this.onboardingService = onboardingService;
         this.resetPasswordUrl = resetPasswordUrl;
-    }
-
-    public AdminUserService(UserRepository userRepository,
-            StaffRoleRepository staffRoleRepository,
-            PasswordEncoder passwordEncoder,
-            EthiopianPhoneNormalizer phoneNormalizer,
-            AdminPasswordGenerator passwordGenerator,
-            AdminAccountNotificationService notificationService,
-            AdminAccountActivationTokenGenerator activationTokenGenerator,
-            String activationUrl) {
-        this(userRepository, staffRoleRepository, passwordEncoder, phoneNormalizer, passwordGenerator, notificationService,
-                activationTokenGenerator, activationUrl, "http://localhost:5173/reset-password");
     }
 
     @Transactional(readOnly = true)
     public Page<UserSummaryResponse> listUsers(Pageable pageable, String search, AccountStatus status) {
-        return userRepository
-                .findUsersByIdentityType(UserIdentityType.STAFF, normalizeSearch(search), status, pageable)
-                .map(this::toSummary);
+        Page<User> users = userRepository.findUsersByIdentityType(
+                UserIdentityType.STAFF, normalizeSearch(search), status, pageable);
+        Set<Long> awaitingApproval = onboardingService.pendingApprovalTargets(
+                users.getContent().stream().map(User::getId).toList());
+        return users.map(user -> toSummary(user, awaitingApproval.contains(user.getId())));
     }
 
     @Transactional(readOnly = true)
@@ -110,7 +98,6 @@ public class AdminUserService {
         }
 
         String unsharedPassword = passwordGenerator.generate();
-        String activationToken = activationTokenGenerator.generateToken();
         Instant createdAt = Instant.now();
 
         User user = User.create(
@@ -124,12 +111,8 @@ public class AdminUserService {
         user.setEmail(normalizedEmail);
         user.setCreatedByDisplayName(actorDisplayName);
         user.setUpdatedByDisplayName(actorDisplayName);
-        user.requireAccountActivation(
-                activationTokenGenerator.hashToken(activationToken),
-                createdAt.plus(Duration.ofHours(24)));
-        user.setActivationEmailStatus(ActivationEmailStatus.SENDING);
+        user.requirePasswordChange();
         User savedUser = userRepository.save(user);
-        queueActivationEmailAfterCommit(savedUser, buildActivationLink(activationToken));
         return toSummary(savedUser);
     }
 
@@ -151,20 +134,16 @@ public class AdminUserService {
             throw new ConflictException("SELF_ACTIVATION_RESEND_FORBIDDEN",
                     "You cannot resend an activation email to your own account");
         }
-        if (user.getStatus() != AccountStatus.PENDING || user.getAccountActivationTokenHash() == null
-                || !user.isStaffIdentity()) {
+        if (user.getStatus() != AccountStatus.PENDING || !user.isStaffIdentity()) {
             throw new ConflictException("ACCOUNT_NOT_PENDING_ACTIVATION",
                     "An activation email can only be resent for a pending staff account");
         }
 
-        Instant now = Instant.now();
-        String activationToken = activationTokenGenerator.generateToken();
+        onboardingService.requireReadyForActivation(user);
         if (actorDisplayName != null) {
             user.setUpdatedByDisplayName(actorDisplayName);
         }
-        user.requireAccountActivation(activationTokenGenerator.hashToken(activationToken), now.plus(Duration.ofHours(24)));
-        user.setActivationEmailStatus(ActivationEmailStatus.SENDING);
-        queueActivationEmailAfterCommit(user, buildActivationLink(activationToken));
+        onboardingService.resendActivation(user);
     }
 
     @Transactional
@@ -303,6 +282,10 @@ public class AdminUserService {
     }
 
     private UserSummaryResponse toSummary(User user) {
+        return toSummary(user, onboardingService.pendingApprovalTargets(List.of(user.getId())).contains(user.getId()));
+    }
+
+    private UserSummaryResponse toSummary(User user, boolean awaitingApproval) {
         return new UserSummaryResponse(
                 user.getId(),
                 user.getDisplayName(),
@@ -323,34 +306,8 @@ public class AdminUserService {
                 user.getStaffRoleKeys(),
                 user.getEffectiveStaffPermissions(),
                 user.getSecurityTokenVersion(),
-                user.getIdentityType());
-    }
-
-    private void queueActivationEmail(User user, String activationLink) {
-        try {
-            notificationService.sendActivationLink(user, activationLink);
-        } catch (RuntimeException exception) {
-            log.atError()
-                    .addKeyValue("operation", "activation_email_enqueue")
-                    .addKeyValue("outcome", "failed")
-                    .addKeyValue("userId", user.getId())
-                    .addKeyValue("failureType", exception.getClass().getSimpleName())
-                    .log("Unable to queue activation email");
-            userRepository.updateActivationEmailStatus(user.getId(), ActivationEmailStatus.FAILED, Instant.now());
-        }
-    }
-
-    private void queueActivationEmailAfterCommit(User user, String activationLink) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    queueActivationEmail(user, activationLink);
-                }
-            });
-        } else {
-            queueActivationEmail(user, activationLink);
-        }
+                user.getIdentityType(),
+                onboardingService.state(user, awaitingApproval));
     }
 
     private void queuePasswordResetEmailAfterCommit(User user, String resetLink) {
@@ -385,10 +342,6 @@ public class AdminUserService {
                 .addKeyValue("userId", userId)
                 .addKeyValue("failureType", exception.getClass().getSimpleName())
                 .log("Unable to queue email notification");
-    }
-
-    private String buildActivationLink(String activationToken) {
-        return buildLink(activationUrl, activationToken);
     }
 
     private String buildLink(String baseUrl, String token) {

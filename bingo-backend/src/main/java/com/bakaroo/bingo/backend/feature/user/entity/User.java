@@ -322,8 +322,13 @@ public class User {
     }
 
     public void requirePasswordChangeUntil(Instant expiresAt) {
-        mustChangePassword = true;
+        requirePasswordChange();
         temporaryPasswordExpiresAt = expiresAt;
+    }
+
+    public void requirePasswordChange() {
+        mustChangePassword = true;
+        temporaryPasswordExpiresAt = null;
         accountActivationTokenHash = null;
         accountActivationExpiresAt = null;
     }

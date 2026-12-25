@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
 
 import com.bakaroo.bingo.backend.config.JwtProperties;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
@@ -37,6 +38,7 @@ class AdminAuthServiceTest {
     PasswordEncoder passwordEncoder;
     JwtService jwtService;
     AdminAccountActivationTokenGenerator activationTokenGenerator;
+    StaffAccountOnboardingService onboardingService;
 
     AdminAuthService service;
 
@@ -50,12 +52,14 @@ class AdminAuthServiceTest {
         passwordEncoder = mock(PasswordEncoder.class);
         jwtService = new JwtService(new JwtProperties("01234567890123456789012345678901", 3600L));
         activationTokenGenerator = new AdminAccountActivationTokenGenerator();
+        onboardingService = mock(StaffAccountOnboardingService.class);
         service = new AdminAuthService(
                 userRepository,
                 passwordEncoder,
                 jwtService,
                 mock(AuthenticationAttemptThrottleService.class),
-                activationTokenGenerator);
+                activationTokenGenerator,
+                onboardingService);
 
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         admin = User.create("251911000001", "Admin One", "hash", AccountStatus.ACTIVE,
@@ -231,9 +235,14 @@ class AdminAuthServiceTest {
         unprovisionedStaff.requireAccountActivation(tokenHash, Instant.now().plusSeconds(3600));
         when(userRepository.findByAccountActivationTokenHash(tokenHash)).thenReturn(Optional.of(unprovisionedStaff));
         when(userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(unprovisionedStaff));
+        when(onboardingService.state(unprovisionedStaff)).thenReturn(
+                com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT);
+        doThrow(new ConflictException("STAFF_INITIAL_ROLE_ASSIGNMENT_REQUIRED", "Initial staff role is required"))
+                .when(onboardingService).requireReadyForActivation(unprovisionedStaff);
 
-        assertThrows(BadCredentialsException.class, () -> service.validateAccountActivationToken(rawToken));
-        assertThrows(BadCredentialsException.class,
+        assertThat(service.validateAccountActivationToken(rawToken).onboardingState())
+                .isEqualTo(com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT);
+        assertThrows(ConflictException.class,
                 () -> service.activateAccount(new AdminAccountActivationRequest(rawToken, "NewPassword123!")));
         assertThat(unprovisionedStaff.getStatus()).isEqualTo(AccountStatus.PENDING);
         assertThat(unprovisionedStaff.getSecurityTokenVersion()).isZero();

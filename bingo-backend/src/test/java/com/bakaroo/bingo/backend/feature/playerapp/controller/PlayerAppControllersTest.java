@@ -91,7 +91,7 @@ class PlayerAppControllersTest {
         assertEquals(announcement, adminController.updateMessage(4L, announcementRequest, principal));
         adminController.deleteMessage(4L, principal);
 
-        verify(service).deleteAnnouncement(4L);
+        verify(service).deleteAnnouncement(4L, principal);
     }
 
     private static PlayerAppSettingsResponse settings() {

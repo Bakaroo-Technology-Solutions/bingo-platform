@@ -88,7 +88,7 @@ describe("AdminUsersPage", () => {
         email: "admin@example.invalid",
         phoneNumber: null,
         roles: [],
-        identityType: "STAFF",
+        identityType: "STAFF" as const,
         effectivePermissions: [
           "ADMIN_USER_VIEW",
           "ADMIN_USER_CREATE",
@@ -475,6 +475,8 @@ describe("AdminUsersPage", () => {
       email: "pending@bingo.local",
       phoneNumber: null,
       roles: [],
+      identityType: "STAFF" as const,
+      onboardingState: "READY_FOR_ACTIVATION" as const,
       status: "PENDING",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-02T00:00:00.000Z",
@@ -497,6 +499,7 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, { wrapper: createWrapper() });
     await user.click(await screen.findByRole("button", { name: "Review" }));
 
+    expect(await screen.findByText(/Ready for activation/)).toBeInTheDocument();
     const accountActivity = await screen.findByRole("region", {
       name: "Account activity",
     });

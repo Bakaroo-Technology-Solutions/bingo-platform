@@ -2,12 +2,14 @@ package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationValidationResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.ChangePasswordRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.util.Locale;
@@ -25,18 +27,21 @@ public class AdminAuthService {
     private final JwtService jwtService;
     private final AuthenticationAttemptThrottleService throttleService;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
+    private final StaffAccountOnboardingService onboardingService;
 
     public AdminAuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             AuthenticationAttemptThrottleService throttleService,
-            AdminAccountActivationTokenGenerator activationTokenGenerator) {
+            AdminAccountActivationTokenGenerator activationTokenGenerator,
+            StaffAccountOnboardingService onboardingService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.throttleService = throttleService;
         this.activationTokenGenerator = activationTokenGenerator;
+        this.onboardingService = onboardingService;
     }
 
     @Transactional
@@ -83,10 +88,10 @@ public class AdminAuthService {
         User user = userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && candidate.isStaffIdentity()
-                        && !candidate.getEffectiveStaffPermissions().isEmpty())
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid or expired"));
 
+        onboardingService.requireReadyForActivation(user);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         user.revokeSecurityTokens();
         user.setStatus(AccountStatus.ACTIVE);
@@ -96,15 +101,16 @@ public class AdminAuthService {
     }
 
     @Transactional(readOnly = true)
-    public void validateAccountActivationToken(String token) {
+    public AdminAccountActivationValidationResponse validateAccountActivationToken(String token) {
         String tokenHash = activationTokenGenerator.hashToken(token);
         Instant now = Instant.now();
-        userRepository.findByAccountActivationTokenHash(tokenHash)
+        User user = userRepository.findByAccountActivationTokenHash(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && candidate.isStaffIdentity()
-                        && !candidate.getEffectiveStaffPermissions().isEmpty())
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid, expired or already used"));
+        StaffOnboardingState state = onboardingService.state(user);
+        return new AdminAccountActivationValidationResponse(state);
     }
 
     @Transactional

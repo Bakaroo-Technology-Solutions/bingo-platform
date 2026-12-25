@@ -1,5 +1,6 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountActivationTokenGenerator;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminAccountNotificationService;
 import com.bakaroo.bingo.backend.feature.auth.service.AdminPasswordGenerator;
@@ -8,27 +9,36 @@ import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
-/** Each missing email is created in its own transaction; existing identities are never modified. */
+/** Performs the explicitly authorized, one-time initial administrator bootstrap and invitation recovery. */
 @Service
 public class DeploymentAdminBootstrapService {
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    private static final Duration ACTIVATION_LIFETIME = Duration.ofHours(24);
+
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final AdminPasswordGenerator passwordGenerator;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
     private final AdminAccountNotificationService notifications;
     private final StaffIdentityBootstrapService staffIdentityBootstrap;
+    private final JdbcTemplate jdbc;
     private final String activationUrl;
 
     public DeploymentAdminBootstrapService(UserRepository users, PasswordEncoder encoder,
@@ -36,6 +46,7 @@ public class DeploymentAdminBootstrapService {
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             AdminAccountNotificationService notifications,
             StaffIdentityBootstrapService staffIdentityBootstrap,
+            JdbcTemplate jdbc,
             @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl) {
         this.users = users;
         this.encoder = encoder;
@@ -43,49 +54,238 @@ public class DeploymentAdminBootstrapService {
         this.activationTokenGenerator = activationTokenGenerator;
         this.notifications = notifications;
         this.staffIdentityBootstrap = staffIdentityBootstrap;
+        this.jdbc = jdbc;
         this.activationUrl = activationUrl;
     }
 
+    public boolean isInitialBootstrapCompleted() {
+        return jdbc.queryForObject(
+                "select count(*) from staff_admin_initial_bootstrap where singleton_id=1", Long.class) > 0;
+    }
+
     @Transactional
-    public boolean bootstrap(String rawEmail) {
-        String email = normalizeEmail(rawEmail);
-        if (users.findByEmailIgnoreCase(email).isPresent()) {
+    public boolean initializeInitialAdministrator(
+            String rawEmail,
+            String authorizedOperator,
+            String approvingOperator,
+            String identityVerificationReference,
+            String approvalReference) {
+        lockInitializationState();
+        if (isInitialBootstrapCompleted()) {
             return false;
         }
-        String password = passwordGenerator.generate();
-        String activationToken = activationTokenGenerator.generateToken();
+        requireFreshEmptyDatabase();
+
+        String email = normalizeEmail(rawEmail);
+        String operator = auditValue(authorizedOperator, "bootstrap operator", 120);
+        String approver = auditValue(approvingOperator, "bootstrap approver", 120);
+        requireDistinctOperators(operator, approver);
+        String identityReference = auditValue(identityVerificationReference, "identity verification reference", 128);
+        String authorizationReference = auditValue(approvalReference, "approval reference", 128);
+        if (users.findByEmailIgnoreCase(email).isPresent()) {
+            throw new IllegalStateException(
+                    "Initial administrator bootstrap will not promote or modify an existing identity.");
+        }
+        if (users.count() != 0
+                || jdbc.queryForObject(
+                        "select count(*) from user_staff_roles where role_key='SYSTEM_ADMIN'", Long.class) != 0) {
+            throw new IllegalStateException(
+                    "Initial administrator bootstrap requires an empty fresh database with no existing staff roles.");
+        }
+
         Instant now = Instant.now();
-        User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(password),
+        String rawToken = activationTokenGenerator.generateToken();
+        User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(passwordGenerator.generate()),
                 AccountStatus.PENDING, UserIdentityType.STAFF, Set.of(), now);
         staffIdentityBootstrap.assignSystemAdmin(admin);
         admin.setEmail(email);
-        admin.requireAccountActivation(activationTokenGenerator.hashToken(activationToken),
-                now.plus(Duration.ofHours(24)));
+        admin.requireAccountActivation(activationTokenGenerator.hashToken(rawToken), now.plus(ACTIVATION_LIFETIME));
         admin.setActivationEmailStatus(ActivationEmailStatus.SENDING);
-        users.saveAndFlush(admin);
-
-        String activationLink = UriComponentsBuilder.fromUriString(activationUrl)
-                .fragment("token=" + activationToken)
-                .build()
-                .toUriString();
+        User saved = users.saveAndFlush(admin);
+        String activationLink = activationLink(rawToken);
         try {
-            notifications.sendActivationLinkSynchronously(admin, activationLink);
+            notifications.sendActivationLinkSynchronously(saved, activationLink);
         } catch (RuntimeException exception) {
             throw new IllegalStateException(
-                    "Deployment admin activation email delivery failed; account creation rolled back. Check email provider configuration.");
+                    "Initial administrator activation email delivery failed; bootstrap was rolled back.");
         }
         Instant sentAt = Instant.now();
-        admin.setActivationEmailStatus(ActivationEmailStatus.SENT);
-        admin.setActivationEmailSentAt(sentAt);
+        saved.setActivationEmailStatus(ActivationEmailStatus.SENT);
+        saved.setActivationEmailSentAt(sentAt);
+        users.saveAndFlush(saved);
+        jdbc.update("""
+                insert into staff_admin_initial_bootstrap
+                    (singleton_id, target_user_id, target_email, authorized_operator, approving_operator,
+                     identity_verification_reference, approval_reference,
+                     system_admin_permissions_sha256, completed_at)
+                values (1, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, saved.getId(), email, operator, approver, identityReference, authorizationReference,
+                permissionFingerprint(saved), sentAt);
+        return true;
+    }
+
+    @Transactional
+    public boolean resendExpiredInitialInvitation(
+            String authorizedOperator,
+            String approvingOperator,
+            String identityVerificationReference,
+            String approvalReference,
+            String reason) {
+        lockInitializationState();
+        if (!isInitialBootstrapCompleted()) {
+            throw new IllegalStateException("Initial administrator bootstrap has not been completed.");
+        }
+        String operator = auditValue(authorizedOperator, "recovery operator", 120);
+        String approver = auditValue(approvingOperator, "recovery approver", 120);
+        requireDistinctOperators(operator, approver);
+        String identityReference = auditValue(identityVerificationReference, "identity verification reference", 128);
+        String authorizationReference = auditValue(approvalReference, "approval reference", 128);
+        String recoveryReason = auditValue(reason, "recovery reason", 500);
+
+        Long targetId = jdbc.queryForObject("""
+                select target_user_id
+                from staff_admin_initial_bootstrap
+                where singleton_id=1
+                """, Long.class);
+        User target = users.findByIdForUpdate(targetId)
+                .orElseThrow(() -> new IllegalStateException("The recorded initial administrator is missing."));
+        String recordedEmail = jdbc.queryForObject("""
+                select target_email
+                from staff_admin_initial_bootstrap
+                where singleton_id=1
+                """, String.class);
+        if (!normalizeEmail(target.getEmail()).equals(normalizeEmail(recordedEmail))) {
+            throw new IllegalStateException(
+                    "The recorded initial administrator email no longer matches the pending account.");
+        }
+        Instant now = Instant.now();
+        if (target.getIdentityType() != UserIdentityType.STAFF
+                || target.getStatus() != AccountStatus.PENDING
+                || !target.getStaffRoleKeys().equals(Set.of("SYSTEM_ADMIN"))
+                || target.getAccountActivationTokenHash() == null
+                || !target.isAccountActivationExpired(now)) {
+            throw new IllegalStateException(
+                    "Only the expired invitation for the unchanged pending initial administrator can be recovered.");
+        }
+        staffIdentityBootstrap.requireSystemAdminTemplate();
+        if (!target.getEffectiveStaffPermissions().equals(systemAdminPermissionKeys())) {
+            throw new IllegalStateException("The initial administrator does not have the exact SYSTEM_ADMIN template.");
+        }
+        if (countActiveSystemAdministrators() != 0) {
+            throw new IllegalStateException(
+                    "Use normal authorized activation resend after an active administrator is available.");
+        }
+
+        Instant previousExpiry = target.getAccountActivationExpiresAt();
+        String rawToken = activationTokenGenerator.generateToken();
+        Instant resultingExpiry = now.plus(ACTIVATION_LIFETIME);
+        target.requireAccountActivation(activationTokenGenerator.hashToken(rawToken), resultingExpiry);
+        target.setActivationEmailStatus(ActivationEmailStatus.SENDING);
+        User saved = users.saveAndFlush(target);
+        try {
+            notifications.sendActivationLinkSynchronously(saved, activationLink(rawToken));
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException(
+                    "Initial administrator activation recovery email delivery failed; recovery was rolled back.");
+        }
+        Instant sentAt = Instant.now();
+        saved.setActivationEmailStatus(ActivationEmailStatus.SENT);
+        saved.setActivationEmailSentAt(sentAt);
+        users.saveAndFlush(saved);
+        jdbc.update("""
+                insert into staff_admin_bootstrap_recovery_audit
+                    (target_user_id, authorized_operator, approving_operator,
+                     identity_verification_reference, approval_reference, reason, database_actor,
+                     previous_activation_expires_at, resulting_activation_expires_at, created_at)
+                values (?, ?, ?, ?, ?, ?, current_user(), ?, ?, ?)
+                """, saved.getId(), operator, approver, identityReference, authorizationReference, recoveryReason,
+                previousExpiry, resultingExpiry, sentAt);
         return true;
     }
 
     static String normalizeEmail(String value) {
         String email = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (email.length() > 255 || !EMAIL.matcher(email).matches()) {
-            throw new IllegalArgumentException("Deployment admin bootstrap requires valid email addresses.");
+            throw new IllegalArgumentException("Initial administrator bootstrap requires one valid email address.");
         }
         return email;
     }
 
+    private void lockInitializationState() {
+        String mode = jdbc.queryForObject("""
+                select initialization_mode
+                from staff_rbac_initialization_state
+                where singleton_id=1
+                for update
+                """, String.class);
+        if (mode == null) {
+            throw new IllegalStateException("RBAC initialization state is missing.");
+        }
+    }
+
+    private void requireFreshEmptyDatabase() {
+        String mode = jdbc.queryForObject("""
+                select initialization_mode from staff_rbac_initialization_state where singleton_id=1
+                """, String.class);
+        Long usersAtMigration = jdbc.queryForObject("""
+                select users_at_migration from staff_rbac_initialization_state where singleton_id=1
+                """, Long.class);
+        if (!"FRESH".equals(mode) || usersAtMigration == null || usersAtMigration != 0) {
+            throw new IllegalStateException("Deployment bootstrap is restricted to a fresh database initialization.");
+        }
+    }
+
+    private long countActiveSystemAdministrators() {
+        return jdbc.queryForObject("""
+                select count(distinct u.id)
+                from users u
+                join user_staff_roles assignment on assignment.user_id=u.id
+                join staff_roles role on role.role_key=assignment.role_key
+                join staff_role_permissions permission on permission.role_key=role.role_key
+                where u.identity_type='STAFF'
+                  and u.status='ACTIVE'
+                  and role.role_key='SYSTEM_ADMIN'
+                  and role.system_protected=true
+                  and role.active=true
+                  and permission.permission_key='ADMIN_ROLE_MANAGE'
+                """, Long.class);
+    }
+
+    private String activationLink(String rawToken) {
+        return UriComponentsBuilder.fromUriString(activationUrl)
+                .fragment("token=" + rawToken)
+                .build()
+                .toUriString();
+    }
+
+    private static Set<String> systemAdminPermissionKeys() {
+        return StaffRoleTemplate.SYSTEM_ADMIN.permissions().stream()
+                .map(Enum::name)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private static String permissionFingerprint(User user) {
+        try {
+            String canonical = String.join("\n", new TreeSet<>(user.getEffectiveStaffPermissions()));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable for bootstrap evidence.", exception);
+        }
+    }
+
+    private static String auditValue(String value, String label, int maximumLength) {
+        String normalized = value == null ? "" : value.trim();
+        if (normalized.isEmpty() || normalized.length() > maximumLength
+                || normalized.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("A valid " + label + " is required for administrator bootstrap.");
+        }
+        return normalized;
+    }
+
+    private static void requireDistinctOperators(String operator, String approver) {
+        if (operator.equalsIgnoreCase(approver)) {
+            throw new IllegalArgumentException("Administrator bootstrap requires independent operator and approver.");
+        }
+    }
 }

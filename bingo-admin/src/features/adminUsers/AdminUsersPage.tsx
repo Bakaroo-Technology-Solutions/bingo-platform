@@ -68,6 +68,18 @@ function toLocalEthiopianPhone(phoneNumber: string | null) {
     : phoneNumber;
 }
 
+function getOnboardingState(user: UserSummaryResponse) {
+  if (user.onboardingState) return user.onboardingState;
+  if (user.status === "PENDING") {
+    return (user.effectivePermissions ?? []).length > 0
+      ? "READY_FOR_ACTIVATION"
+      : "PENDING_ROLE_ASSIGNMENT";
+  }
+  return user.status === "SUSPENDED" || user.status === "DISABLED" || user.status === "ACTIVE"
+    ? user.status
+    : "PENDING_ROLE_ASSIGNMENT";
+}
+
 function toAdminUserForm(user: UserSummaryResponse): AdminUserFormState {
   return {
     displayName: user.displayName,
@@ -402,6 +414,7 @@ export function AdminUsersPage() {
                     <TableCell>{t("Phone")}</TableCell>
                     <TableCell>{t("Assigned staff roles")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
+                    <TableCell>{t("onboarding.status")}</TableCell>
                     <TableCell>{t("Updated")}</TableCell>
                     <TableCell align="right">{t("Actions")}</TableCell>
                   </TableRow>
@@ -434,6 +447,13 @@ export function AdminUsersPage() {
                       </TableCell>
                       <TableCell>
                         {translateAdminStatus(user.status, t)}
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          color={getOnboardingState(user) === "AWAITING_INDEPENDENT_APPROVAL" ? "warning" : "default"}
+                          label={t(`onboarding.${getOnboardingState(user)}`)}
+                        />
                       </TableCell>
                       <TableCell>
                         {formatEthiopianDateTime(user.updatedAt)}

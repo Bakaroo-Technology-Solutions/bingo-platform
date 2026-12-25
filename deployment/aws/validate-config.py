@@ -60,9 +60,52 @@ if (activation.scheme != admin_url.scheme or activation.netloc != admin_url.netl
         or not activation.path or activation.username or activation.password):
     raise SystemExit('ADMIN_ACCOUNT_ACTIVATION_URL must use the admin origin and activation route')
 import re
-emails = os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').split(',')
-if not all(len(email.strip()) <= 255 and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email.strip()) for email in emails):
-    raise SystemExit('ADMIN_BOOTSTRAP_EMAILS must contain comma-separated valid email addresses for test and production')
+initial_bootstrap_enabled = os.environ.get('ADMIN_INITIAL_BOOTSTRAP_ENABLED', 'false').strip().lower()
+recovery_enabled = os.environ.get('ADMIN_BOOTSTRAP_RECOVERY_ENABLED', 'false').strip().lower()
+if initial_bootstrap_enabled not in ('true', 'false'):
+    raise SystemExit('ADMIN_INITIAL_BOOTSTRAP_ENABLED must be true or false')
+if recovery_enabled not in ('true', 'false'):
+    raise SystemExit('ADMIN_BOOTSTRAP_RECOVERY_ENABLED must be true or false')
+if initial_bootstrap_enabled == 'true' and recovery_enabled == 'true':
+    raise SystemExit('Initial administrator bootstrap and invitation recovery cannot run together')
+
+
+def require_independent_authorization(operator_key, approver_key, identity_key, approval_key, prefix):
+    operator = os.environ.get(operator_key, '').strip()
+    approver = os.environ.get(approver_key, '').strip()
+    identity_reference = os.environ.get(identity_key, '').strip()
+    approval_reference = os.environ.get(approval_key, '').strip()
+    if (not operator or len(operator) > 120 or not approver or len(approver) > 120
+            or operator.casefold() == approver.casefold()):
+        raise SystemExit(prefix + ' requires distinct non-empty operator and approver identities')
+    if (not identity_reference or len(identity_reference) > 128
+            or not approval_reference or len(approval_reference) > 128):
+        raise SystemExit(prefix + ' requires identity-verification and approval references')
+
+
+if initial_bootstrap_enabled == 'true':
+    emails = [email.strip() for email in os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').split(',')]
+    if (len(emails) != 1 or len(emails[0]) > 255
+            or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', emails[0])):
+        raise SystemExit('Initial bootstrap requires exactly one valid ADMIN_BOOTSTRAP_EMAILS address')
+    require_independent_authorization(
+        'ADMIN_BOOTSTRAP_OPERATOR',
+        'ADMIN_BOOTSTRAP_APPROVER',
+        'ADMIN_BOOTSTRAP_IDENTITY_VERIFICATION_REFERENCE',
+        'ADMIN_BOOTSTRAP_APPROVAL_REFERENCE',
+        'Initial bootstrap',
+    )
+if recovery_enabled == 'true':
+    require_independent_authorization(
+        'ADMIN_BOOTSTRAP_RECOVERY_OPERATOR',
+        'ADMIN_BOOTSTRAP_RECOVERY_APPROVER',
+        'ADMIN_BOOTSTRAP_RECOVERY_IDENTITY_VERIFICATION_REFERENCE',
+        'ADMIN_BOOTSTRAP_RECOVERY_APPROVAL_REFERENCE',
+        'Bootstrap invitation recovery',
+    )
+    recovery_reason = os.environ.get('ADMIN_BOOTSTRAP_RECOVERY_REASON', '').strip()
+    if not recovery_reason or len(recovery_reason) > 500:
+        raise SystemExit('Bootstrap invitation recovery requires an incident reason of at most 500 characters')
 
 
 provider = os.environ.get('APP_EMAIL_PROVIDER', '').strip()

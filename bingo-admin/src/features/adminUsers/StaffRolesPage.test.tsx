@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createStaffRole,
+  cancelStaffRoleAccessRequest,
   decideStaffRoleAccessRequest,
   staffPermissions,
   staffRoleAccessRequests,
@@ -17,6 +18,7 @@ import { StaffRolesPage } from "./StaffRolesPage";
 
 vi.mock("../../api/admin", () => ({
   createStaffRole: vi.fn(),
+  cancelStaffRoleAccessRequest: vi.fn(),
   decideStaffRoleAccessRequest: vi.fn(),
   deactivateStaffRole: vi.fn(),
   staffPermissions: vi.fn(),
@@ -44,6 +46,7 @@ const staffPermissionsMock = vi.mocked(staffPermissions);
 const createStaffRoleMock = vi.mocked(createStaffRole);
 const accessRequestsMock = vi.mocked(staffRoleAccessRequests);
 const decideAccessRequestMock = vi.mocked(decideStaffRoleAccessRequest);
+const cancelAccessRequestMock = vi.mocked(cancelStaffRoleAccessRequest);
 
 const roles: StaffRoleResponse[] = [{
   roleKey: "SYSTEM_ADMIN",
@@ -124,7 +127,7 @@ describe("StaffRolesPage", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Staff roles" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Role name" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create role" }));
     await user.type(screen.getByRole("textbox", { name: "Role name" }), "Game Viewer");
@@ -183,6 +186,27 @@ describe("StaffRolesPage", () => {
     await waitFor(() => expect(decideAccessRequestMock).toHaveBeenCalledWith(41, "approve", {
       expectedRequestVersion: 0,
       reason: "Verified access request",
+    }));
+  });
+
+  it("cancels a pending request with a required reason and request version", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    cancelAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "CANCELLED" });
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Request superseded");
+    await user.click(screen.getByRole("button", { name: "Cancel request" }));
+
+    await waitFor(() => expect(cancelAccessRequestMock).toHaveBeenCalledWith(41, {
+      expectedRequestVersion: 0,
+      reason: "Request superseded",
     }));
   });
 });

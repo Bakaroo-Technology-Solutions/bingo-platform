@@ -71,6 +71,8 @@ import com.bakaroo.bingo.backend.feature.wallet.service.DepositBankAccountServic
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletAdjustmentService;
 import com.bakaroo.bingo.backend.feature.wallet.service.SignupRewardService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WithdrawalService;
+import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementRequest;
+import com.bakaroo.bingo.backend.feature.playerapp.service.PlayerAppContentService;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageRepository;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
@@ -110,6 +112,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -198,6 +201,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         WithdrawalService withdrawalService;
 
         @Autowired
+        PlayerAppContentService playerAppContentService;
+
+        @Autowired
         SupportTicketRepository supportTicketRepository;
 
         @Autowired
@@ -230,6 +236,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @BeforeEach
         void setUp() {
                 jdbcTemplate.update("delete from notification_events where event_type like 'DEPOSIT_%' or event_type like 'WITHDRAWAL_%'");
+                jdbcTemplate.update("delete from player_announcement_reads");
+                jdbcTemplate.update("delete from player_announcements");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservation_sources_v57");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservations_v57");
                 jdbcTemplate.update("delete from withdrawal_transfer_reference_reservation_sources");
@@ -324,6 +332,166 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         private DepositClaimRequest depositRequest(BigDecimal amount, String currency, String reference) {
                 return new DepositClaimRequest(receivingAccountId, amount, currency, reference);
+        }
+
+        @Test
+        void broadcastOnlyAnnouncementMutationUsesLockedResourceStateAndApiAuthorization() throws Exception {
+                User broadcaster = financeUser("0911000120", Set.of(StaffRoleTemplate.COMMUNICATIONS_MANAGER));
+                var announcement = playerAppContentService.createAnnouncement(
+                                new PlayerAnnouncementRequest(
+                                                "Maintenance", null, "Service update", null, null,
+                                                false, false, 0),
+                                new BingoUserPrincipal(adminUser));
+                var carouselRequest = new PlayerAnnouncementRequest(
+                                "Carousel", null, "Carousel content", null, null, false, true, 0);
+                assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                                () -> playerAppContentService.createAnnouncement(
+                                                carouselRequest, new BingoUserPrincipal(broadcaster)));
+                String broadcasterToken = jwtService.generateToken(broadcaster);
+                mockMvc.perform(post("/api/v1/admin/player-app/messages")
+                                .header("Authorization", "Bearer " + broadcasterToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(carouselRequest)))
+                                .andExpect(status().isForbidden());
+                byte[] pngSignature = new byte[] {
+                                (byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0
+                };
+                assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                                () -> playerAppContentService.uploadBannerImage(
+                                                announcement.id(), pngSignature, "image/png",
+                                                new BingoUserPrincipal(broadcaster)));
+
+                String playerToken = jwtService.generateToken(playerUser);
+                mockMvc.perform(post("/api/v1/admin/player-app/messages")
+                                .header("Authorization", "Bearer " + playerToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(carouselRequest)))
+                                .andExpect(status().isForbidden());
+
+                CountDownLatch carouselUpdateHeld = new CountDownLatch(1);
+                CountDownLatch broadcastMutationStarted = new CountDownLatch(1);
+                try (var executor = Executors.newFixedThreadPool(2)) {
+                        Future<?> promoteToCarousel = executor.submit(() ->
+                                        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                                                jdbcTemplate.queryForObject(
+                                                                "select id from player_announcements where id=? for update",
+                                                                Long.class, announcement.id());
+                                                jdbcTemplate.update("""
+                                                        update player_announcements
+                                                        set show_in_carousel=true, updated_at=current_timestamp(6)
+                                                        where id=?
+                                                        """, announcement.id());
+                                                carouselUpdateHeld.countDown();
+                                                try {
+                                                        if (!broadcastMutationStarted.await(10, TimeUnit.SECONDS)) {
+                                                                throw new IllegalStateException(
+                                                                                "Timed out waiting for broadcast mutation");
+                                                        }
+                                                } catch (InterruptedException exception) {
+                                                        Thread.currentThread().interrupt();
+                                                        throw new IllegalStateException(
+                                                                        "Interrupted while holding carousel update",
+                                                                        exception);
+                                                }
+                                        }));
+                        Future<?> broadcastUpdate = executor.submit(() -> {
+                                try {
+                                        if (!carouselUpdateHeld.await(10, TimeUnit.SECONDS)) {
+                                                throw new IllegalStateException(
+                                                                "Timed out waiting for carousel state change");
+                                        }
+                                } catch (InterruptedException exception) {
+                                        Thread.currentThread().interrupt();
+                                        throw new IllegalStateException(
+                                                        "Interrupted before broadcast update", exception);
+                                }
+                                broadcastMutationStarted.countDown();
+                                return playerAppContentService.updateAnnouncement(
+                                                announcement.id(),
+                                                new PlayerAnnouncementRequest(
+                                                                "Changed", null, "Unauthorized carousel edit",
+                                                                null, null, false, false, 0),
+                                                new BingoUserPrincipal(broadcaster));
+                        });
+
+                        var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                                        () -> broadcastUpdate.get(15, TimeUnit.SECONDS));
+                        assertTrue(failure.getCause()
+                                        instanceof org.springframework.security.access.AccessDeniedException);
+                        promoteToCarousel.get(15, TimeUnit.SECONDS);
+                }
+
+                mockMvc.perform(delete("/api/v1/admin/player-app/messages/{id}", announcement.id())
+                                .header("Authorization", "Bearer " + broadcasterToken))
+                                .andExpect(status().isForbidden());
+                assertTrue(jdbcTemplate.queryForObject(
+                                "select show_in_carousel from player_announcements where id=?",
+                                Boolean.class, announcement.id()));
+        }
+
+        @Test
+        void statementMutationWaitsForPermissionRevocationAndRejectsStalePrincipal() throws Exception {
+                User recorder = financeUser("0911000121", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
+                User staleRecorder = userRepository.findById(recorder.getId()).orElseThrow();
+                CountDownLatch revocationLocked = new CountDownLatch(1);
+                CountDownLatch mutationStarted = new CountDownLatch(1);
+                String reference = "REVOKED-RECORDER-CONCURRENT";
+
+                try (var executor = Executors.newFixedThreadPool(2)) {
+                        Future<?> revokePermission = executor.submit(() ->
+                                        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                                                jdbcTemplate.queryForObject(
+                                                                "select id from users where id=? for update",
+                                                                Long.class, recorder.getId());
+                                                jdbcTemplate.update(
+                                                                "delete from user_staff_roles where user_id=? and role_key='FINANCE_OFFICER'",
+                                                                recorder.getId());
+                                                jdbcTemplate.update(
+                                                                "update users set security_token_version=security_token_version+1 where id=?",
+                                                                recorder.getId());
+                                                revocationLocked.countDown();
+                                                try {
+                                                        if (!mutationStarted.await(10, TimeUnit.SECONDS)) {
+                                                                throw new IllegalStateException(
+                                                                                "Timed out waiting for stale operation");
+                                                        }
+                                                } catch (InterruptedException exception) {
+                                                        Thread.currentThread().interrupt();
+                                                        throw new IllegalStateException(
+                                                                        "Interrupted while revoking finance permission",
+                                                                        exception);
+                                                }
+                                        }));
+                        Future<?> staleMutation = executor.submit(() -> {
+                                try {
+                                        if (!revocationLocked.await(10, TimeUnit.SECONDS)) {
+                                                throw new IllegalStateException(
+                                                                "Timed out waiting for permission revocation");
+                                        }
+                                } catch (InterruptedException exception) {
+                                        Thread.currentThread().interrupt();
+                                        throw new IllegalStateException(
+                                                        "Interrupted before stale financial operation", exception);
+                                }
+                                mutationStarted.countDown();
+                                return depositFinancialService.reconcileStatementEntry(
+                                                new BingoUserPrincipal(staleRecorder),
+                                                new DepositStatementReconciliationRequest(
+                                                                receivingAccountId, reference,
+                                                                new BigDecimal("10.00"), "ETB",
+                                                                java.time.LocalDate.now(), "SETTLED"),
+                                                "revoked-recorder-concurrent");
+                        });
+
+                        var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                                        () -> staleMutation.get(15, TimeUnit.SECONDS));
+                        assertTrue(failure.getCause()
+                                        instanceof org.springframework.security.access.AccessDeniedException);
+                        revokePermission.get(15, TimeUnit.SECONDS);
+                }
+                assertEquals(0, jdbcTemplate.queryForObject(
+                                "select count(*) from deposit_bank_statement_entries where transaction_reference=?",
+                                Integer.class, reference));
         }
 
         private Long reconcileStatementEntry(User recorder, String reference, BigDecimal amount,
