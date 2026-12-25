@@ -20,15 +20,19 @@ class StaffRbacMigrationSafetyCallbackTest {
     private final StaffRbacMigrationSafetyCallback callback = new StaffRbacMigrationSafetyCallback(true);
 
     @Test
-    void registersPreflightAndPostValidationForEvidenceMigrationOnly() {
-        assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context("162"))).isTrue();
-        assertThat(callback.supports(Event.AFTER_EACH_MIGRATE, context("162"))).isTrue();
+    void registersPreflightAndPostValidationForStaffRbacMigrations() {
+        for (String version : Set.of("156", "158", "160", "162", "164", "165")) {
+            assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context(version))).isTrue();
+        }
+        for (String version : Set.of("158", "160", "162", "164", "165")) {
+            assertThat(callback.supports(Event.AFTER_EACH_MIGRATE, context(version))).isTrue();
+        }
         assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context("163"))).isFalse();
         assertThat(callback.supports(Event.AFTER_EACH_MIGRATE, context("163"))).isFalse();
     }
 
     @Test
-    void frozenV160CatalogFingerprintMatchesCurrentTemplatesWithoutGrantingAllPermissionsToAdmin() {
+    void currentCatalogIsVersionedSeparatelyFromTheFrozenV160Snapshot() {
         Set<String> permissions = Arrays.stream(StaffPermission.values())
                 .map(Enum::name)
                 .collect(Collectors.toCollection(TreeSet::new));
@@ -43,9 +47,10 @@ class StaffRbacMigrationSafetyCallbackTest {
         assertThat(StaffRbacMigrationSafetyCallback.fingerprint(permissions))
                 .isEqualTo("ed7e341553821039352850c43813a9f76facc1cbd4a1c16d1bb36c33c824c1c4");
         assertThat(StaffRbacMigrationSafetyCallback.fingerprint(protectedRoles))
-                .isEqualTo("57c7a08ecf14ce5ef3c0f10a8993347e67e091877c82ac4ab21c8c2ac6a58cfa");
+                .isNotEqualTo("57c7a08ecf14ce5ef3c0f10a8993347e67e091877c82ac4ab21c8c2ac6a58cfa");
         assertThat(StaffRbacMigrationSafetyCallback.fingerprint(mappings))
-                .isEqualTo("e31e76bcb4d981d6ba30d825e34492ce32669d11365a944454ab85a24f47f605");
+                .isNotEqualTo("e31e76bcb4d981d6ba30d825e34492ce32669d11365a944454ab85a24f47f605");
+        assertThat(StaffRoleTemplate.values()).hasSize(8);
         assertThat(StaffRoleTemplate.SYSTEM_ADMIN.permissions())
                 .hasSizeLessThan(StaffPermission.values().length);
     }

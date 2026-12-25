@@ -118,7 +118,7 @@ class StaffRoleServiceAuthorizationTest {
         StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
         StaffRoleService service = service(roles, users, audit, requests);
         StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
-        StaffRole financeApprover = role("FINANCE_APPROVER",
+        StaffRole financeApprover = role("FINANCE_MANAGER",
                 Set.of(StaffPermission.FINANCE_DEPOSIT_CONFIRM, StaffPermission.FINANCE_WITHDRAWAL_CONFIRM));
         User actor = principal(UserIdentityType.STAFF,
                 role("CUSTOM_DELEGATOR", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
@@ -126,11 +126,11 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
         when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
         when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
-        when(roles.findAllByRoleKeyForUpdate(Set.of("FINANCE_APPROVER"))).thenReturn(List.of(financeApprover));
+        when(roles.findAllByRoleKeyForUpdate(Set.of("FINANCE_MANAGER"))).thenReturn(List.of(financeApprover));
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of("ADMIN_ROLE_ASSIGN"));
 
         assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("FINANCE_APPROVER"), 0L, "Finance coverage"), null))
+                new StaffRoleAssignmentRequest(Set.of("FINANCE_MANAGER"), 0L, "Finance coverage"), null))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
@@ -204,7 +204,7 @@ class StaffRoleServiceAuthorizationTest {
         StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
         StaffRoleService service = service(roles, users, audit, requests);
         StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
-        StaffRole financeApprover = role("FINANCE_APPROVER",
+        StaffRole financeApprover = role("FINANCE_MANAGER",
                 Set.of(StaffPermission.FINANCE_DEPOSIT_CONFIRM, StaffPermission.FINANCE_WITHDRAWAL_CONFIRM));
         User actor = principal(UserIdentityType.STAFF,
                 role("CUSTOM_DELEGATOR", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
@@ -213,7 +213,7 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
         when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
         when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
-        when(roles.findAllByRoleKeyForUpdate(Set.of("FINANCE_APPROVER"))).thenReturn(List.of(financeApprover));
+        when(roles.findAllByRoleKeyForUpdate(Set.of("FINANCE_MANAGER"))).thenReturn(List.of(financeApprover));
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of(
                 "FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"));
         when(requests.submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
@@ -221,7 +221,7 @@ class StaffRoleServiceAuthorizationTest {
                 .thenReturn(pending);
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("FINANCE_APPROVER"), 0L, "Finance coverage"), "cid");
+                new StaffRoleAssignmentRequest(Set.of("FINANCE_MANAGER"), 0L, "Finance coverage"), "cid");
 
         assertThat(result.accessRequestId()).isEqualTo(41L);
         assertThat(result.accessRequestStatus()).isEqualTo("PENDING");
@@ -241,7 +241,7 @@ class StaffRoleServiceAuthorizationTest {
         StaffRoleService service = service(roles, users, audit, requests);
         StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
         StaffRole existing = role("CUSTOM_FINANCE_VIEW", Set.of(StaffPermission.FINANCE_DEPOSIT_CONFIRM));
-        StaffRole financeApprover = role("FINANCE_APPROVER",
+        StaffRole financeApprover = role("FINANCE_MANAGER",
                 Set.of(StaffPermission.FINANCE_DEPOSIT_CONFIRM));
         User actor = principal(UserIdentityType.STAFF,
                 role("CUSTOM_DELEGATOR", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
@@ -251,7 +251,7 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
         when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
         when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
-        when(roles.findAllByRoleKeyForUpdate(Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_APPROVER")))
+        when(roles.findAllByRoleKeyForUpdate(Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_MANAGER")))
                 .thenReturn(List.of(existing, financeApprover));
         when(roles.findDelegatedPermissionKeysForUser(10L))
                 .thenReturn(Set.of("FINANCE_DEPOSIT_CONFIRM"));
@@ -261,7 +261,7 @@ class StaffRoleServiceAuthorizationTest {
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
                 new StaffRoleAssignmentRequest(
-                        Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_APPROVER"), 1L, "Finance coverage"), "cid");
+                        Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_MANAGER"), 1L, "Finance coverage"), "cid");
 
         assertThat(result.accessRequestId()).isEqualTo(42L);
         assertThat(result.accessRequestStatus()).isEqualTo("PENDING");
@@ -346,7 +346,7 @@ class StaffRoleServiceAuthorizationTest {
 
     private static StaffRoleAccessRequestResponse response(Long id, String status) {
         return new StaffRoleAccessRequestResponse(id, 0, 12L, "Target", "target@example.test",
-                List.of(), List.of(), List.of("FINANCE_APPROVER"), List.of(),
+                List.of(), List.of(), List.of("FINANCE_MANAGER"), List.of(),
                 List.of("FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"),
                 10L, "Actor", null, null, "Finance coverage", status,
                 Instant.now(), null, null, null, null, null);

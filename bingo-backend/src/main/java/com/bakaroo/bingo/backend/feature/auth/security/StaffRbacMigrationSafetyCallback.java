@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffLedgerBackfillRoleTemplate;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -70,6 +71,20 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             "trg_staff_admin_bootstrap_recovery_no_delete",
             "trg_staff_rbac_initial_dual_control_no_update",
             "trg_staff_rbac_initial_dual_control_no_delete");
+    private static final Set<String> V165_IMPACT_COLUMNS = Set.of(
+            "migration_version", "user_id", "source_role_keys", "role_mapping_json",
+            "previous_role_keys", "proposed_role_keys", "applied_role_keys",
+            "previous_permissions", "applied_permissions", "retained_permissions",
+            "removed_permissions", "additional_permissions", "approval_required_role_keys",
+            "migration_outcome", "review_status_at_capture", "account_status", "identity_type",
+            "previous_security_token_version", "resulting_security_token_version",
+            "database_actor", "audit_operation_id", "completed_at");
+    private static final Set<String> V165_IMMUTABILITY_TRIGGERS = Set.of(
+            "trg_staff_finance_role_consolidation_no_update",
+            "trg_staff_finance_role_consolidation_no_delete");
+    private static final Set<String> RETIRED_FINANCE_ROLE_KEYS = Set.of(
+            "FINANCE_APPROVER", "FINANCE_POLICY_MANAGER", "FINANCE_LEDGER_PREPARER",
+            "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
     private final boolean requireActiveAdministrator;
 
     public StaffRbacMigrationSafetyCallback(boolean requireActiveAdministrator) {
@@ -85,10 +100,10 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         String version = migration.getVersion().getVersion();
         return (event == Event.BEFORE_EACH_MIGRATE
                 && ("156".equals(version) || "158".equals(version) || "160".equals(version)
-                        || "162".equals(version) || "164".equals(version)))
+                        || "162".equals(version) || "164".equals(version) || "165".equals(version)))
                 || (event == Event.AFTER_EACH_MIGRATE
                         && ("158".equals(version) || "160".equals(version) || "162".equals(version)
-                                || "164".equals(version)));
+                                || "164".equals(version) || "165".equals(version)));
     }
 
     @Override
@@ -107,6 +122,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                     case "160" -> preflightV160(context.getConnection());
                     case "162" -> preflightV162(context.getConnection());
                     case "164" -> preflightV164(context.getConnection());
+                    case "165" -> preflightV165(context.getConnection());
                     default -> throw new IllegalStateException("Unsupported staff RBAC preflight version " + version);
                 }
             } else {
@@ -281,6 +297,62 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 blockers.add("required pre-V164 table `" + table + "` is missing");
             }
         }
+
+        private static void preflightV165(Connection connection) throws SQLException {
+            List<String> blockers = new ArrayList<>();
+            for (String table : List.of(
+                    "users", "staff_permissions", "staff_roles", "staff_role_permissions",
+                    "staff_role_delegation_permissions", "user_staff_roles", "staff_role_access_requests",
+                    "audit_log_entries", "staff_financial_permission_migration_impact", "flyway_schema_history")) {
+                if (!tableExists(connection, table)) {
+                    blockers.add("required V165 RBAC table `" + table + "` is missing");
+                }
+            }
+            if (count(connection, """
+                    select count(*) from flyway_schema_history
+                    where version = '164' and success = true
+                    """) != 1) {
+                blockers.add("successful V164 migration history is missing or ambiguous");
+            }
+            validateCurrentAuthorizationState(connection, blockers);
+            if (tableExists(connection, "staff_finance_role_consolidation_impact")) {
+                validateV165ImpactTable(connection, blockers);
+            }
+
+            List<String> historicalBlockers = new ArrayList<>();
+            validateHistoricalCatalog(connection, "V160", historicalBlockers);
+            if (historicalBlockers.isEmpty()) {
+                if (count(connection, """
+                        select count(*) from staff_roles
+                        where role_key in (
+                            'FINANCE_MANAGER', 'LEDGER_BACKFILL_PREPARER',
+                            'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR'
+                        )
+                        """) > 0) {
+                    blockers.add("a V165 target role key already exists; inspect the partial migration before retry");
+                }
+                if (tableExists(connection, "staff_finance_role_consolidation_impact")
+                        && count(connection, "select count(*) from staff_finance_role_consolidation_impact") > 0) {
+                    blockers.add("V165 impact evidence exists while the historical catalog is still active");
+                }
+            } else {
+                List<String> completedMigrationBlockers = new ArrayList<>();
+                validateCurrentCatalog(connection, completedMigrationBlockers);
+                validateV165Schema(connection, completedMigrationBlockers);
+                validateV165RetiredRoles(connection, completedMigrationBlockers);
+                if (completedMigrationBlockers.isEmpty()) {
+                    validateV165ImpactEvidence(connection, completedMigrationBlockers);
+                }
+                if (!completedMigrationBlockers.isEmpty()) {
+                    blockers.add("catalog is neither the V160 source nor a complete V165 result: "
+                            + String.join("; ", completedMigrationBlockers));
+                }
+            }
+            if (!blockers.isEmpty()) {
+                throw new IllegalStateException("Staff RBAC V165 preflight blocked migration: "
+                        + String.join("; ", blockers));
+            }
+        }
         for (String table : V164_BOOTSTRAP_COLUMNS.keySet()) {
             if (tableExists(connection, table)) {
                 blockers.add("V164 left partial DDL table `" + table + "`; reconcile it before retry");
@@ -345,14 +417,22 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         } else if ("160".equals(version)) {
             validateHistoricalCatalog(connection, "V160", blockers);
         } else if ("162".equals(version)) {
-            validateCurrentCatalog(connection, blockers);
+            validateHistoricalCatalog(connection, "V160", blockers);
             validateHistoricalReviewSnapshot(connection, blockers);
             validateHistoricalEvidence(connection, blockers);
         } else if ("164".equals(version)) {
+            validateHistoricalCatalog(connection, "V160", blockers);
+            validateHistoricalReviewSnapshot(connection, blockers);
+            validateHistoricalEvidence(connection, blockers);
+            validateV164Schema(connection, blockers);
+        } else if ("165".equals(version)) {
             validateCurrentCatalog(connection, blockers);
             validateHistoricalReviewSnapshot(connection, blockers);
             validateHistoricalEvidence(connection, blockers);
             validateV164Schema(connection, blockers);
+            validateV165Schema(connection, blockers);
+            validateV165RetiredRoles(connection, blockers);
+            validateV165ImpactEvidence(connection, blockers);
         } else {
             blockers.add("unsupported post-migration validation version " + version);
         }
@@ -369,7 +449,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
 
         log.info("Staff RBAC post-migration validation: version={}, mode={}, permissionCatalogVersion={}",
-                version, mode, Set.of("162", "164").contains(version) ? "application" : version);
+                version, mode, Set.of("162", "164").contains(version) ? "V160" : version);
         if (!blockers.isEmpty()) {
             throw new IllegalStateException("Staff RBAC post-migration validation failed: "
                     + String.join("; ", blockers));
@@ -386,6 +466,135 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 if (!columnExists(connection, entry.getKey(), column)) {
                     blockers.add("V164 bootstrap evidence table `" + entry.getKey()
                             + "` is missing column `" + column + "`");
+                }
+            }
+
+            private static void validateV165Schema(Connection connection, List<String> blockers) throws SQLException {
+                validateV165ImpactTable(connection, blockers);
+                for (String trigger : V165_IMMUTABILITY_TRIGGERS) {
+                    if (!triggerExists(connection, trigger)) {
+                        blockers.add("V165 immutable finance role impact trigger `" + trigger + "` is missing");
+                    }
+                }
+                Set<String> expectedOperationalRoles = Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
+                        .map(StaffLedgerBackfillRoleTemplate::roleKey)
+                        .collect(Collectors.toCollection(TreeSet::new));
+                Set<String> actualOperationalRoles = readColumn(connection, """
+                        select role_key from staff_roles
+                        where role_key in (
+                            'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR'
+                        )
+                          and system_protected = false
+                          and active = true
+                        """);
+                if (!expectedOperationalRoles.equals(actualOperationalRoles)) {
+                    blockers.add("V165 ledger operational role catalog differs from its migration templates "
+                            + differenceSummary(expectedOperationalRoles, actualOperationalRoles));
+                }
+                Set<String> expectedOperationalMappings = Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
+                        .flatMap(role -> role.permissions().stream()
+                                .map(permission -> role.roleKey() + ":" + permission.name()))
+                        .collect(Collectors.toCollection(TreeSet::new));
+                Set<String> actualOperationalMappings = readRoleMappingsForKeys(connection, expectedOperationalRoles);
+                if (!expectedOperationalMappings.equals(actualOperationalMappings)) {
+                    blockers.add("V165 ledger operational role permissions differ from their migration templates "
+                            + differenceSummary(expectedOperationalMappings, actualOperationalMappings));
+                }
+            }
+
+            private static void validateV165ImpactTable(Connection connection, List<String> blockers) throws SQLException {
+                if (!tableExists(connection, "staff_finance_role_consolidation_impact")) {
+                    blockers.add("V165 finance role consolidation impact table is missing");
+                    return;
+                }
+                for (String column : V165_IMPACT_COLUMNS) {
+                    if (!columnExists(connection, "staff_finance_role_consolidation_impact", column)) {
+                        blockers.add("partial V165 impact table is missing column `" + column + "`");
+                    }
+                }
+                if (!hasPrimaryKeyColumns(
+                        connection, "staff_finance_role_consolidation_impact", List.of("migration_version", "user_id"))) {
+                    blockers.add("V165 impact table has an unexpected primary key");
+                }
+            }
+
+            private static void validateV165RetiredRoles(Connection connection, List<String> blockers) throws SQLException {
+                long invalidRetiredRoles = count(connection, """
+                        select count(*) from staff_roles
+                        where role_key in (
+                            'FINANCE_APPROVER', 'FINANCE_POLICY_MANAGER', 'FINANCE_LEDGER_PREPARER',
+                            'FINANCE_LEDGER_APPROVER', 'FINANCE_LEDGER_EXECUTOR'
+                        )
+                          and (system_protected = true or active = true)
+                        """);
+                long remainingAssignments = count(connection, """
+                        select count(*) from user_staff_roles
+                        where role_key in (
+                            'FINANCE_APPROVER', 'FINANCE_POLICY_MANAGER', 'FINANCE_LEDGER_PREPARER',
+                            'FINANCE_LEDGER_APPROVER', 'FINANCE_LEDGER_EXECUTOR'
+                        )
+                        """);
+                if (invalidRetiredRoles > 0 || remainingAssignments > 0) {
+                    blockers.add("V165 retired finance role state is invalid (active/protected="
+                            + invalidRetiredRoles + ", assigned=" + remainingAssignments + ")");
+                }
+            }
+
+            private static void validateV165ImpactEvidence(Connection connection, List<String> blockers)
+                    throws SQLException {
+                long invalidRows = count(connection, """
+                        select count(*) from staff_finance_role_consolidation_impact
+                        where migration_version <> '165'
+                           or resulting_security_token_version <> previous_security_token_version + 1
+                           or (migration_outcome = 'MIGRATED' and review_status_at_capture <> 'NOT_REQUIRED')
+                           or (migration_outcome = 'APPROVAL_REQUIRED' and review_status_at_capture <> 'OPEN')
+                        """);
+                long permissionExpansions = count(connection, """
+                        select count(*)
+                        from staff_finance_role_consolidation_impact impact
+                        cross join json_table(
+                            impact.applied_permissions, '$[*]'
+                            columns(permission_key varchar(80) path '$')
+                        ) applied_permission
+                        left join json_table(
+                            impact.previous_permissions, '$[*]'
+                            columns(permission_key varchar(80) path '$')
+                        ) previous_permission
+                          on previous_permission.permission_key = applied_permission.permission_key
+                        where impact.migration_version = '165'
+                          and previous_permission.permission_key is null
+                        """);
+                long missingAuditRows = count(connection, """
+                        select count(*)
+                        from staff_finance_role_consolidation_impact impact
+                        left join audit_log_entries audit
+                          on audit.operation_id = impact.audit_operation_id
+                         and audit.action = 'FINANCE_ROLE_CONSOLIDATION'
+                         and audit.target_type = 'USER'
+                         and audit.target_id = impact.user_id
+                        where impact.migration_version = '165'
+                          and audit.id is null
+                        """);
+                if (invalidRows > 0 || permissionExpansions > 0 || missingAuditRows > 0) {
+                    blockers.add("V165 impact evidence has " + invalidRows + " invalid rows, "
+                            + permissionExpansions + " automatic permission expansion(s), and "
+                            + missingAuditRows + " missing audit row(s)");
+                }
+                if (invalidRows == 0 && permissionExpansions == 0 && missingAuditRows == 0) {
+                    log.info("Staff finance role consolidation evidence: migrated={}, approvalRequired={}, "
+                                    + "openReviewAtCapture={}",
+                            count(connection, """
+                                    select count(*) from staff_finance_role_consolidation_impact
+                                    where migration_version = '165' and migration_outcome = 'MIGRATED'
+                                    """),
+                            count(connection, """
+                                    select count(*) from staff_finance_role_consolidation_impact
+                                    where migration_version = '165' and migration_outcome = 'APPROVAL_REQUIRED'
+                                    """),
+                            count(connection, """
+                                    select count(*) from staff_finance_role_consolidation_impact
+                                    where migration_version = '165' and review_status_at_capture = 'OPEN'
+                                    """));
                 }
             }
         }
@@ -701,6 +910,30 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                         """)) {
             while (rows.next()) {
                 mappings.add(rows.getString(1) + ":" + rows.getString(2));
+            }
+        }
+        return mappings;
+    }
+
+    private static Set<String> readRoleMappingsForKeys(Connection connection, Set<String> roleKeys)
+            throws SQLException {
+        if (roleKeys.isEmpty()) {
+            return Set.of();
+        }
+        String placeholders = roleKeys.stream().map(ignored -> "?").collect(Collectors.joining(","));
+        Set<String> mappings = new TreeSet<>();
+        try (PreparedStatement statement = connection.prepareStatement("""
+                select mapping.role_key, mapping.permission_key
+                from staff_role_permissions mapping
+                where mapping.role_key in (""" + placeholders + ")")) {
+            int index = 1;
+            for (String roleKey : roleKeys) {
+                statement.setString(index++, roleKey);
+            }
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    mappings.add(rows.getString(1) + ":" + rows.getString(2));
+                }
             }
         }
         return mappings;

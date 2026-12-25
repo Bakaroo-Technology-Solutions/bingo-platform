@@ -33,6 +33,7 @@ import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { translateAdminRole, translateAdminRoleDescription } from "../../i18n";
 
 interface RoleForm {
   displayName: string;
@@ -249,7 +250,7 @@ export function StaffRolesPage() {
                         >
                           <Box sx={{ minWidth: 0 }}>
                             <Typography variant="subtitle1" fontWeight={selected ? 700 : 500} noWrap>
-                              {role.displayName}
+                              {translateAdminRole(role.roleKey, t, role.displayName)}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" noWrap>
                               {role.roleKey}
@@ -413,7 +414,7 @@ export function StaffRolesPage() {
                         {t("Role details")}
                       </Typography>
                       <Typography id="selected-role-heading" variant="h5" component="h2" sx={{ overflowWrap: "anywhere" }}>
-                        {selectedRole.displayName}
+                        {translateAdminRole(selectedRole.roleKey, t, selectedRole.displayName)}
                       </Typography>
                       <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
                         {selectedRole.roleKey}
@@ -431,7 +432,9 @@ export function StaffRolesPage() {
                     />
                   </Stack>
                   <Typography color="text.secondary">
-                    {selectedRole.description || t("No description provided.")}
+                    {selectedRole.description
+                      ? translateAdminRoleDescription(selectedRole.roleKey, selectedRole.description, t)
+                      : t("No description provided.")}
                   </Typography>
                   <Divider />
                   <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>

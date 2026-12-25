@@ -648,16 +648,23 @@ const displayRoleLabels: Record<string, string> = {
   SYSTEM_ADMIN: "System Administrator",
   GAME_OPERATOR: "Game Operator",
   FINANCE_OFFICER: "Finance Officer",
-  FINANCE_APPROVER: "Finance Approver",
-  FINANCE_POLICY_MANAGER: "Finance Policy Manager",
-  FINANCE_LEDGER_PREPARER: "Finance Ledger Preparer",
-  FINANCE_LEDGER_APPROVER: "Finance Ledger Approver",
-  FINANCE_LEDGER_EXECUTOR: "Finance Ledger Executor",
+  FINANCE_MANAGER: "Finance Manager",
+  LEDGER_BACKFILL_PREPARER: "Ledger Backfill Preparer",
+  LEDGER_BACKFILL_APPROVER: "Ledger Backfill Approver",
+  LEDGER_BACKFILL_EXECUTOR: "Ledger Backfill Executor",
   PAYMENT_GATEWAY_OPERATOR: "Payment Gateway Operator",
   CUSTOMER_SUPPORT: "Customer Support",
   COMMUNICATIONS_MANAGER: "Communications Manager",
   AUDITOR: "Auditor",
   PLAYER: "Player",
+};
+
+const displayRoleDescriptions: Record<string, string> = {
+  FINANCE_OFFICER: "Review deposits and withdrawals, record and verify deposit evidence, prepare transactions, investigate wallet activity, review claims, and view financial reports.",
+  FINANCE_MANAGER: "Independently approve financial transactions and claims, manage financial policies, and review reports.",
+  LEDGER_BACKFILL_PREPARER: "Preview evidence and prepare an immutable ledger backfill plan.",
+  LEDGER_BACKFILL_APPROVER: "Independently approve a prepared ledger backfill plan with reconciliation evidence.",
+  LEDGER_BACKFILL_EXECUTOR: "Execute an independently approved ledger backfill plan.",
 };
 
 export function translateAdminStatus(value: string, t: (key: string) => string) {
@@ -670,7 +677,16 @@ export function translateAdminValue(value: string, t: (key: string) => string) {
   return label ? t(label) : value.replace(/_/g, " ");
 }
 
-export function translateAdminRole(value: string, t: (key: string) => string) {
+export function translateAdminRole(value: string, t: (key: string) => string, fallback?: string) {
   const label = displayRoleLabels[value.toUpperCase()];
-  return label ? t(label) : value.replace(/_/g, " ");
+  return label ? t(label) : fallback ? t(fallback) : value.replace(/_/g, " ");
+}
+
+export function translateAdminRoleDescription(
+  roleKey: string,
+  description: string,
+  t: (key: string) => string,
+) {
+  const templateDescription = displayRoleDescriptions[roleKey.toUpperCase()];
+  return templateDescription === description ? t(templateDescription) : t(description);
 }

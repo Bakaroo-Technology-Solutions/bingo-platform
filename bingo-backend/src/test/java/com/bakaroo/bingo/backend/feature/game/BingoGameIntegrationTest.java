@@ -240,7 +240,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 Set.of(UserRole.PLAYER),
                                 now));
                 financeMaker = financeUser("0911000204", StaffRoleTemplate.FINANCE_OFFICER, now);
-                financeChecker = financeUser("0911000205", StaffRoleTemplate.FINANCE_APPROVER, now);
+                financeChecker = financeUser("0911000205", StaffRoleTemplate.FINANCE_MANAGER, now);
 
                 walletService.createWalletIfMissing(playerOne);
                 walletService.createWalletIfMissing(playerTwo);

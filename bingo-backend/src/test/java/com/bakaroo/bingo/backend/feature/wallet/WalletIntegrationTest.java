@@ -526,7 +526,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("42.50"), "ETB", "BANK-REF-42"),
                                 "bank-deposit-submit").body().id();
-                User administrator = financeUser("0911000114", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User administrator = financeUser("0911000114", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 assertEquals("BANKREF42", walletService.getAdminDeposit(depositId,
                                 new BingoUserPrincipal(verifier)).normalizedTelebirrReference());
                 assertEquals("*****EF42", walletService.getAdminDeposit(depositId,
@@ -709,7 +709,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Long claimId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("5.00"), "ETB", "REJECTED-DUP-REF"),
                                 "rejected-ref-original").body().id();
-                User reviewer = financeUser("0911000161", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User reviewer = financeUser("0911000161", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 depositFinancialService.reject(claimId, new BingoUserPrincipal(reviewer),
                                 new DepositRejectionRequest(DepositRejectionReason.PAYMENT_REFERENCE_NOT_FOUND),
                                 "reject-duplicate-ref");
@@ -819,9 +819,9 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void withdrawalRequestIsDebitedOnceAndManualCompletionIsIdempotentForAdminAndSupport() throws Exception {
                 User dualFinanceStaff = financeUser("0911000190",
-                                Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));
+                                Set.of(StaffRoleTemplate.FINANCE_MANAGER, StaffRoleTemplate.FINANCE_OFFICER));
                 User financeOfficer = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User financeApprover = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
                 walletRepository.save(wallet);
@@ -877,7 +877,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void withdrawalRejectRefundsOnceAndReferenceCannotBeReusedAfterNormalization() {
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 User financeOfficer = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("100.00"));
@@ -985,7 +985,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Instant from = Instant.now().minusSeconds(10);
                 var policyRequest = new WalletWithdrawalPolicyRequest(true, new BigDecimal("25.00"),
                         new BigDecimal("100.00"), "ETB", from, null, "Approved test fixture");
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 var policyResult = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), policyRequest, "withdraw-policy-save-idem");
                 var policyReplay = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), policyRequest, "withdraw-policy-save-idem");
                 var policy = policyResult.body();
@@ -1014,7 +1014,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 wallet.setAvailableBalance(new BigDecimal("1000.00"));
                 walletRepository.save(wallet);
                 Instant from = Instant.now().minusSeconds(10);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 var originalPolicy = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager),
                         new WalletWithdrawalPolicyRequest(true, new BigDecimal("10.00"), new BigDecimal("100.00"),
                                 new BigDecimal("1000.00"), 10, "ETB", from, null,
@@ -1238,7 +1238,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("250.00"));
                 walletRepository.save(wallet);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 var limited = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager),
                         new WalletWithdrawalPolicyRequest(true, new BigDecimal("10.00"), new BigDecimal("100.00"),
                                 new BigDecimal("100.00"), 4, "ETB", Instant.now().minusSeconds(10), null,
@@ -1281,7 +1281,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("150.00"));
                 walletRepository.save(wallet);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), new WalletWithdrawalPolicyRequest(true,
                         new BigDecimal("10.00"), new BigDecimal("100.00"), new BigDecimal("100.00"), 5,
                         "ETB", Instant.now().minusSeconds(10), null, "Synthetic concurrent limit"));
@@ -1346,8 +1346,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void withdrawalRejectsUnauthorizedAndConcurrentCompletionHasOneWinner() throws Exception {
                 User maker = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User checkerA = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
-                User checkerB = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User checkerA = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
+                User checkerB = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 User referenceMakerA = financeUser("0911000193", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User referenceMakerB = financeUser("0911000194", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
@@ -1555,7 +1555,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void adminCanChangeDepositMaximumAndTheEffectiveLimitIsEnforced() throws Exception {
                 String playerToken = loginToken("0911000102", "123456");
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 String adminToken = jwtService.generateToken(financeApprover);
 
                 mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
@@ -1841,7 +1841,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 User maker = financeUser("0911000201", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User verifier = financeUser("0911000202", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User recorder = financeUser("0911000203", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User checker = financeUser("0911000204", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User checker = financeUser("0911000204", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("17.25"), "ETB", "TBR-PG02-EXACT"),
                                 "pg02-exact-deposit").body().id();
@@ -1900,7 +1900,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 User maker = financeUser("0911000211", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User verifier = financeUser("0911000212", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User recorder = financeUser("0911000213", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User checker = financeUser("0911000214", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User checker = financeUser("0911000214", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 String reference = "TBR-LEDGER-FAIL-" + UUID.randomUUID().toString().replace("-", "");
                 BigDecimal amount = new BigDecimal("17.25");
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
@@ -1970,7 +1970,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void automaticVerifiedDepositCannotBeConfirmedWithoutTrustedVerificationSupport() {
                 User maker = financeUser("0911000193", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("25.00"), "ETB", "TBR-AUTO-UNAVAILABLE"),
                                 "auto-unavailable-deposit").body().id();
@@ -1998,7 +1998,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void automationPauseIsAdminControlledAndNeverAdvertisesUnavailableAutomation() {
                 User support = financeUser("0911000194", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 depositAutomationControlService.update(financeApprover,
                                 new DepositAutomationControlRequest(true, "Reset test control"));
                 assertTrue(depositAutomationControlService.current().paused());
@@ -2175,7 +2175,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void supportAndAdminCannotApproveTheirOwnVerificationButOtherAuthorizedUsersCan() throws Exception {
                 User supportVerifier = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User dualFinanceStaff = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));
+                User dualFinanceStaff = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_MANAGER, StaffRoleTemplate.FINANCE_OFFICER));
                 User statementRecorder = financeUser("0911000107", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 Long supportDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("25.00"), "ETB", "TBR-FOUR-EYES-SUPPORT"),
@@ -2205,8 +2205,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 assertEquals("APPROVED", depositFinancialService.confirmApproval(supportDepositId,
                                 new BingoUserPrincipal(dualFinanceStaff), "four-eyes-support-confirm").body().status());
 
-                User rejectionSupport = financeUser("0911000105", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
-                User secondAdmin = financeUser("0911000106", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User rejectionSupport = financeUser("0911000105", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
+                User secondAdmin = financeUser("0911000106", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 User secondVerifier = financeUser("0911000108", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 Long adminReviewDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("35.00"), "ETB", "TBR-FOUR-EYES-ADMIN"),
@@ -2307,7 +2307,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void pendingReferenceVisibilityMatchesSupportVerificationPermissionForMultiRoleStaff() {
-                User adminOnly = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User adminOnly = financeUser("0911000191", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 Long adminOnlyDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("10.00"), "ETB", "TBR-ADMIN-ONLY-REF"),
                                 "admin-only-reference-visibility").body().id();
@@ -2321,7 +2321,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                                 new BingoUserPrincipal(adminOnly),
                                                 new DepositVerificationRequest("TBR-ADMIN-ONLY-REF")));
 
-                User supportAdmin = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));
+                User supportAdmin = financeUser("0911000192", Set.of(StaffRoleTemplate.FINANCE_MANAGER, StaffRoleTemplate.FINANCE_OFFICER));
                 User statementRecorder = financeUser("0911000193", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 String reference = "TBR-SUPPORT-ADMIN-REF";
                 Long multiRoleDepositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
@@ -2345,7 +2345,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 User statementRecorder = financeUser("0911000107", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User supportApprover = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 User otherFinanceOfficer = financeUser("0911000105", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User financeApprover = financeUser("0911000106", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000106", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("80.00"), "ETB", "TBR-CONCURRENT-APPROVAL"),
                                 "concurrent-approval").body().id();
@@ -2398,7 +2398,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void concurrentVerifyAndApproveBySameUserNeverCreditsDeposit() throws Exception {
-                User staff = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));
+                User staff = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_MANAGER, StaffRoleTemplate.FINANCE_OFFICER));
                 User statementRecorder = financeUser("0911000107", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
                 Long depositId = walletService.submitDeposit(new BingoUserPrincipal(playerUser),
                                 depositRequest(new BigDecimal("45.00"), "ETB", "TBR-CONCURRENT-SELF"),
@@ -2497,8 +2497,8 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void walletAdjustmentRequiresDistinctCheckerAndPostsAtMostOnce() {
-                User maker = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_APPROVER, StaffRoleTemplate.FINANCE_OFFICER));
-                User checker = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User maker = financeUser("0911000103", Set.of(StaffRoleTemplate.FINANCE_MANAGER, StaffRoleTemplate.FINANCE_OFFICER));
+                User checker = financeUser("0911000104", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 var request = walletAdjustmentService.submit(playerUser.getId(), new BingoUserPrincipal(maker),
                                 new WalletAdjustmentSubmissionRequest(new BigDecimal("15.00"), "ETB",
                                                 "Approved QA adjustment", "CASE-02D-15"), "adjust-request-15").body();
@@ -2951,7 +2951,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void onlyOneTransferPolicyPerResetPeriodCanBeActive() throws Exception {
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_MANAGER));
                 String adminToken = jwtService.generateToken(financeApprover);
                 Instant now = Instant.now();
                 String dailyPolicy = objectMapper.writeValueAsString(Map.of(

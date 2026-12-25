@@ -34,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class StaffRoleService {
     private static final String SYSTEM_ADMIN = "SYSTEM_ADMIN";
+    private static final Set<String> RETIRED_FINANCE_ROLE_KEYS = Set.of(
+            "FINANCE_APPROVER", "FINANCE_POLICY_MANAGER", "FINANCE_LEDGER_PREPARER",
+            "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
     private static final String ROLE_MANAGE = "ADMIN_ROLE_MANAGE";
     private static final String ROLE_ASSIGN = "ADMIN_ROLE_ASSIGN";
     private static final Set<String> ROLE_CONTROL_PERMISSIONS = Set.of(
@@ -60,12 +63,16 @@ public class StaffRoleService {
     @Transactional(readOnly = true)
     public List<StaffRoleResponse> listRoles() {
         return staffRoleRepository.findAllByOrderByDisplayNameAsc().stream()
+                .filter(role -> !RETIRED_FINANCE_ROLE_KEYS.contains(role.getRoleKey()))
                 .map(StaffRoleService::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public StaffRoleResponse getRole(String roleKey) {
+        if (RETIRED_FINANCE_ROLE_KEYS.contains(roleKey)) {
+            throw new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found");
+        }
         return toResponse(findRole(roleKey));
     }
 
@@ -113,6 +120,7 @@ public class StaffRoleService {
         StaffRole role = staffRoleRepository.findByRoleKeyForUpdate(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
         User actorUser = requireRoleManagement(actor);
+        rejectRetiredFinanceRole(roleKey);
         if (role.isSystemProtected()) {
             throw new ConflictException("SYSTEM_STAFF_ROLE_PROTECTED",
                     "Protected system roles can only be changed through a reviewed database migration");
@@ -177,6 +185,7 @@ public class StaffRoleService {
         StaffRole role = staffRoleRepository.findByRoleKeyForUpdate(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
         User actorUser = requireRoleManagement(actor);
+        rejectRetiredFinanceRole(roleKey);
         if (role.isSystemProtected()) {
             throw new ConflictException("SYSTEM_STAFF_ROLE_PROTECTED", "Protected system roles cannot be deactivated");
         }
@@ -331,6 +340,13 @@ public class StaffRoleService {
     private StaffRole findRole(String roleKey) {
         return staffRoleRepository.findById(roleKey)
                 .orElseThrow(() -> new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found"));
+    }
+
+    private static void rejectRetiredFinanceRole(String roleKey) {
+        if (RETIRED_FINANCE_ROLE_KEYS.contains(roleKey)) {
+            throw new ConflictException("RETIRED_STAFF_ROLE",
+                    "Retired finance roles are preserved for historical review and cannot be changed");
+        }
     }
 
     private StaffRole lockSystemAdminRole() {

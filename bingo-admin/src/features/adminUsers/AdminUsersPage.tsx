@@ -39,7 +39,7 @@ import { useListSessionState } from "../../components/useListSessionState";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
-import { translateAdminStatus } from "../../i18n";
+import { translateAdminRole, translateAdminStatus } from "../../i18n";
 import { hasPermission, useSession } from "../../api/session";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -434,7 +434,7 @@ export function AdminUsersPage() {
                           {(user.staffRoles ?? []).map((role) => (
                             <Chip
                               key={role}
-                              label={role}
+                              label={translateAdminRole(role, t)}
                               size="small"
                             />
                           ))}

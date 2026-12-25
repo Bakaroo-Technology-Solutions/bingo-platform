@@ -36,7 +36,7 @@ import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { StatusState } from "../../components/StatusState";
-import { translateAdminStatus } from "../../i18n";
+import { translateAdminRole, translateAdminRoleDescription, translateAdminStatus } from "../../i18n";
 import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
@@ -641,7 +641,11 @@ export function AdminUserReviewPage() {
                         (user.staffRoles ?? []).map((roleKey) => (
                           <Chip
                             key={roleKey}
-                            label={staffRolesQuery.data?.find((role) => role.roleKey === roleKey)?.displayName ?? roleKey}
+                            label={translateAdminRole(
+                              roleKey,
+                              t,
+                              staffRolesQuery.data?.find((role) => role.roleKey === roleKey)?.displayName,
+                            )}
                             size="small"
                           />
                         ))
@@ -688,8 +692,12 @@ export function AdminUserReviewPage() {
                                 }
                                 label={
                                   <Stack>
-                                    <Typography variant="body2" fontWeight={600}>{role.displayName}</Typography>
-                                    <Typography variant="caption" color="text.secondary">{role.description}</Typography>
+                                    <Typography variant="body2" fontWeight={600}>
+                                      {translateAdminRole(role.roleKey, t, role.displayName)}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary">
+                                      {translateAdminRoleDescription(role.roleKey, role.description, t)}
+                                    </Typography>
                                     {!selectedStaffRoles.includes(role.roleKey) && !canGrantRole(role.roleKey) ? (
                                       <Typography variant="caption" color="text.secondary">
                                         {t("Outside your delegation scope")}

@@ -65,7 +65,7 @@ class FinancialLedgerDashboardIntegrationTest extends MySqlIntegrationTest {
         var pendingBefore = query.dashboardOverviewAt(start.plusSeconds(3600)).pendingWithdrawals();
         User player = createUser("Dashboard finance player", UserRole.PLAYER, start);
         User maker = createStaffUser("Dashboard finance maker", StaffRoleTemplate.FINANCE_OFFICER, start);
-        User checker = createStaffUser("Dashboard finance checker", StaffRoleTemplate.FINANCE_APPROVER, start);
+        User checker = createStaffUser("Dashboard finance checker", StaffRoleTemplate.FINANCE_MANAGER, start);
         WithdrawalRequest pendingRequest = withdrawals.saveAndFlush(withdrawal(player, "30.00", start));
         WithdrawalRequest completionPendingRequest = withdrawal(player, "40.00", start);
         completionPendingRequest.requestCompletion(maker, "DASH-" + key + "-pending",
