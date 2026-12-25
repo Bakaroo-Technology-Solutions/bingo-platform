@@ -54,7 +54,8 @@ public class AdminUserService {
             AdminAccountNotificationService notificationService,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             StaffAccountOnboardingService onboardingService,
-            @Value("${app.admin-account-email.reset-password-url:http://localhost:5173/reset-password}") String resetPasswordUrl) {
+            @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl,
+            @Value("${app.admin-account-email.reset-password-url:}") String resetPasswordUrl) {
         this.userRepository = userRepository;
         this.staffRoleRepository = staffRoleRepository;
         this.passwordEncoder = passwordEncoder;
@@ -63,7 +64,7 @@ public class AdminUserService {
         this.notificationService = notificationService;
         this.activationTokenGenerator = activationTokenGenerator;
         this.onboardingService = onboardingService;
-        this.resetPasswordUrl = resetPasswordUrl;
+        this.resetPasswordUrl = resolveResetPasswordUrl(resetPasswordUrl, activationUrl);
     }
 
     @Transactional(readOnly = true)
@@ -342,6 +343,16 @@ public class AdminUserService {
                 .addKeyValue("userId", userId)
                 .addKeyValue("failureType", exception.getClass().getSimpleName())
                 .log("Unable to queue email notification");
+    }
+
+    private static String resolveResetPasswordUrl(String configuredUrl, String activationUrl) {
+        if (configuredUrl != null && !configuredUrl.isBlank()) return configuredUrl;
+        return UriComponentsBuilder.fromUriString(activationUrl)
+                .replacePath("/reset-password")
+                .replaceQuery(null)
+                .fragment(null)
+                .build()
+                .toUriString();
     }
 
     private String buildLink(String baseUrl, String token) {

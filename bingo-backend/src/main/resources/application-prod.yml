@@ -45,6 +45,7 @@ logging:
     com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:INFO}
     org.hibernate.SQL: ${LOG_LEVEL_HIBERNATE_SQL:OFF}
     org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_HIBERNATE_BIND:OFF}
+    org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
   structured:
     format:
       console: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:logstash}
