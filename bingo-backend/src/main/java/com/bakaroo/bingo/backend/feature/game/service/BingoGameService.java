@@ -1363,6 +1363,11 @@ public class BingoGameService {
     private boolean isClosedSessionClaimAllowed(GameSession session, List<WinClaim> existingClaims,
             Long ticketId, int winningSequence, Instant requestReceivedAt) {
         if (session.getEndedAt() == null) return false;
+        // A future endedAt can appear when a scheduler/test advances its draw clock
+        // ahead of wall time. A request received after the session is already CLOSED
+        // must not be treated as an in-flight claim merely because that synthetic
+        // timestamp is in the future.
+        if (session.getEndedAt().isAfter(Instant.now())) return false;
         // Preserve a valid request that reached the server before the draw
         // transaction closed the session while this claim waited on its lock.
         if (!requestReceivedAt.isAfter(session.getEndedAt())) return true;

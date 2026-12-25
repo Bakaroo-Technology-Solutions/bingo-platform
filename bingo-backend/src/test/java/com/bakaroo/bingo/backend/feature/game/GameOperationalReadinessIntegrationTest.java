@@ -121,7 +121,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         games.updateSessionState(session, new GameSessionStateUpdateRequest(state));
     }
     private void calls(int through) {
-        for (int i = 1; i <= through; i++) {
+        int firstSequence = (int) draws.countBySessionId(session) + 1;
+        for (int i = firstSequence; i <= through; i++) {
             DrawEvent event = new DrawEvent(); event.setSession(sessions.findById(session).orElseThrow());
             event.setSequenceNo(i); event.setNumberDrawn(i); event.setDrawnAt(Instant.now());
             event.setOperationId(UUID.randomUUID().toString()); draws.save(event);
@@ -463,6 +464,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         calls(5);
 
         WinClaimResponse firstClaim = claim(first, one);
+        calls(75);
         state(GameSessionState.CLOSED);
         var secondPlayerTicket = games.getMyTickets(session, new BingoUserPrincipal(two),
                 org.springframework.data.domain.PageRequest.of(0, 10)).getContent().getFirst();
@@ -493,10 +495,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         closeCurrentClaimWindow();
 
         var page = org.springframework.data.domain.PageRequest.of(0, 10);
-        assertEquals(List.of(BingoPatternType.LINE), games.getMyTickets(
+        assertTrue(games.getMyTickets(
                 session, new BingoUserPrincipal(one), page).getContent().stream()
-                .filter(ticket -> ticket.id().equals(second)).findFirst().orElseThrow().eligibleClaimPatterns(),
-                "Every same-call candidate must expose BINGO until the first single-winner claim is accepted");
+                .filter(ticket -> ticket.id().equals(second)).findFirst().orElseThrow().eligibleClaimPatterns().isEmpty(),
+                "Unclaimed candidate tickets must not reveal the winning pattern");
 
         WinClaimResponse submitted = claim(second, one);
 
@@ -596,7 +598,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         assertEquals(before, claims.count());
         calls(5);
-        assertEquals(List.of(BingoPatternType.LINE), games.getMyTickets(session, new BingoUserPrincipal(one), page).getContent().getFirst().eligibleClaimPatterns());
+        assertTrue(games.getMyTickets(session, new BingoUserPrincipal(one), page).getContent().getFirst().eligibleClaimPatterns().isEmpty());
         assertTrue(games.getMyTickets(session, new BingoUserPrincipal(two), page).getContent().getFirst().eligibleClaimPatterns().isEmpty());
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         GameSession checkpointed = sessions.findById(session).orElseThrow();
@@ -951,8 +953,10 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         var page = org.springframework.data.domain.PageRequest.of(0,10);
         var displayA = games.getMyTickets(session,new BingoUserPrincipal(one),page).getContent().getFirst();
         var displayB = games.getMyTickets(session,new BingoUserPrincipal(two),page).getContent().getFirst();
-        assertEquals(new BigDecimal("10.01"),displayA.winningPrizeAmounts().get(BingoPatternType.LINE));
-        assertEquals(new BigDecimal("10.01"),displayB.winningPrizeAmounts().get(BingoPatternType.LINE));
+        assertTrue(displayA.eligibleClaimPatterns().isEmpty());
+        assertTrue(displayB.eligibleClaimPatterns().isEmpty());
+        assertFalse(displayA.winningPrizeAmounts().containsKey(BingoPatternType.LINE));
+        assertFalse(displayB.winningPrizeAmounts().containsKey(BingoPatternType.LINE));
         assertEquals("ETB",displayA.prizeCurrency());
         WinClaimResponse cb = claim(second, two);
         assertTrue(cb.serverValidationPassed());
