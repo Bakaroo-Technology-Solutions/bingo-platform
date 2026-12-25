@@ -1564,19 +1564,19 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
         }
 
         @Test
-        void playerCannotClaimBeforeWinningDrawOrTriggerAwardSideEffects() {
+        void falseClaimAfterGameStartsDisqualifiesTicketBeforeAnyBallAndDoesNotAwardPrize() {
                 var room = bingoGameService.createRoom(roomRequest("Unverified claim room", 5, 2, true));
                 var session = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var player = new BingoUserPrincipal(userRepository.findById(playerOne.getId()).orElseThrow());
                 var admin = new BingoUserPrincipal(userRepository.findById(adminUser.getId()).orElseThrow());
                 var purchased = bingoGameService.purchaseTicket(session.id(), player, "unverified-claim-ticket");
                 bingoGameService.updateSessionState(session.id(), new GameSessionStateUpdateRequest(GameSessionState.STARTED));
-                var failure = assertThrows(ConflictException.class, () ->
-                        bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
-                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key"));
-                assertEquals("WIN_CLAIM_WINDOW_EXPIRED", failure.getCode());
-                assertTrue(winClaimRepository.findAll().isEmpty());
-                assertEquals(0, notificationCount("WIN_CLAIM_VALIDATION_FAILED", playerOne.getId()));
+                var claim = bingoGameService.submitWinClaim(purchased.body().ticket().id(), player,
+                                new WinClaimRequest(BingoPatternType.LINE), "unverified-claim-key").body();
+                assertEquals(WinClaimStatus.DISQUALIFIED, claim.status());
+                assertEquals("CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS", claim.serverValidationCode());
+                assertEquals(1, winClaimRepository.count());
+                assertEquals(1, notificationCount("WIN_CLAIM_VALIDATION_FAILED", playerOne.getId()));
                 assertTrue(prizeEntitlementRepository.findAll().isEmpty());
                 assertTrue(walletTransactionRepository.findAll().stream().noneMatch(transaction ->
                                 transaction.getTransactionType() == WalletTransactionType.PRIZE_CREDIT));

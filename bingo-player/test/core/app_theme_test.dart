@@ -17,15 +17,15 @@ void main() {
     );
     expect(
       darkTheme.inputDecorationTheme.errorBorder!.borderSide.color,
-      darkInputHighlightColor,
+      darkTheme.colorScheme.error,
     );
     expect(
       darkTheme.inputDecorationTheme.focusedErrorBorder!.borderSide.color,
-      darkInputHighlightColor,
+      darkTheme.colorScheme.error,
     );
     expect(
       darkTheme.inputDecorationTheme.errorStyle!.color,
-      darkInputHighlightColor,
+      darkTheme.colorScheme.error,
     );
     const lightInputHighlightColor = Color(0xFF1264C8);
     expect(
@@ -34,15 +34,15 @@ void main() {
     );
     expect(
       lightTheme.inputDecorationTheme.errorBorder!.borderSide.color,
-      lightInputHighlightColor,
+      lightTheme.colorScheme.error,
     );
     expect(
       lightTheme.inputDecorationTheme.focusedErrorBorder!.borderSide.color,
-      lightInputHighlightColor,
+      lightTheme.colorScheme.error,
     );
     expect(
       lightTheme.inputDecorationTheme.errorStyle!.color,
-      lightInputHighlightColor,
+      lightTheme.colorScheme.error,
     );
     for (final theme in [lightTheme, darkTheme]) {
       final colors = theme.colorScheme;

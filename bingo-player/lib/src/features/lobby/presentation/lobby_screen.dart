@@ -830,7 +830,18 @@ class _CompletedGameCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    final claimSummaries = claims
+    final latestClaimByTicketPattern = <String, WinClaimRecord>{};
+    for (final claim in claims) {
+      final key = '${claim.ticketId}:${claim.claimedPattern}';
+      final current = latestClaimByTicketPattern[key];
+      if (current == null ||
+          claim.updatedAt.isAfter(current.updatedAt) ||
+          (claim.updatedAt.isAtSameMomentAs(current.updatedAt) &&
+              claim.id > current.id)) {
+        latestClaimByTicketPattern[key] = claim;
+      }
+    }
+    final claimSummaries = latestClaimByTicketPattern.values
         .map(
           (claim) => (
             label: localizations.claimTicketStatus(
