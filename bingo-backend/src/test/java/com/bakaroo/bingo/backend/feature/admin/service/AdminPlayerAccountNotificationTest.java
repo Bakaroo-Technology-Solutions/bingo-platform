@@ -70,7 +70,8 @@ class AdminPlayerAccountNotificationTest {
     @Test
     void statusManagementCannotTargetAStaffIdentityWithLegacyPlayerRole() {
         User staff = User.create("251911000026", "Staff", "hash", AccountStatus.ACTIVE,
-                UserIdentityType.STAFF, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        ReflectionTestUtils.setField(staff, "identityType", UserIdentityType.STAFF);
         ReflectionTestUtils.setField(staff, "id", 26L);
         when(users.findByIdForUpdate(26L)).thenReturn(Optional.of(staff));
 

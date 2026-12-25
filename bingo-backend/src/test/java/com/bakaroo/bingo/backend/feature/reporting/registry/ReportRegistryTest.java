@@ -50,7 +50,7 @@ class ReportRegistryTest {
         var annotation = com.bakaroo.bingo.backend.feature.reporting.api.ReportingController.class
                 .getMethod("categories", org.springframework.security.core.Authentication.class)
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
-        assertEquals("hasAuthority('REPORT_VIEW')", annotation.value());
+        assertEquals("hasAnyAuthority('REPORT_VIEW', 'REPORT_SCHEDULE_MANAGE')", annotation.value());
     }
 
     private static TestingAuthenticationToken authentication(String name, StaffPermission... permissions) {

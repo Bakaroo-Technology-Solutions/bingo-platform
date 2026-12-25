@@ -125,6 +125,9 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
         JsonNode createdUser = objectMapper.readTree(createdResponse);
         User storedUser = userRepository.findById(createdUser.path("id").asLong()).orElseThrow();
+        storedUser.replaceStaffRoles(Set.copyOf(
+                staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+        storedUser = userRepository.saveAndFlush(storedUser);
         assertTrue(storedUser.isMustChangePassword());
         assertNotNull(storedUser.getAccountActivationTokenHash());
         assertNotNull(storedUser.getAccountActivationExpiresAt());

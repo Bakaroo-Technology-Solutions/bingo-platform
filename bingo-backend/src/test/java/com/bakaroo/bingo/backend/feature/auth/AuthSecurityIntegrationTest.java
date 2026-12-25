@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.RegisterRequest;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
@@ -578,8 +579,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isNotFound());
                 mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + supportToken))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.user.roles", hasSize(1)))
-                                .andExpect(jsonPath("$.user.roles[0]").value("SUPPORT"));
+                                .andExpect(jsonPath("$.user.staffRoles", hasSize(1)))
+                                .andExpect(jsonPath("$.user.staffRoles[0]").value("CUSTOMER_SUPPORT"));
         }
 
         @Test
@@ -633,10 +634,13 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 select count(*)
                                 from staff_role_permissions rolePermission
                                 join staff_roles role on role.role_key = rolePermission.role_key
+                                join staff_permissions permission
+                                  on permission.permission_key = rolePermission.permission_key
                                 left join staff_role_delegation_permissions delegation
                                   on delegation.role_key = rolePermission.role_key
                                  and delegation.permission_key = rolePermission.permission_key
                                 where role.role_key <> 'SYSTEM_ADMIN'
+                                  and permission.is_sensitive = false
                                   and rolePermission.permission_key not in (
                                       'ADMIN_ROLE_MANAGE', 'ADMIN_ROLE_ASSIGN', 'ADMIN_ROLE_ASSIGN_SENSITIVE'
                                   )
@@ -705,7 +709,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 }
 
                 User saved = userRepository.findById(target.getId()).orElseThrow();
-                assertEquals(Set.of(StaffRoleTemplate.CUSTOMER_SUPPORT), saved.getRoles());
+                assertTrue(saved.getRoles().isEmpty());
                 assertEquals(Set.of("CUSTOMER_SUPPORT"), saved.getStaffRoleKeys());
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from staff_role_access_requests where target_user_id=? and status='PENDING'",
@@ -769,9 +773,10 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 mockMvc.perform(get("/api/v1/admin/support/tickets")
                                 .header("Authorization", "Bearer " + staleToken))
                                 .andExpect(status().isUnauthorized());
-                String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
+                String loginResponse = mockMvc.perform(post("/api/v1/admin/login")
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(new LoginRequest(phone, "123456"))))
+                                .content(objectMapper.writeValueAsString(
+                                                new AdminLoginRequest(email, "123456"))))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.user.staffRoles", hasItem("SYSTEM_ADMIN")))
                                 .andExpect(jsonPath("$.user.effectivePermissions", hasItem("ADMIN_ROLE_MANAGE")))

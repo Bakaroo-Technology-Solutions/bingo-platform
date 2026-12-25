@@ -31,7 +31,8 @@ class WalletPlayerIdentityBoundaryTest {
                 null, null, null, null, null, null, null, false);
 
         User staffWithLegacyPlayerRole = User.create("251911000031", "Staff", "hash", AccountStatus.ACTIVE,
-                UserIdentityType.STAFF, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        ReflectionTestUtils.setField(staffWithLegacyPlayerRole, "identityType", UserIdentityType.STAFF);
         ReflectionTestUtils.setField(staffWithLegacyPlayerRole, "id", 31L);
         when(users.findById(31L)).thenReturn(Optional.of(staffWithLegacyPlayerRole));
 
@@ -50,7 +51,8 @@ class WalletPlayerIdentityBoundaryTest {
                 null, null, null, null, null, null, null, false);
 
         User held = User.create("251911000032", "Held", "hash", AccountStatus.ACTIVE,
-                UserIdentityType.MIGRATION_HOLD, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        ReflectionTestUtils.setField(held, "identityType", UserIdentityType.MIGRATION_HOLD);
         ReflectionTestUtils.setField(held, "id", 32L);
         when(users.findById(32L)).thenReturn(Optional.of(held));
 

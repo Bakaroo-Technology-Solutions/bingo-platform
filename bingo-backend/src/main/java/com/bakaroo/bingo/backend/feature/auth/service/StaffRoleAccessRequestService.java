@@ -252,7 +252,7 @@ public class StaffRoleAccessRequestService {
             Collection<String> finalPermissions, String reason, String correlationId) {
         List<RequestSnapshot> pending = jdbc.query("""
                 select id, target_user_id, requester_user_id, status, request_version,
-                       expected_security_token_version, previous_role_keys, expected_role_keys,
+                       approver_user_id, expected_security_token_version, previous_role_keys, expected_role_keys,
                        proposed_role_keys, previous_permissions, expected_permissions, proposed_permissions,
                        role_versions, reason, submitted_at, decided_at, decision_reason, final_role_keys,
                        final_permissions, outcome

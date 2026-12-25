@@ -817,7 +817,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Instant from = Instant.now().minusSeconds(10);
                 var policyRequest = new WalletWithdrawalPolicyRequest(true, new BigDecimal("25.00"),
                         new BigDecimal("100.00"), "ETB", from, null, "Approved test fixture");
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 var policyResult = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), policyRequest, "withdraw-policy-save-idem");
                 var policyReplay = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), policyRequest, "withdraw-policy-save-idem");
                 var policy = policyResult.body();
@@ -846,7 +846,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 wallet.setAvailableBalance(new BigDecimal("1000.00"));
                 walletRepository.save(wallet);
                 Instant from = Instant.now().minusSeconds(10);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 var originalPolicy = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager),
                         new WalletWithdrawalPolicyRequest(true, new BigDecimal("10.00"), new BigDecimal("100.00"),
                                 new BigDecimal("1000.00"), 10, "ETB", from, null,
@@ -1070,7 +1070,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("250.00"));
                 walletRepository.save(wallet);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 var limited = withdrawalService.savePolicy(new BingoUserPrincipal(policyManager),
                         new WalletWithdrawalPolicyRequest(true, new BigDecimal("10.00"), new BigDecimal("100.00"),
                                 new BigDecimal("100.00"), 4, "ETB", Instant.now().minusSeconds(10), null,
@@ -1113,7 +1113,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                 Wallet wallet = walletRepository.findByOwnerId(playerUser.getId()).orElseThrow();
                 wallet.setAvailableBalance(new BigDecimal("150.00"));
                 walletRepository.save(wallet);
-                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User policyManager = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 withdrawalService.savePolicy(new BingoUserPrincipal(policyManager), new WalletWithdrawalPolicyRequest(true,
                         new BigDecimal("10.00"), new BigDecimal("100.00"), new BigDecimal("100.00"), 5,
                         "ETB", Instant.now().minusSeconds(10), null, "Synthetic concurrent limit"));
@@ -1387,7 +1387,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void adminCanChangeDepositMaximumAndTheEffectiveLimitIsEnforced() throws Exception {
                 String playerToken = loginToken("0911000102", "123456");
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 String adminToken = jwtService.generateToken(financeApprover);
 
                 mockMvc.perform(get("/api/v1/admin/wallet/deposit-policy")
@@ -1830,7 +1830,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
         @Test
         void automationPauseIsAdminControlledAndNeverAdvertisesUnavailableAutomation() {
                 User support = financeUser("0911000194", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 depositAutomationControlService.update(financeApprover,
                                 new DepositAutomationControlRequest(true, "Reset test control"));
                 assertTrue(depositAutomationControlService.current().paused());
@@ -2722,7 +2722,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
 
         @Test
         void onlyOneTransferPolicyPerResetPeriodCanBeActive() throws Exception {
-                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_APPROVER));
+                User financeApprover = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_POLICY_MANAGER));
                 String adminToken = jwtService.generateToken(financeApprover);
                 Instant now = Instant.now();
                 String dailyPolicy = objectMapper.writeValueAsString(Map.of(
