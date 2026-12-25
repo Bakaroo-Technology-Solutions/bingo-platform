@@ -34,7 +34,7 @@ public class DeploymentAdminBootstrapService {
             AdminPasswordGenerator passwordGenerator,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
             AdminAccountNotificationService notifications,
-            @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl) {
+            @Value("${app.admin-account-email.activation-url}") String activationUrl) {
         this.users = users;
         this.encoder = encoder;
         this.passwordGenerator = passwordGenerator;
