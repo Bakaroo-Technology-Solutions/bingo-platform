@@ -117,7 +117,9 @@ class GameWinnerServiceTest {
         var service = new GameWinnerService(tickets,draws,mapper,sessions,claims);
         var result = service.eligibleWinners(42L,BingoPatternType.LINE,false);
         assertEquals(5,result.sequence());
-        assertEquals(List.of(10L,11L),result.ticketIds());
+        assertEquals(List.of(10L),result.ticketIds());
+        assertEquals(new GameWinnerService.Winners(5, List.of(10L, 12L)),
+                service.winners(42L, BingoPatternType.LINE, true));
         var session = new GameSession();
         ReflectionTestUtils.setField(session,"id",42L);
         session.setAllowMultipleWinnersPerPrize(true);
@@ -132,6 +134,12 @@ class GameWinnerServiceTest {
         when(firstClaim.getWinningDrawSequence()).thenReturn(29);
         when(firstClaim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
         when(firstClaim.getTicket()).thenReturn(first);
+        WinClaim duplicateFirstClaim = mock(WinClaim.class);
+        when(duplicateFirstClaim.isServerValidationPassed()).thenReturn(true);
+        when(duplicateFirstClaim.getClaimedPattern()).thenReturn(BingoPatternType.LINE);
+        when(duplicateFirstClaim.getWinningDrawSequence()).thenReturn(29);
+        when(duplicateFirstClaim.getStatus()).thenReturn(WinClaimStatus.APPROVED);
+        when(duplicateFirstClaim.getTicket()).thenReturn(first);
         WinClaim laterClaim = mock(WinClaim.class);
         when(laterClaim.isServerValidationPassed()).thenReturn(true);
         when(laterClaim.getClaimedPattern()).thenReturn(BingoPatternType.LINE);
@@ -139,7 +147,8 @@ class GameWinnerServiceTest {
         when(laterClaim.getWinningDrawSequence()).thenReturn(29);
         when(laterClaim.getStatus()).thenReturn(WinClaimStatus.PENDING_REVIEW);
         when(laterClaim.getTicket()).thenReturn(later);
-        when(claims.findBySessionIdOrderByCreatedAtDesc(42L)).thenReturn(List.of(firstClaim,laterClaim));
+        when(claims.findBySessionIdOrderByCreatedAtDesc(42L))
+                .thenReturn(List.of(firstClaim, duplicateFirstClaim, laterClaim));
         assertEquals(new BigDecimal("5.00"), service.share(claim));
         claim.setTicket(later);
         assertEquals(new BigDecimal("5.00"), service.share(claim));
@@ -178,7 +187,7 @@ class GameWinnerServiceTest {
 
         var result = new GameWinnerService(tickets, draws, mapper, sessions)
                 .eligibleWinners(42L, BingoPatternType.LINE, false);
-        assertEquals(List.of(10L, 11L), result.ticketIds());
+        assertEquals(List.of(10L), result.ticketIds());
     }
 
 }

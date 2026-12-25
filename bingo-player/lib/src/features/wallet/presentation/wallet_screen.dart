@@ -216,7 +216,16 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
   @override
   Widget build(BuildContext context) {
     final localizations = AppLocalizations.of(context)!;
-    final walletTabTextScale = MediaQuery.textScalerOf(context).scale(1);
+    final walletTabs = [
+      localizations.walletTransactionsTab,
+      localizations.walletDepositsTab,
+      localizations.walletTransfersTab,
+      localizations.walletWithdrawalsTab,
+    ];
+    final walletTabsNeedScrolling = _walletTabsNeedScrolling(
+      context,
+      walletTabs,
+    );
     final balanceAsync = ref.watch(walletBalanceProvider);
     final walletBalance = balanceAsync.asData?.value;
     final transactionsAsync = ref.watch(
@@ -274,8 +283,8 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
               DecoratedBox(
                 decoration: BoxDecoration(color: colorScheme.surface),
                 child: TabBar(
-                  isScrollable: walletTabTextScale > 1.15,
-                  tabAlignment: walletTabTextScale > 1.15
+                  isScrollable: walletTabsNeedScrolling,
+                  tabAlignment: walletTabsNeedScrolling
                       ? TabAlignment.start
                       : TabAlignment.fill,
                   controller: _tabController,
@@ -291,15 +300,10 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                   indicatorWeight: 3,
                   dividerColor: colorScheme.outlineVariant,
                   labelPadding: EdgeInsets.symmetric(
-                    horizontal: walletTabTextScale > 1.15 ? 12 : 4,
+                    horizontal: walletTabsNeedScrolling ? 12 : 4,
                   ),
                   onTap: (index) => setState(() => _selectedTabIndex = index),
-                  tabs: [
-                    Tab(text: localizations.walletTransactionsTab),
-                    Tab(text: localizations.walletDepositsTab),
-                    Tab(text: localizations.walletTransfersTab),
-                    Tab(text: localizations.walletWithdrawalsTab),
-                  ],
+                  tabs: [for (final label in walletTabs) Tab(text: label)],
                 ),
               ),
             ],
@@ -3021,6 +3025,28 @@ class _DepositsPane extends StatelessWidget {
       },
     );
   }
+}
+
+bool _walletTabsNeedScrolling(BuildContext context, List<String> labels) {
+  final theme = Theme.of(context);
+  final style =
+      (theme.tabBarTheme.labelStyle ??
+              theme.textTheme.titleSmall ??
+              const TextStyle(fontSize: 14, fontWeight: FontWeight.w700))
+          .copyWith(fontWeight: FontWeight.w800);
+  final textScaler = MediaQuery.textScalerOf(context);
+  final textDirection = Directionality.of(context);
+  final textWidth = labels.fold<double>(0, (total, label) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: textDirection,
+      textScaler: textScaler,
+      maxLines: 1,
+    )..layout();
+    return total + painter.width;
+  });
+  final requiredWidth = textWidth + labels.length * 24 + 16;
+  return requiredWidth > MediaQuery.sizeOf(context).width;
 }
 
 class _WalletBalanceBanner extends StatelessWidget {

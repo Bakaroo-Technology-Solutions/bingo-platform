@@ -19,7 +19,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     borderRadius: BorderRadius.circular(PlayerRadii.control),
   );
   final inputHighlightColor = isDark ? Colors.white : scheme.secondary;
-  final inputErrorColor = isDark ? Colors.white : scheme.secondary;
+  final inputErrorColor = scheme.error;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
