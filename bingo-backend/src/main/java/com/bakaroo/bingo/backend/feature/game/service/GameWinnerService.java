@@ -9,7 +9,7 @@ import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** Winner eligibility depends on cards and calls, never claim/review order. */
+/** Pattern completion is measured from cards and calls; an accepted player claim selects the prize's ball call. */
 @Service
 public class GameWinnerService {
     private final TicketRepository tickets;
@@ -39,8 +39,57 @@ public class GameWinnerService {
     }
 
     public Winners winners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
+        WinClaim acceptedClaim = firstAcceptedPlayerClaim(sessionId, pattern);
+        if (acceptedClaim != null) {
+            int sequence = acceptedClaim.getWinningDrawSequence() == null
+                    ? winningSequence(acceptedClaim.getTicket(), pattern)
+                    : acceptedClaim.getWinningDrawSequence();
+            List<Long> ticketIds = allowMultipleWinners
+                    ? ticketsCompletedOnSequence(sessionId, pattern, sequence)
+                    : List.of(acceptedClaim.getTicket().getId());
+            return new Winners(sequence, ticketIds);
+        }
         boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
         return evaluate(sessionId, List.of(pattern), allowMultipleWinners, preserveLegacyBigZ).winners().get(pattern);
+    }
+
+    private WinClaim firstAcceptedPlayerClaim(Long sessionId, BingoPatternType pattern) {
+        if (claims == null) return null;
+        return claims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
+                .filter(WinClaim::isPlayerInitiated)
+                .filter(WinClaim::isServerValidationPassed)
+                .filter(claim -> claim.getClaimedPattern() == pattern)
+                .filter(claim -> claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                        || claim.getStatus() == WinClaimStatus.APPROVED)
+                .min(Comparator.comparing(WinClaim::getCreatedAt,
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(WinClaim::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .orElse(null);
+    }
+
+    /** Returns all non-disqualified tickets that completed a pattern on one exact ball call. */
+    public List<Long> ticketsCompletedOnSequence(Long sessionId, BingoPatternType pattern, int sequence) {
+        if (sequence <= 0) return List.of();
+        boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
+        Set<Long> disqualified = disqualifiedTicketIds(sessionId);
+        List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
+        List<DrawEvent> history = draws.findBySessionIdOrderBySequenceNoAsc(sessionId);
+        Set<Integer> called = new HashSet<>();
+        for (DrawEvent draw : history) {
+            called.add(draw.getNumberDrawn());
+            if (draw.getSequenceNo() != sequence) continue;
+            List<Long> completed = new ArrayList<>();
+            for (Ticket ticket : sold) {
+                if (disqualified.contains(ticket.getId())) continue;
+                BingoCard card = new BingoCard(snapshots.readGrid(ticket.getGridJson()));
+                boolean matches = preserveLegacyBigZ
+                        ? evaluator.matchesLegacyBigZ(card, called)
+                        : evaluator.matches(card, called, pattern);
+                if (matches) completed.add(ticket.getId());
+            }
+            return List.copyOf(completed);
+        }
+        return List.of();
     }
 
     /** Evaluate configured patterns from one ticket/draw snapshot. Each pattern keeps its earliest sequence. */
@@ -84,50 +133,20 @@ public class GameWinnerService {
                 preserveLegacyBigZ);
     }
 
-    /**
-     * Keeps each ticket that completes a pattern active as a claim candidate.
-     * This is intentionally broader than a tie group: tickets can remain claimable
-     * after a missed window, while winners()/evaluate() define same-ball ties.
+    /** Compatibility name for the current winner group. A winner group is always
+     * determined by the earliest ball call that completes the configured pattern.
      */
     public Winners eligibleWinners(Long sessionId, BingoPatternType pattern, boolean allowMultipleWinners) {
-        boolean preserveLegacyBigZ = pattern == BingoPatternType.BIG_Z && sessions.isClosedOrSettled(sessionId);
-        List<Ticket> sold = tickets.findBySessionIdOrderByIdAsc(sessionId);
-        Set<Long> disqualified = disqualifiedTicketIds(sessionId);
-        Map<Long, Ticket> ticketById = new LinkedHashMap<>();
-        Map<Long, BingoCard> cards = new LinkedHashMap<>();
-        for (Ticket ticket : sold) {
-            if (disqualified.contains(ticket.getId())) continue;
-            ticketById.put(ticket.getId(), ticket);
-            cards.put(ticket.getId(), new BingoCard(snapshots.readGrid(ticket.getGridJson())));
-        }
-        Set<Integer> called = new HashSet<>();
-        LinkedHashSet<Long> eligible = new LinkedHashSet<>();
-        Set<Long> eligibleOwners = new HashSet<>();
-        int firstWinningSequence = 0;
-        for (DrawEvent draw : draws.findBySessionIdOrderBySequenceNoAsc(sessionId)) {
-            called.add(draw.getNumberDrawn());
-            for (Map.Entry<Long, BingoCard> entry : cards.entrySet()) {
-                boolean matches = preserveLegacyBigZ
-                        ? evaluator.matchesLegacyBigZ(entry.getValue(), called)
-                        : evaluator.matches(entry.getValue(), called, pattern);
-                if (matches) {
-                    Ticket ticket = ticketById.get(entry.getKey());
-                    if (firstWinningSequence == 0) {
-                        firstWinningSequence = draw.getSequenceNo();
-                    }
-                    if (!allowMultipleWinners && !eligibleOwners.add(ticket.getOwner().getId())) continue;
-                    eligible.add(entry.getKey());
-                }
-            }
-        }
-        return new Winners(firstWinningSequence, List.copyOf(eligible));
+        return winners(sessionId, pattern, allowMultipleWinners);
     }
 
     private Set<Long> disqualifiedTicketIds(Long sessionId) {
         if (claims == null) return Set.of();
         return claims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
                 .filter(WinClaim::isPlayerInitiated)
-                .filter(claim -> !claim.isServerValidationPassed())
+                .filter(claim -> claim.getStatus() == WinClaimStatus.DISQUALIFIED
+                        || (claim.getStatus() == WinClaimStatus.FAILED_SERVER_VALIDATION
+                                && "CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS".equals(claim.getServerValidationCode())))
                 .map(claim -> claim.getTicket().getId())
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
@@ -168,14 +187,17 @@ public class GameWinnerService {
                         || existing.getStatus() == WinClaimStatus.APPROVED
                         || existing.getStatus() == WinClaimStatus.REJECTED)
                 .toList();
-        if (sameWindowClaims.stream().noneMatch(existing ->
-                existing.getTicket().getId().equals(claim.getTicket().getId()))) {
+        List<Long> sameWindowTicketIds = sameWindowClaims.stream()
+                .map(existing -> existing.getTicket().getId())
+                .distinct()
+                .sorted()
+                .toList();
+        if (!sameWindowTicketIds.contains(claim.getTicket().getId())) {
             throw new ConflictException("CLAIM_NOT_IN_WINDOW", "The validated claim is not in its claim window");
         }
         BigInteger[] parts = pool.movePointRight(2).toBigIntegerExact()
-                .divideAndRemainder(BigInteger.valueOf(sameWindowClaims.size()));
-        int tieIndex = sameWindowClaims.stream().sorted(Comparator.comparing(c -> c.getTicket().getId()))
-                .map(c -> c.getTicket().getId()).toList().indexOf(claim.getTicket().getId());
+                .divideAndRemainder(BigInteger.valueOf(sameWindowTicketIds.size()));
+        int tieIndex = sameWindowTicketIds.indexOf(claim.getTicket().getId());
         return new BigDecimal(parts[0].add(BigInteger.valueOf(tieIndex < parts[1].intValueExact() ? 1 : 0)), 2);
     }
 

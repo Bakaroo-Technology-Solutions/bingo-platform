@@ -239,6 +239,10 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(ProfileScreen)))!;
 
     expect(find.text('Server profile'), findsOneWidget);
+    expect(find.text('••••'), findsWidgets);
+    expect(find.text('125.50'), findsNothing);
+    await tester.tap(find.byTooltip(l.showBalances));
+    await tester.pumpAndSettle();
     expect(find.text('125.50'), findsOneWidget);
     expect(find.text('ETB'), findsOneWidget);
     expect(find.text('Welcome to Bingo'), findsOneWidget);

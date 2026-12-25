@@ -105,13 +105,23 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
     );
     final state = ref.read(liveGameControllerProvider(widget.session.id));
     final session = state.session ?? widget.session;
-    final sessionStatus = session.state.toUpperCase();
-    if (sessionStatus != 'STARTED' && sessionStatus != 'DRAWING') return;
+    if (!_canSubmitBingoForSession(session, state)) return;
     final matchingTickets = state.allTickets.where(
       (item) => item.id == ticketId,
     );
     if (matchingTickets.isEmpty || matchingTickets.first.disqualified) return;
-    final patterns = session.configuredPatterns;
+    final alreadyClaimedPatterns = state.claimRecords
+        .where(
+          (claim) =>
+              claim.ticketId == ticketId &&
+              claim.playerInitiated &&
+              claim.serverValidationPassed,
+        )
+        .map((claim) => claim.claimedPattern)
+        .toSet();
+    final patterns = session.configuredPatterns
+        .where((pattern) => !alreadyClaimedPatterns.contains(pattern))
+        .toList(growable: false);
     if (patterns.isEmpty || !await controller.selectTicketById(ticketId)) {
       return;
     }
@@ -163,14 +173,19 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen>
   String _claimValidationMessage(
     WinClaimRecord claim,
     AppLocalizations localizations,
-  ) => switch (claim.serverValidationCode) {
-    'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS' =>
-      localizations.errorClaimPatternIncomplete,
-    'NOT_EARLIEST_WINNER' => localizations.errorClaimNotEligible,
-    'TICKET_DISQUALIFIED' => localizations.errorTicketDisqualified,
-    'WIN_ALREADY_CLAIMED' => localizations.errorPrizeAlreadyClaimed,
-    _ => localizations.errorTicketDisqualified,
-  };
+  ) {
+    if (claim.status.toUpperCase() == 'DISQUALIFIED') {
+      return localizations.errorTicketDisqualified;
+    }
+    return switch (claim.serverValidationCode) {
+      'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS' =>
+        localizations.errorClaimPatternIncomplete,
+      'NOT_EARLIEST_WINNER' => localizations.errorClaimNotEligible,
+      'TICKET_DISQUALIFIED' => localizations.errorTicketDisqualified,
+      'WIN_ALREADY_CLAIMED' => localizations.errorPrizeAlreadyClaimed,
+      _ => localizations.claimPatternFailed,
+    };
+  }
 
   void _maybeCelebrate(
     LiveGameState state, {
@@ -1268,7 +1283,8 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         controller: controller,
         localizations: localizations,
         showAllTickets: true,
-        showBingoButtons: !widget.completed,
+        showBingoButtons:
+            !widget.completed || _canSubmitBingoForSession(session, state),
         onSubmitTicketBingo: widget.onSubmitTicketBingo,
       ),
     ];
@@ -2503,8 +2519,26 @@ bool _ticketIsDisqualified(TicketResponse ticket, LiveGameState state) =>
       (claim) =>
           claim.ticketId == ticket.id &&
           claim.playerInitiated &&
-          !claim.serverValidationPassed,
+          (claim.status.toUpperCase() == 'DISQUALIFIED' ||
+              (claim.status.toUpperCase() == 'FAILED_SERVER_VALIDATION' &&
+                  claim.serverValidationCode?.toUpperCase() ==
+                      'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS')),
     );
+
+bool _canSubmitBingoForSession(GameSession? session, LiveGameState state) {
+  if (session == null) return false;
+  final status = session.state.toUpperCase();
+  if (status == 'STARTED' || status == 'DRAWING') return true;
+  if (status != 'CLOSED' ||
+      session.allowMultipleWinnersPerPrize != true ||
+      !state.isClaimWindowOpen) {
+    return false;
+  }
+  // Claim history is scoped to the signed-in player. The server may have a
+  // valid same-ball peer claim from another player, so don't require this
+  // player's private claim list to contain it before enabling the tie window.
+  return true;
+}
 
 List<TicketResponse> _visibleTickets(
   List<TicketResponse> tickets,
@@ -2705,60 +2739,9 @@ class _TicketGridCard extends ConsumerStatefulWidget {
   ConsumerState<_TicketGridCard> createState() => _TicketGridCardState();
 }
 
-class _TicketGridCardState extends ConsumerState<_TicketGridCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 800),
-  );
-
-  Set<int> get _oneAwayNumbers {
-    final session = widget.state.session;
-    if (_isDisqualified ||
-        session == null ||
-        (session.state != 'STARTED' && session.state != 'DRAWING')) {
-      return const {};
-    }
-
-    final called = widget.calledNumbers.toSet();
-    return {
-      for (final pattern in session.configuredPatterns)
-        ...TicketRanking.oneAwayNumbers(widget.ticket.grid, called, pattern),
-    };
-  }
-
+class _TicketGridCardState extends ConsumerState<_TicketGridCard> {
   bool get _isDisqualified =>
       _ticketIsDisqualified(widget.ticket, widget.state);
-
-  void _syncPulseAnimation() {
-    final shouldAnimate =
-        _oneAwayNumbers.isNotEmpty && !MediaQuery.disableAnimationsOf(context);
-    if (shouldAnimate && !_pulseController.isAnimating) {
-      _pulseController.repeat(reverse: true);
-    } else if (!shouldAnimate && _pulseController.isAnimating) {
-      _pulseController
-        ..stop()
-        ..value = 0;
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncPulseAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant _TicketGridCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncPulseAnimation();
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -2769,21 +2752,28 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
     final localizations = widget.localizations;
     final latestCalled = calledNumbers.isEmpty ? null : calledNumbers.last;
     final colors = Theme.of(context).colorScheme;
-    final oneAwayNumbers = _oneAwayNumbers;
     final calledSet = calledNumbers.toSet();
     final sessionStatus = state.session?.state.toUpperCase();
     final isCompletedGame =
         sessionStatus == 'CLOSED' || sessionStatus == 'SETTLED';
-    final canSubmitBingo =
-        sessionStatus == 'STARTED' || sessionStatus == 'DRAWING';
+    final canSubmitBingo = _canSubmitBingoForSession(state.session, state);
+    final isClosedTieClaimWindow =
+        sessionStatus == 'CLOSED' &&
+        state.session?.allowMultipleWinnersPerPrize == true &&
+        state.isClaimWindowOpen;
     final isDisqualified = _isDisqualified;
-    final hasValidatedClaim = state.claimRecords.any(
-      (claim) =>
-          claim.ticketId == ticket.id &&
-          claim.playerInitiated &&
-          claim.serverValidationPassed &&
-          (claim.status == 'PENDING_REVIEW' || claim.status == 'APPROVED'),
-    );
+    final claimedPatterns = state.claimRecords
+        .where(
+          (claim) =>
+              claim.ticketId == ticket.id &&
+              claim.playerInitiated &&
+              claim.serverValidationPassed,
+        )
+        .map((claim) => claim.claimedPattern)
+        .toSet();
+    final hasValidatedClaim =
+        state.session?.configuredPatterns.isNotEmpty == true &&
+        state.session!.configuredPatterns.every(claimedPatterns.contains);
     final showWinningTrophy =
         !isDisqualified &&
         (ticket.eligibleClaimPatterns.isNotEmpty || hasValidatedClaim);
@@ -2838,9 +2828,7 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                               .manualMarksForTicket(ticket.id)
                               .contains(value)));
             final isLatest = isDrawn && value == latestCalled;
-            final isOneAway = oneAwayNumbers.contains(value);
-
-            Widget buildCell(double? oneAwayPulse) => _TicketCell(
+            return _TicketCell(
               key: ValueKey('ticket-cell-$ticketRow-$column'),
               value: value,
               columnLetter: const ['B', 'I', 'N', 'G', 'O'][column],
@@ -2853,7 +2841,6 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
               highlightColor: winningPatternCells.contains((ticketRow, column))
                   ? winningPatternColor
                   : null,
-              oneAwayPulse: oneAwayPulse,
               onTap:
                   !isDisqualified &&
                       !preferences.autoMarkEnabled &&
@@ -2863,17 +2850,6 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                         .read(playerPreferencesProvider)
                         .toggleManualMark(ticket.id, value)
                   : null,
-            );
-
-            if (!isOneAway) return buildCell(null);
-            return AnimatedBuilder(
-              key: ValueKey('ticket-one-away-${ticket.id}-$value'),
-              animation: _pulseController,
-              builder: (context, _) => buildCell(
-                MediaQuery.disableAnimationsOf(context)
-                    ? 0
-                    : Curves.easeInOut.transform(_pulseController.value),
-              ),
             );
           },
         ),
@@ -2979,7 +2955,9 @@ class _TicketGridCardState extends ConsumerState<_TicketGridCard>
                             onPressed:
                                 !canSubmitBingo ||
                                     isDisqualified ||
-                                    hasValidatedClaim
+                                    hasValidatedClaim ||
+                                    (isClosedTieClaimWindow &&
+                                        ticket.eligibleClaimPatterns.isEmpty)
                                 ? null
                                 : widget.onBingo,
                             child: Text(
@@ -3454,7 +3432,6 @@ class _TicketCell extends StatelessWidget {
     required this.localizations,
     required this.markColor,
     this.highlightColor,
-    this.oneAwayPulse,
     this.onTap,
   });
 
@@ -3467,13 +3444,11 @@ class _TicketCell extends StatelessWidget {
   final AppLocalizations localizations;
   final Color markColor;
   final Color? highlightColor;
-  final double? oneAwayPulse;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final pulse = oneAwayPulse;
     final isMarked = isCalled || isDrawn;
     final background =
         highlightColor ??
@@ -3492,13 +3467,11 @@ class _TicketCell extends StatelessWidget {
     final cellRadius = BorderRadius.circular(8);
 
     return Semantics(
-      label: oneAwayPulse == null
-          ? '$columnLetter ${isFree ? localizations.freeCenterLabel : value}'
-          : '$columnLetter $value, ${localizations.oneAwayFromWinHint}',
+      label: '$columnLetter ${isFree ? localizations.freeCenterLabel : value}',
       selected: isCalled && !isFree,
       child: ExcludeSemantics(
         child: AnimatedContainer(
-          duration: pulse != null || MediaQuery.disableAnimationsOf(context)
+          duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 180),
           decoration: BoxDecoration(
@@ -3508,19 +3481,6 @@ class _TicketCell extends StatelessWidget {
                 ? Border.all(color: BingoNumberBoard.latestColor, width: 2)
                 : null,
           ),
-          foregroundDecoration: pulse == null
-              ? null
-              : BoxDecoration(
-                  borderRadius: cellRadius,
-                  border: Border.all(
-                    color: Color.lerp(
-                      BingoGamePalette.purple,
-                      BingoGamePalette.orange,
-                      pulse,
-                    )!,
-                    width: 2,
-                  ),
-                ),
           child: InkWell(
             onTap: onTap,
             borderRadius: cellRadius,

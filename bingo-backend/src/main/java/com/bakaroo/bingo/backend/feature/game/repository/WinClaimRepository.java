@@ -83,13 +83,25 @@ public interface WinClaimRepository extends JpaRepository<WinClaim, Long> {
     @Query("select claim.session.id from WinClaim claim where claim.id = :id")
     Optional<Long> findSessionIdById(@Param("id") Long id);
 
-    boolean existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshot(Long ticketId, BingoPatternType claimedPattern,
-            int drawSequenceSnapshot);
+    boolean existsByTicketIdAndClaimedPatternAndDrawSequenceSnapshotAndServerValidationPassedTrue(
+            Long ticketId, BingoPatternType claimedPattern, int drawSequenceSnapshot);
 
     boolean existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
             Long ticketId, BingoPatternType claimedPattern);
 
-    boolean existsByTicketIdAndPlayerInitiatedTrueAndServerValidationPassedFalse(Long ticketId);
+    @Query("""
+            select case when count(claim) > 0 then true else false end
+            from WinClaim claim
+            where claim.ticket.id = :ticketId and claim.playerInitiated = true
+                and (claim.status = :disqualifiedStatus
+                    or (claim.status = :failedStatus
+                        and claim.serverValidationCode = :invalidPatternCode))
+            """)
+    boolean existsPlayerDisqualificationForTicket(
+            @Param("ticketId") Long ticketId,
+            @Param("disqualifiedStatus") WinClaimStatus disqualifiedStatus,
+            @Param("failedStatus") WinClaimStatus failedStatus,
+            @Param("invalidPatternCode") String invalidPatternCode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

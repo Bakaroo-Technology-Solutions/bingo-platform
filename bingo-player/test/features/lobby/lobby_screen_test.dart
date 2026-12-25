@@ -198,6 +198,47 @@ void main() {
   });
 
   testWidgets(
+    'completed game shows only the latest claim state per ticket and prize',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          _LobbyRepository(sessions: []),
+          history: _PlayerContentApi([
+            [_historyEntry(90, ticketId: 900, sessionState: 'CLOSED')],
+          ]),
+          gameRepository: _FakeGameRepository(
+            ownedTicketCount: 0,
+            claims: [
+              _winClaim(
+                id: 1,
+                ticketId: 900,
+                ticketCode: 'T-900',
+                pattern: 'LINE',
+                status: 'FAILED_SERVER_VALIDATION',
+                serverValidationPassed: false,
+                sessionId: 90,
+              ),
+              _winClaim(
+                id: 2,
+                ticketId: 900,
+                ticketCode: 'T-900',
+                pattern: 'LINE',
+                status: 'PENDING_REVIEW',
+                serverValidationPassed: true,
+                sessionId: 90,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Pending review'), findsOneWidget);
+      expect(find.textContaining('Server validation failed'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'My Games lists active games above only the last seven days of completed games',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 2400));

@@ -32,7 +32,7 @@ class PlayerPreferences extends ChangeNotifier {
   bool get autoMarkEnabled => autoMarkOverride ?? autoMark;
   bool hideUnregisteredCards = false;
   bool soundEnabled = true;
-  bool hideBalances = false;
+  bool hideBalances = true;
   bool notificationsEnabled = false;
   String notificationMode = 'my_card';
   int cardsOnBoard = 2;
@@ -98,7 +98,7 @@ class PlayerPreferences extends ChangeNotifier {
     autoMark = prefs.getBool(_autoMarkKey) ?? true;
     hideUnregisteredCards = prefs.getBool(_hideUnregisteredKey) ?? false;
     soundEnabled = prefs.getBool(_soundKey) ?? true;
-    hideBalances = prefs.getBool(_hideBalancesKey) ?? false;
+    hideBalances = prefs.getBool(_hideBalancesKey) ?? true;
     notificationsEnabled = prefs.getBool(_notificationsKey) ?? false;
     final savedNotificationMode = prefs.getString(_notificationModeKey);
     notificationMode =
