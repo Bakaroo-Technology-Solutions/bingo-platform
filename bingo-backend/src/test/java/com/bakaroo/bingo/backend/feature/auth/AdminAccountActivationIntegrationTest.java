@@ -92,19 +92,28 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
     private String operatorToken;
     private volatile SimpleMailMessage activationEmail;
-    private final Set<String> reviewerEmails = new java.util.LinkedHashSet<>();
-    private int reviewerSequence;
+    private static final Set<String> reviewerEmails = new java.util.LinkedHashSet<>();
+    private static int reviewerSequence;
 
     @BeforeEach
     void setUp() {
         userRepository.findByEmail(NEW_ADMIN_EMAIL).ifPresent(user -> {
-            jdbcTemplate.update("delete from staff_role_access_requests where target_user_id=?", user.getId());
+            jdbcTemplate.update("""
+                    delete from staff_role_access_requests
+                    where target_user_id=? or requester_user_id=? or approver_user_id=?
+                    """, user.getId(), user.getId(), user.getId());
             jdbcTemplate.update("delete from audit_log_entries where actor_user_id=?", user.getId());
+            jdbcTemplate.update("delete from user_staff_roles where user_id=?", user.getId());
             userRepository.delete(user);
         });
         for (String reviewerEmail : reviewerEmails) {
             userRepository.findByEmail(reviewerEmail).ifPresent(user -> {
+                jdbcTemplate.update("""
+                        delete from staff_role_access_requests
+                        where target_user_id=? or requester_user_id=? or approver_user_id=?
+                        """, user.getId(), user.getId(), user.getId());
                 jdbcTemplate.update("delete from audit_log_entries where actor_user_id=?", user.getId());
+                jdbcTemplate.update("delete from user_staff_roles where user_id=?", user.getId());
                 userRepository.delete(user);
             });
         }

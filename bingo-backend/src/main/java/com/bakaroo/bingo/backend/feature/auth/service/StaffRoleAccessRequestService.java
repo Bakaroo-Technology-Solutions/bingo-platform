@@ -285,7 +285,7 @@ public class StaffRoleAccessRequestService {
                 set status='CANCELLED', approver_user_id=?, request_version=request_version+1,
                     decision_reason=?, decided_at=?, final_role_keys=?, final_permissions=?, outcome=?
                 where id=? and status='PENDING' and request_version=?
-                """, actor.getId(), reason.trim(), Timestamp.from(now),
+                """, isRequester ? null : actor.getId(), reason.trim(), Timestamp.from(now),
                 json(sorted(target.getStaffRoleKeys())), json(sorted(target.getEffectiveStaffPermissions())),
                 outcome, requestId, request.requestVersion());
         if (updated != 1) {
