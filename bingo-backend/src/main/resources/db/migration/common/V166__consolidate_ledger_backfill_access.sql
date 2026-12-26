@@ -190,19 +190,20 @@ where previous.permission_key in (
     'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
 );
 
+create temporary table tmp_v166_direct_existing_roles as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_direct_finance_officer_roles as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_direct_finance_manager_roles as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_direct_previous_permissions as select * from tmp_v166_previous_permissions;
+
 insert into tmp_v166_direct_permissions (user_id, permission_key)
 select distinct previous.user_id, previous.permission_key
 from tmp_v166_previous_permissions previous
+join tmp_v166_previous_roles source_role on source_role.user_id = previous.user_id
+join tmp_v166_ledger_role_mapping mapping on mapping.source_role_key = source_role.role_key
 where previous.permission_key = 'FINANCE_LEDGER_VIEW'
-  and exists (
-      select 1
-      from tmp_v166_previous_roles source_role
-      join tmp_v166_ledger_role_mapping mapping on mapping.source_role_key = source_role.role_key
-      where source_role.user_id = previous.user_id
-  )
   and not exists (
       select 1
-      from tmp_v166_previous_roles existing
+      from tmp_v166_direct_existing_roles existing
       join staff_role_permissions role_permission on role_permission.role_key = existing.role_key
       where existing.user_id = previous.user_id
         and existing.role_key not in (
@@ -213,21 +214,21 @@ where previous.permission_key = 'FINANCE_LEDGER_VIEW'
   )
 union
 select previous.user_id, previous.permission_key
-from tmp_v166_previous_permissions previous
+from tmp_v166_direct_previous_permissions previous
 where (
         previous.permission_key in (
             'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
             'FINANCE_LEDGER_BACKFILL_EXECUTE'
         )
         and exists (
-            select 1 from tmp_v166_previous_roles finance_role
+            select 1 from tmp_v166_direct_finance_officer_roles finance_role
             where finance_role.user_id = previous.user_id and finance_role.role_key = 'FINANCE_OFFICER'
         )
     )
     or (
         previous.permission_key = 'FINANCE_LEDGER_BACKFILL_APPROVE'
         and exists (
-            select 1 from tmp_v166_previous_roles finance_role
+            select 1 from tmp_v166_direct_finance_manager_roles finance_role
             where finance_role.user_id = previous.user_id and finance_role.role_key = 'FINANCE_MANAGER'
         )
     );
@@ -286,6 +287,28 @@ where permission_key in (
     'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
 );
 
+create temporary table tmp_v166_impact_roles_01 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_02 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_03 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_04 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_05 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_06 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_roles_07 as select * from tmp_v166_previous_roles;
+create temporary table tmp_v166_impact_permissions_01 as select * from tmp_v166_previous_permissions;
+create temporary table tmp_v166_impact_permissions_02 as select * from tmp_v166_previous_permissions;
+create temporary table tmp_v166_impact_permissions_03 as select * from tmp_v166_previous_permissions;
+create temporary table tmp_v166_impact_permissions_04 as select * from tmp_v166_previous_permissions;
+create temporary table tmp_v166_impact_permissions_05 as select * from tmp_v166_previous_permissions;
+create temporary table tmp_v166_impact_direct_01 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_direct_02 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_direct_03 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_direct_04 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_direct_05 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_direct_06 as select * from tmp_v166_direct_permissions;
+create temporary table tmp_v166_impact_recommended_01 as select * from tmp_v166_recommended_roles;
+create temporary table tmp_v166_impact_recommended_02 as select * from tmp_v166_recommended_roles;
+create temporary table tmp_v166_impact_recommended_03 as select * from tmp_v166_recommended_roles;
+
 insert into tmp_v166_impact (
     user_id, source_role_keys, recommended_finance_roles, applied_role_keys,
     previous_permissions, applied_permissions, retained_permissions, removed_permissions,
@@ -299,7 +322,7 @@ select
         select json_arrayagg(ordered.role_key)
         from (
             select previous.role_key
-            from tmp_v166_previous_roles previous
+            from tmp_v166_impact_roles_01 previous
             join tmp_v166_ledger_role_mapping mapping on mapping.source_role_key = previous.role_key
             where previous.user_id = affected.user_id
             order by previous.role_key
@@ -309,7 +332,7 @@ select
         select json_arrayagg(ordered.role_key)
         from (
             select recommended.role_key
-            from tmp_v166_recommended_roles recommended
+            from tmp_v166_impact_recommended_01 recommended
             where recommended.user_id = affected.user_id
             order by recommended.role_key
         ) ordered
@@ -318,7 +341,7 @@ select
         select json_arrayagg(ordered.role_key)
         from (
             select previous.role_key
-            from tmp_v166_previous_roles previous
+            from tmp_v166_impact_roles_02 previous
             where previous.user_id = affected.user_id
               and previous.role_key not in (
                   'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR',
@@ -331,7 +354,7 @@ select
         select json_arrayagg(ordered.permission_key)
         from (
             select previous.permission_key
-            from tmp_v166_previous_permissions previous
+            from tmp_v166_impact_permissions_01 previous
             where previous.user_id = affected.user_id
             order by previous.permission_key
         ) ordered
@@ -342,7 +365,7 @@ select
             select distinct permission.permission_key
             from (
                 select role_permission.permission_key
-                from tmp_v166_previous_roles assigned
+                from tmp_v166_impact_roles_03 assigned
                 join staff_roles role on role.role_key = assigned.role_key and role.active = true
                 join staff_role_permissions role_permission on role_permission.role_key = role.role_key
                 where assigned.user_id = affected.user_id
@@ -352,7 +375,7 @@ select
                   )
                 union
                 select direct.permission_key
-                from tmp_v166_direct_permissions direct
+                from tmp_v166_impact_direct_01 direct
                 where direct.user_id = affected.user_id
             ) permission
             order by permission.permission_key
@@ -364,7 +387,7 @@ select
             select applied.permission_key
             from (
                 select role_permission.permission_key
-                from tmp_v166_previous_roles assigned
+                from tmp_v166_impact_roles_04 assigned
                 join staff_roles role on role.role_key = assigned.role_key and role.active = true
                 join staff_role_permissions role_permission on role_permission.role_key = role.role_key
                 where assigned.user_id = affected.user_id
@@ -374,10 +397,10 @@ select
                   )
                 union
                 select direct.permission_key
-                from tmp_v166_direct_permissions direct
+                from tmp_v166_impact_direct_02 direct
                 where direct.user_id = affected.user_id
             ) applied
-            join tmp_v166_previous_permissions previous
+            join tmp_v166_impact_permissions_02 previous
               on previous.user_id = affected.user_id
              and previous.permission_key = applied.permission_key
             order by applied.permission_key
@@ -387,13 +410,13 @@ select
         select json_arrayagg(ordered.permission_key)
         from (
             select previous.permission_key
-            from tmp_v166_previous_permissions previous
+            from tmp_v166_impact_permissions_03 previous
             where previous.user_id = affected.user_id
               and not exists (
                   select 1
                   from (
                       select role_permission.permission_key
-                      from tmp_v166_previous_roles assigned
+                      from tmp_v166_impact_roles_05 assigned
                       join staff_roles role on role.role_key = assigned.role_key and role.active = true
                       join staff_role_permissions role_permission on role_permission.role_key = role.role_key
                       where assigned.user_id = affected.user_id
@@ -403,7 +426,7 @@ select
                         )
                       union
                       select direct.permission_key
-                      from tmp_v166_direct_permissions direct
+                      from tmp_v166_impact_direct_03 direct
                       where direct.user_id = affected.user_id
                   ) applied
                   where applied.permission_key = previous.permission_key
@@ -424,7 +447,7 @@ select
         select json_arrayagg(ordered.permission_key)
         from (
             select direct.permission_key
-            from tmp_v166_direct_permissions direct
+            from tmp_v166_impact_direct_04 direct
             where direct.user_id = affected.user_id
             order by direct.permission_key
         ) ordered
@@ -432,25 +455,25 @@ select
     if(
         exists (
             select 1
-            from tmp_v166_recommended_roles recommended
+            from tmp_v166_impact_recommended_02 recommended
             where recommended.user_id = affected.user_id
               and not exists (
                   select 1
-                  from tmp_v166_previous_roles previous
+                  from tmp_v166_impact_roles_06 previous
                   where previous.user_id = affected.user_id
                     and previous.role_key = recommended.role_key
               )
         )
         or exists (
             select 1
-            from tmp_v166_previous_permissions previous
+            from tmp_v166_impact_permissions_04 previous
             where previous.user_id = affected.user_id
               and previous.permission_key in (
                   'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
                   'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
               )
               and not exists (
-                  select 1 from tmp_v166_direct_permissions direct
+                  select 1 from tmp_v166_impact_direct_05 direct
                   where direct.user_id = affected.user_id
                     and direct.permission_key = previous.permission_key
               )
@@ -459,25 +482,25 @@ select
     if(
         exists (
             select 1
-            from tmp_v166_recommended_roles recommended
+            from tmp_v166_impact_recommended_03 recommended
             where recommended.user_id = affected.user_id
               and not exists (
                   select 1
-                  from tmp_v166_previous_roles previous
+                  from tmp_v166_impact_roles_07 previous
                   where previous.user_id = affected.user_id
                     and previous.role_key = recommended.role_key
               )
         )
         or exists (
             select 1
-            from tmp_v166_previous_permissions previous
+            from tmp_v166_impact_permissions_05 previous
             where previous.user_id = affected.user_id
               and previous.permission_key in (
                   'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
                   'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
               )
               and not exists (
-                  select 1 from tmp_v166_direct_permissions direct
+                  select 1 from tmp_v166_impact_direct_06 direct
                   where direct.user_id = affected.user_id
                     and direct.permission_key = previous.permission_key
               )
