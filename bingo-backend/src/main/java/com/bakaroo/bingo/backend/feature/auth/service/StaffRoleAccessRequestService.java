@@ -529,7 +529,8 @@ public class StaffRoleAccessRequestService {
                        expected_security_token_version, previous_role_keys, expected_role_keys,
                        proposed_role_keys, request_type,
                        previous_permissions, expected_permissions, proposed_permissions,
-                       role_versions, reason, submitted_at, decided_at, decision_reason, final_role_keys,
+                       role_versions, reason, reason_code, reason_details, submitted_at, decided_at,
+                       decision_reason, final_role_keys,
                        final_permissions, outcome
                 from staff_role_access_requests
                 where id=?

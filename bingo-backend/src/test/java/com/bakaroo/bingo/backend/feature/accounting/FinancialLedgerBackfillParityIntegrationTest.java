@@ -242,8 +242,9 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         SecurityContextHolder.getContext().setAuthentication(authentication(0));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> backfill.approvePlan(planId, user(0), "evidence"));
+        SecurityContextHolder.getContext().setAuthentication(authentication(1));
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
-                () -> backfill.applyApprovedPlan(planId, user(0)));
+                () -> backfill.applyApprovedPlan(planId, user(1)));
     }
 
     @Test
