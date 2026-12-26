@@ -50,7 +50,7 @@ function depositResponse(status = "PENDING") {
   };
 }
 
-function writeSessionWithRoles(roles: string[]) {
+function writeSessionWithRoles(roles: "PLAYER"[] = []) {
   writeSession({
     accessToken: "test-token",
     tokenType: "Bearer",
@@ -59,6 +59,7 @@ function writeSessionWithRoles(roles: string[]) {
       displayName: "Review Admin",
       phoneNumber: "251911000005",
       roles,
+      identityType: "STAFF",
       status: "ACTIVE",
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -90,7 +91,7 @@ describe("DepositsPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     clearSession();
-    writeSessionWithRoles(["ADMIN"]);
+    writeSessionWithRoles();
     depositsMock.mockReset().mockResolvedValue(depositResponse());
   });
 
@@ -99,7 +100,8 @@ describe("DepositsPage", () => {
     render(<DepositsPage />, { wrapper: createWrapper });
 
     const row = await screen.findByTestId("deposit-row-32");
-    expect(within(row).getByText("TXN-8842")).toBeInTheDocument();
+    expect(within(row).getByText("****8842")).toBeInTheDocument();
+    expect(within(row).queryByText("TXN-8842")).not.toBeInTheDocument();
     expect(within(row).getByText("Player Name")).toBeInTheDocument();
     expect(within(row).getByText("+251911000014")).toBeInTheDocument();
     const reviewButton = within(row).getByRole("button", { name: "Review deposit #32" });
@@ -113,8 +115,8 @@ describe("DepositsPage", () => {
     expect(depositsMock).toHaveBeenCalledWith(0, 20, undefined, undefined);
   });
 
-  it("masks payment references for support users", async () => {
-    writeSessionWithRoles(["SUPPORT"]);
+  it("masks payment references for staff without legacy role assignments", async () => {
+    writeSessionWithRoles();
     render(<DepositsPage />, { wrapper: createWrapper });
 
     const row = await screen.findByTestId("deposit-row-32");

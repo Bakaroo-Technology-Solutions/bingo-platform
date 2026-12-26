@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.config.GameDrawPolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyOverviewResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyRequest;
@@ -15,7 +16,6 @@ import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyValidationRespon
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyVersionResponse;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -49,18 +49,21 @@ public class GameDrawPolicyService {
     private final RequestHashService hashes;
     private final AuditLogService audit;
     private final GameDrawPolicyProperties validationBounds;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public GameDrawPolicyService(
             JdbcTemplate jdbc,
             IdempotencyService idempotency,
             RequestHashService hashes,
             AuditLogService audit,
-            GameDrawPolicyProperties validationBounds) {
+            GameDrawPolicyProperties validationBounds,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.hashes = hashes;
         this.audit = audit;
         this.validationBounds = validationBounds;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -94,7 +97,7 @@ public class GameDrawPolicyService {
     @Transactional
     public IdempotentResult<GameDrawPolicyVersionResponse> createDraft(
             BingoUserPrincipal principal, GameDrawPolicyRequest request, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requireGamePolicyPermission(principal);
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(
                 actor.getId(),
@@ -162,7 +165,7 @@ public class GameDrawPolicyService {
     @Transactional
     public IdempotentResult<GameDrawPolicyVersionResponse> activate(
             BingoUserPrincipal principal, long version, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requireGamePolicyPermission(principal);
         String path = POLICY_PATH + "/" + version + "/activate";
         String operationId = UUID.randomUUID().toString();
         return idempotency.execute(
@@ -391,13 +394,13 @@ public class GameDrawPolicyService {
                 + pauseCount * (request.periodicPauseIntervalSeconds() - request.standardIntervalSeconds());
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
-        if (principal == null
-                || principal.getUser() == null
-                || !principal.getUser().getRoles().contains(UserRole.ADMIN)) {
+    private User requireGamePolicyPermission(BingoUserPrincipal principal) {
+        if (principal == null || !principal.isEnabled() || principal.getUser() == null) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "Only an administrator can manage game draw policies");
+                    "An active staff account is required to manage game draw policies");
         }
+        principal.requirePermission("GAME_POLICY_MANAGE");
+        staffAuthorization.requireCurrentPermission(principal, "GAME_POLICY_MANAGE");
         return principal.getUser();
     }
 

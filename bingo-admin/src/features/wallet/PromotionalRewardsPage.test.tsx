@@ -9,6 +9,8 @@ const { useSessionMock } = vi.hoisted(() => ({
 
 vi.mock("../../api/session", () => ({
   useSession: () => useSessionMock(),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
 }));
 
 vi.mock("./SignupRewardGrantsPage", () => ({
@@ -46,7 +48,12 @@ describe("PromotionalRewardsPage", () => {
   });
 
   it("switches between campaign management and grant history for admins", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"] } });
+    useSessionMock.mockReturnValue({
+      user: {
+        roles: [],
+        effectivePermissions: ["REWARD_CAMPAIGN_MANAGE", "REWARD_GRANT_VIEW"],
+      },
+    });
     renderPage("/wallet/promotional-reward");
 
     expect(screen.getByRole("tab", { name: "Campaigns" })).toHaveAttribute(
@@ -65,7 +72,12 @@ describe("PromotionalRewardsPage", () => {
   });
 
   it("keeps the grant view available without exposing campaign management to support", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["SUPPORT"] } });
+    useSessionMock.mockReturnValue({
+      user: {
+        roles: [],
+        effectivePermissions: ["REWARD_GRANT_VIEW"],
+      },
+    });
     renderPage("/wallet/promotional-reward/grants");
 
     expect(screen.queryByRole("tab", { name: "Campaigns" })).not.toBeInTheDocument();

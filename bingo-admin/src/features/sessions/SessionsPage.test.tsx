@@ -20,6 +20,23 @@ vi.mock("../../api/admin", () => ({
   updateSessionState: vi.fn(),
 }));
 
+vi.mock("../../api/session", () => ({
+  useSession: () => ({
+    user: {
+      roles: [],
+      effectivePermissions: [
+        "GAME_SESSION_VIEW",
+        "GAME_SESSION_CREATE",
+        "GAME_SESSION_UPDATE",
+        "GAME_SESSION_START",
+        "GAME_SESSION_CANCEL",
+      ],
+    },
+  }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
+}));
+
 const listRoomsMock = vi.mocked(listRooms);
 const listSessionsMock = vi.mocked(listSessions);
 

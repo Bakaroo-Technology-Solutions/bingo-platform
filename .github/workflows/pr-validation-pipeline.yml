@@ -87,7 +87,7 @@ jobs:
           if-no-files-found: ignore
 
   admin:
-    name: Admin install, lint, tests, build, and browser test discovery
+    name: Admin install, lint, tests, build, and gateway browser E2E
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -114,6 +114,14 @@ jobs:
       - name: Run Admin lint, unit tests, typecheck, build, and Playwright discovery
         working-directory: bingo-admin
         run: node ../scripts/ci/run-component-checks.mjs admin --ci
+
+      - name: Install Chromium for isolated gateway browser tests
+        working-directory: bingo-admin
+        run: npx playwright install --with-deps chromium
+
+      - name: Run isolated Payment Gateway Admin browser E2E
+        working-directory: bingo-admin
+        run: npm run e2e:payment-gateway
 
       - name: Upload admin test results
         if: always()

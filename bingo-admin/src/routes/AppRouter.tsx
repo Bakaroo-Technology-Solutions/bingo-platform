@@ -4,6 +4,7 @@ import { Box, CircularProgress } from "@mui/material";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useSession } from "../api/session";
+import { getVisibleNavigationGroups } from "../components/adminNavigation";
 
 const AppShell = lazy(() => import("../components/AppShell").then((module) => ({ default: module.AppShell })));
 const LoginPage = lazy(() => import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })));
@@ -27,6 +28,9 @@ const AdminUserReviewPage = lazy(() =>
   import("../features/adminUsers/AdminUserReviewPage").then((module) => ({
     default: module.AdminUserReviewPage,
   })),
+);
+const StaffRolesPage = lazy(() =>
+  import("../features/adminUsers/StaffRolesPage").then((module) => ({ default: module.StaffRolesPage })),
 );
 
 function AdminUserEditRedirect() {
@@ -179,6 +183,7 @@ const ReceivingAccountDetailsPage = lazy(() =>
 const CommunityPage = lazy(() => import("../features/community/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const PlayerAppPage = lazy(() => import("../features/playerApp/PlayerAppPage").then(module => ({ default: module.PlayerAppPage })));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
+const NotificationBroadcastsPage = lazy(() => import("../features/notifications/NotificationBroadcastsPage").then(module => ({ default: module.NotificationBroadcastsPage })));
 
 export function AppRouter() {
   const { t } = useTranslation();
@@ -202,79 +207,189 @@ export function AppRouter() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/activate-account" element={<AdminAccountActivationPage />} />
         <Route path="/reset-password" element={<AdminAccountActivationPage resetPassword />} />
-        <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} refreshSession />}>
+        <Route element={<ProtectedRoute refreshSession />}>
           <Route element={<AppShell />}>
             <Route index element={<RoleHomeRedirect />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="change-password" element={<ChangePasswordPage />} />
-            <Route path="support/tickets" element={<SupportTicketsPage />} />
-            <Route path="support/tickets/:ticketId" element={<SupportTicketDetailPage />} />
-            <Route path="session-tickets" element={<SessionTicketsPage />} />
-            <Route path="reports" element={<ReportsPage />} />
-            <Route path="claims/:claimId" element={<WinClaimReviewPage />} />
-            <Route path="claims" element={<ClaimsPage />} />
-            <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
-            <Route path="deposits/:depositId" element={<DepositDetailPage />} />
-            <Route element={<ProtectedRoute allowedRoles={["ADMIN", "SUPPORT"]} />}>
-              <Route path="management" element={<Navigate to="/dashboard" replace />} />
+            <Route element={<ProtectedRoute requiredPermission="GAME_TICKET_VIEW" />}>
+              <Route path="session-tickets" element={<SessionTicketsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="DASHBOARD_VIEW" />}>
               <Route path="dashboard" element={<DashboardPage />} />
-              <Route path="community" element={<CommunityPage />} />
-              <Route path="sessions" element={<SessionsPage />} />
-              <Route path="sessions/new" element={<SessionCreatePage />} />
-              <Route path="sessions/:sessionId/edit" element={<SessionEditPage />} />
-              <Route path="sessions/:sessionId" element={<SessionDetailPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="PLAYER_VIEW" />}>
               <Route path="players" element={<PlayersPage />} />
-              <Route path="player-verifications" element={<PlayerVerificationPage />} />
               <Route path="players/:playerId" element={<PlayerDetailPage />} />
-              <Route path="deposits" element={<DepositsPage />} />
-              <Route path="wallet" element={<WalletHomeRedirect />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="PLAYER_VERIFY" />}>
+              <Route path="player-verifications" element={<PlayerVerificationPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="PLAYER_COMMUNITY_MODERATE" />}>
+              <Route path="community" element={<CommunityPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_AUDIT_VIEW" />}>
+              <Route path="audit-logs" element={<AuditLogsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_SCHEDULER_MANAGE" />}>
+              <Route path="scheduled-processes" element={<ScheduledProcessesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="SUPPORT_TICKET_VIEW" />}>
+              <Route path="support/tickets" element={<SupportTicketsPage />} />
+              <Route path="support/tickets/:ticketId" element={<SupportTicketDetailPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_PLAYER_APP_MANAGE" />}>
+              <Route path="player-app" element={<PlayerAppPage />} />
+              <Route path="player-app/:tab" element={<PlayerAppPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_APK_MANAGE" />}>
+              <Route path="player-app/apk" element={<PlayerAppPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_PROVIDER_VIEW" />}>
+              <Route path="payment-gateways/providers" element={<PaymentGatewayProvidersPage />} />
+              <Route path="payment-gateways/providers/:providerCode" element={<PaymentGatewayProvidersPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_RECEIVING_ACCOUNT_VIEW" />}>
+              <Route path="payment-gateways/receiving-accounts" element={<ReceivingAccountsPage />} />
+              <Route path="payment-gateways/receiving-accounts/:accountId" element={<ReceivingAccountDetailsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_RECEIVING_ACCOUNT_MANAGE" />}>
+              <Route path="payment-gateways/receiving-accounts/new" element={<ReceivingAccountCreatePage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_DEVICE_VIEW" />}>
+              <Route path="payment-gateways/devices/:deviceIdentifier" element={<GatewayDeviceDetailsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_DEVICE_ENROLL" />}>
+              <Route path="payment-gateways/devices/new" element={<GatewayDeviceRegistrationPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_DEVICE_VIEW" />}>
+              <Route path="payment-gateways/devices" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_EXCEPTION_REVIEW" />}>
+              <Route path="payment-gateways/exceptions" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_RECONCILIATION_VIEW" />}>
+              <Route path="payment-gateways/reconciliation" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_PROVIDER_VIEW" />}>
+              <Route path="payment-gateways/settings" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_PAYMENT_VIEW" />}>
+              <Route path="payment-gateways/overview" element={<PaymentGatewayManagementPage />} />
+              <Route path="payment-gateways/payments" element={<PaymentGatewayManagementPage />} />
+              <Route path="payment-gateways/unmatched" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="NOTIFICATION_VIEW" />}>
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="notifications/history" element={<NotificationsPage />} />
+              <Route path="notifications/failed" element={<NotificationsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="NOTIFICATION_TEMPLATE_MANAGE" />}>
+              <Route path="notifications/templates" element={<NotificationsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="NOTIFICATION_RULE_MANAGE" />}>
+              <Route path="notifications/rules" element={<NotificationsPage />} />
+              <Route path="notifications/reminders" element={<NotificationsPage />} />
+              <Route path="notifications/settings" element={<NotificationsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermissions={["NOTIFICATION_BROADCAST_MANAGE", "ADMIN_PLAYER_APP_MANAGE"]} />}>
+              <Route path="notifications/broadcasts" element={<NotificationBroadcastsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_PAYMENT_VIEW" />}>
+              <Route path="payment-gateways/*" element={<PaymentGatewayManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_TRANSFER_VIEW" />}>
               <Route path="wallet/transfers" element={<WalletTransferManagementPage />} />
               <Route path="wallet/transfers/:transferId" element={<WalletTransferDetailPage />} />
-              <Route path="wallet/withdrawals/:withdrawalId" element={<WalletWithdrawalDetailPage />} />
-              <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
-              <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
-              <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
-              <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
             </Route>
-            <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
-              <Route path="scheduled-processes" element={<ScheduledProcessesPage />} />
-              <Route path="notifications/*" element={<NotificationsPage />} />
-              <Route path="player-app" element={<PlayerAppPage />} />
-              <Route path="player-app/telebirr" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
-              <Route path="player-app/:tab" element={<PlayerAppPage />} />
-              <Route path="audit-logs" element={<AuditLogsPage />} />
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_TRANSFER_POLICY_MANAGE" />}>
+              <Route path="wallet/transfer-policy" element={<WalletTransferManagementPage />} />
+              <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="REPORT_VIEW" />}>
+              <Route path="reports" element={<ReportsPage />} />
+              <Route path="reports/history" element={<ReportsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="REPORT_SCHEDULE_MANAGE" />}>
               <Route path="reports/saved" element={<ReportsPage />} />
               <Route path="reports/scheduled" element={<ReportsPage />} />
-              <Route path="reports/history" element={<ReportsPage />} />
-              <Route path="admin-users" element={<AdminUsersPage />} />
-              <Route path="admin-users/new" element={<AdminUsersPage />} />
-              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
-              <Route path="admin-users/:userId/edit" element={<AdminUserEditRedirect />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_CLAIM_REVIEW" />}>
+              <Route path="claims/:claimId" element={<WinClaimReviewPage />} />
+              <Route path="claims" element={<ClaimsPage />} />
+              <Route path="prize-entitlements" element={<Navigate to="/claims" replace />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_ROLE_VIEW" />}>
+              <Route path="staff-roles" element={<StaffRolesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_DEPOSIT_VIEW" />}>
+              <Route path="deposits/:depositId" element={<DepositDetailPage />} />
+              <Route path="deposits" element={<DepositsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_WITHDRAWAL_VIEW" />}>
+              <Route path="wallet/withdrawals/:withdrawalId" element={<WalletWithdrawalDetailPage />} />
+              <Route path="wallet/withdrawals" element={<WalletWithdrawalManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_WITHDRAWAL_POLICY_MANAGE" />}>
+              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_LEDGER_VIEW" />}>
+              <Route path="finance/ledger" element={<FinancialLedgerPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_DEPOSIT_POLICY_MANAGE" />}>
+              <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="FINANCE_PRIZE_CREDIT_CONTROL" />}>
+              <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_ROOM_MANAGE" />}>
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="rooms/new" element={<RoomsPage />} />
               <Route path="rooms/:roomId/edit" element={<RoomsPage />} />
-              <Route path="wallet/promotional-reward" element={<PromotionalRewardsPage />} />
-              <Route path="wallet/promotional-reward/new" element={<WalletPoliciesPage />} />
-              <Route path="wallet/signup-reward" element={<Navigate to="/wallet/promotional-reward" replace />} />
-              <Route path="wallet/signup-reward/new" element={<Navigate to="/wallet/promotional-reward/new" replace />} />
-              <Route path="wallet/transfer-policy" element={<WalletTransferManagementPage />} />
-              <Route path="wallet/transfer-policy/new" element={<WalletPoliciesPage />} />
-              <Route path="wallet/withdrawal-policy" element={<WalletWithdrawalManagementPage />} />
-              <Route path="wallet/deposit-policy" element={<WalletDepositPolicyPage />} />
-              <Route path="finance/ledger" element={<FinancialLedgerPage />} />
-              <Route path="payment-gateways/devices/new" element={<GatewayDeviceRegistrationPage />} />
-              <Route path="payment-gateways/devices/:deviceIdentifier" element={<GatewayDeviceDetailsPage />} />
-              <Route path="payment-gateways/providers" element={<PaymentGatewayProvidersPage />} />
-              <Route path="payment-gateways/providers/:providerCode" element={<PaymentGatewayProvidersPage />} />
-              <Route path="payment-gateways/receiving-accounts" element={<ReceivingAccountsPage />} />
-              <Route path="payment-gateways/receiving-accounts/new" element={<ReceivingAccountCreatePage />} />
-              <Route path="payment-gateways/receiving-accounts/:accountId" element={<ReceivingAccountDetailsPage />} />
-              <Route path="payment-gateways/*" element={<PaymentGatewayManagementPage />} />
-              <Route path="finance/prize-credit-control" element={<PrizeCreditControlPage />} />
-              <Route path="wallet/telebirr-numbers" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_SESSION_VIEW" />}>
+              <Route path="sessions" element={<SessionsPage />} />
+              <Route path="sessions/:sessionId" element={<SessionDetailPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_SESSION_CREATE" />}>
+              <Route path="sessions/new" element={<SessionCreatePage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_SESSION_UPDATE" />}>
+              <Route path="sessions/:sessionId/edit" element={<SessionEditPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GAME_POLICY_MANAGE" />}>
               <Route path="game-policy/scheduled-start" element={<ScheduledSessionStartPolicyPage />} />
               <Route path="game-policy/private-games" element={<PrivateGamePolicyPage />} />
               <Route path="game-policy/draw" element={<GameDrawSettingsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute />}>
+              <Route path="management" element={<Navigate to="/dashboard" replace />} />
+              <Route path="wallet" element={<WalletHomeRedirect />} />
+              <Route element={<ProtectedRoute requiredPermission="REWARD_GRANT_VIEW" />}>
+                <Route path="wallet/promotional-reward/grants" element={<PromotionalRewardsPage />} />
+                <Route path="wallet/promotional-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
+                <Route path="wallet/signup-reward-grants" element={<Navigate to="/wallet/promotional-reward/grants" replace />} />
+              </Route>
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="REWARD_CAMPAIGN_MANAGE" />}>
+              <Route path="wallet/promotional-reward" element={<PromotionalRewardsPage />} />
+              <Route path="wallet/promotional-reward/new" element={<WalletPoliciesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_USER_VIEW" />}>
+              <Route path="admin-users" element={<AdminUsersPage />} />
+              <Route path="admin-users/:userId" element={<AdminUserReviewPage />} />
+              <Route path="admin-users/:userId/edit" element={<AdminUserEditRedirect />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_USER_CREATE" />}>
+              <Route path="admin-users/new" element={<AdminUsersPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="REWARD_CAMPAIGN_MANAGE" />}>
+              <Route path="wallet/signup-reward" element={<Navigate to="/wallet/promotional-reward" replace />} />
+              <Route path="wallet/signup-reward/new" element={<Navigate to="/wallet/promotional-reward/new" replace />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="GATEWAY_RECEIVING_ACCOUNT_VIEW" />}>
+              <Route path="player-app/telebirr" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
+              <Route path="wallet/telebirr-numbers" element={<Navigate to="/payment-gateways/receiving-accounts" replace />} />
             </Route>
           </Route>
         </Route>
@@ -285,11 +400,17 @@ export function AppRouter() {
 }
 
 function RoleHomeRedirect() {
-  return <Navigate to="/dashboard" replace />;
+  const session = useSession();
+  const firstItem = getVisibleNavigationGroups(
+    session?.user.effectivePermissions ?? [],
+  ).flatMap((group) => group.items)[0];
+  return <Navigate to={firstItem?.to ?? "/dashboard"} replace />;
 }
 
 function WalletHomeRedirect() {
   const session = useSession();
-  const supportOnly = session?.user.roles.includes("SUPPORT") && !session.user.roles.includes("ADMIN");
-  return <Navigate to={supportOnly ? "/wallet/transfers" : "/wallet/promotional-reward"} replace />;
+  const walletItem = getVisibleNavigationGroups(session?.user.effectivePermissions ?? [])
+    .flatMap((group) => group.items)
+    .find((item) => item.to.startsWith("/wallet/"));
+  return <Navigate to={walletItem?.to ?? "/dashboard"} replace />;
 }

@@ -98,7 +98,7 @@ public final class NotificationEligibilityPolicy {
                        and s.scheduled_start_at=n.scheduled_start_at_snapshot
                        and r.active=1 and coalesce(o.enabled,1)=1
                        and u.status='ACTIVE'
-                       and exists(select 1 from user_roles ur where ur.user_id=u.id and ur.role='PLAYER')
+                       and u.identity_type='PLAYER'
                        and exists(select 1 from game_reminder_intervals i where i.enabled=1
                            and i.minutes_before*60=n.reminder_offset_seconds)
                        and date_add(n.scheduled_at, interval gs.expiration_minutes minute) >= current_timestamp(6)

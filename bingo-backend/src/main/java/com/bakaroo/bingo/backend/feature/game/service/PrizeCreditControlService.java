@@ -3,8 +3,8 @@ package com.bakaroo.bingo.backend.feature.game.service;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.PrizeCreditControlResponse;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -39,8 +39,9 @@ public class PrizeCreditControlService {
 
     @Transactional
     public PrizeCreditControlResponse update(User actor, PrizeCreditControlRequest request) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
-            throw new AccessDeniedException("An active admin account is required");
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.FINANCE_PRIZE_CREDIT_CONTROL)) {
+            throw new AccessDeniedException("An active staff account with prize-credit-control permission is required");
         }
         PrizeCreditControlResponse current = jdbc.queryForObject("""
                 select enabled, version, updated_by_user_id, updated_at, update_reason

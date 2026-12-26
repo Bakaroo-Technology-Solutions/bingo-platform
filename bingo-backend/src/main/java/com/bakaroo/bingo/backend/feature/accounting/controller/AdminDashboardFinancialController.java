@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/dashboard")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminDashboardFinancialController {
     private final FinancialLedgerQueryService ledger;
 
@@ -20,11 +20,13 @@ public class AdminDashboardFinancialController {
     }
 
     @GetMapping("/finance")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public DashboardFinancialOverviewResponse overview() {
         return ledger.dashboardOverview();
     }
 
     @GetMapping("/finance/trends")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public DashboardFinancialTrendsResponse trends(@RequestParam(defaultValue = "7") int days) {
         return ledger.dashboardTrends(days);
     }

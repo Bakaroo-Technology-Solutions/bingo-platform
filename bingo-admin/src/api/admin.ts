@@ -10,6 +10,10 @@ export interface ReportDefinition {
   sortableColumns: string[]; groupableColumns: string[]; exportFormats: string[];
   drillDownTemplate: string | null; executable: boolean; maximumPeriodDays: number; maximumPageSize: number;
 }
+
+export interface AdminAccountActivationValidationResponse {
+  onboardingState: "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION";
+}
 export interface ReportExecutionRequest {
   from: string; to: string; dateField?: string; timezone: string; filters: Record<string, string>;
   page: number; pageSize: number; sortBy?: string; sortDirection?: 'ASC' | 'DESC'; groupBy?: string;
@@ -17,6 +21,17 @@ export interface ReportExecutionRequest {
 export interface ReportExecutionResponse {
   reportId: string; generatedAt: string; reportingTimezone: string; page: number; pageSize: number;
   totalRows: number; executionTimeMillis: number; summary: Record<string, unknown>; rows: Record<string, unknown>[];
+}
+
+export async function cancelStaffRoleAccessRequest(
+  requestId: number,
+  request: { expectedRequestVersion: number; reason: string },
+) {
+  const { data } = await http.post<StaffRoleAccessRequestResponse>(
+    `/api/v1/admin/roles/access-requests/${requestId}/cancel`,
+    request,
+  );
+  return data;
 }
 
 export interface PaymentGatewayDailyReconciliationResponse {
@@ -71,7 +86,9 @@ export interface AdminUserProfile {
   displayName: string;
   email: string | null;
   phoneNumber: string | null;
-  roles: string[];
+  roles: "PLAYER"[];
+  staffRoles?: string[];
+  effectivePermissions?: string[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -413,15 +430,15 @@ export interface AdminDashboardMetricsResponse {
   generatedAt: string;
   businessTimezone: string;
   activePlayers: number;
-  openDepositReviews: number;
-  pendingDepositReviews: number;
-  depositsAwaitingConfirmation: number;
-  openWinClaims: number;
+  openDepositReviews: number | null;
+  pendingDepositReviews: number | null;
+  depositsAwaitingConfirmation: number | null;
+  openWinClaims: number | null;
   activeSessions: number;
   playerWalletBalanceTotal: number | string | null;
-  pendingWithdrawals: number;
-  withdrawalsAwaitingConfirmation: number;
-  supportTicketsNeedingResponse: number;
+  pendingWithdrawals: number | null;
+  withdrawalsAwaitingConfirmation: number | null;
+  supportTicketsNeedingResponse: number | null;
 }
 
 export interface DailyTrendPoint {
@@ -615,7 +632,7 @@ export interface AdminPlayerSummaryResponse {
   id: number;
   displayName: string;
   normalizedPhone: string;
-  roles: string[];
+  roles: "PLAYER"[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -677,7 +694,7 @@ export interface AdminPlayerDetailResponse {
   displayName: string;
   normalizedPhone: string;
   email: string | null;
-  roles: string[];
+  roles: "PLAYER"[];
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -749,7 +766,12 @@ export interface UserSummaryResponse {
   displayName: string;
   email: string;
   phoneNumber: string | null;
-  roles: string[];
+  roles: "PLAYER"[];
+  identityType: "STAFF" | "PLAYER" | "MIGRATION_HOLD";
+  onboardingState: "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "DISABLED";
+  staffRoles: string[];
+  effectivePermissions: string[];
+  securityTokenVersion: number;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -768,7 +790,6 @@ export interface AdminUserCreateRequest {
   email: string;
   phoneNumber: string | null;
   status: string;
-  roles: string[];
 }
 
 export interface AdminUserUpdateRequest {
@@ -776,7 +797,6 @@ export interface AdminUserUpdateRequest {
   email: string;
   phoneNumber: string | null;
   status: string;
-  roles: string[];
 }
 
 export interface SupportMessageResponse {
@@ -811,7 +831,7 @@ export interface SupportTicketSummaryResponse {
 export interface SupportAssigneeResponse {
   userId: number;
   displayName: string;
-  roles: string[];
+  staffRoles: string[];
 }
 
 export interface SupportTicketResponse {
@@ -2160,7 +2180,11 @@ export async function login(request: LoginRequest) {
 }
 
 export async function validateAdminAccountActivationToken(token: string) {
-  await publicHttp.post<void>('/api/v1/admin/activate/validate', { token });
+  const { data } = await publicHttp.post<AdminAccountActivationValidationResponse>(
+    '/api/v1/admin/activate/validate',
+    { token },
+  );
+  return data;
 }
 
 export async function activateAdminAccount(request: { token: string; newPassword: string }) {
@@ -3001,9 +3025,154 @@ export async function adminUserDetail(userId: number) {
   return data;
 }
 
+export interface StaffRoleResponse {
+  roleKey: string;
+  displayName: string;
+  description: string;
+  systemProtected: boolean;
+  active: boolean;
+  version: number;
+  permissions: string[];
+}
+
+export interface StaffRoleAssignmentReasonResponse {
+  code: string;
+  labelEn: string;
+  labelAm: string;
+}
+
+export interface StaffPermissionResponse {
+  key: string;
+  domain: string;
+  description: string;
+  sensitive: boolean;
+  delegable: boolean;
+}
+
+export interface StaffRoleAccessRequestResponse {
+  id: number;
+  requestVersion: number;
+  targetUserId: number;
+  targetDisplayName: string;
+  targetEmail: string | null;
+  previousRoleKeys: string[];
+  expectedRoleKeys: string[];
+  proposedRoleKeys: string[];
+  previousPermissions: string[];
+  proposedPermissions: string[];
+  requesterUserId: number;
+  requesterDisplayName: string;
+  approverUserId: number | null;
+  approverDisplayName: string | null;
+  reason: string;
+  reasonCode: string | null;
+  reasonDetails: string | null;
+  status: string;
+  submittedAt: string;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  finalRoleKeys: string[] | null;
+  finalPermissions: string[] | null;
+  outcome: string | null;
+}
+
+export interface StaffRoleAssignmentResponse {
+  userId: number;
+  staffRoles: string[];
+  effectivePermissions: string[];
+  securityTokenVersion: number;
+  accessRequestId: number | null;
+  accessRequestStatus: string | null;
+}
+
+export async function staffRoles() {
+  const { data } = await http.get<StaffRoleResponse[]>("/api/v1/admin/roles");
+  return data;
+}
+
+export async function staffPermissions() {
+  const { data } = await http.get<StaffPermissionResponse[]>("/api/v1/admin/roles/permissions");
+  return data;
+}
+
+export async function staffRoleAssignmentReasons() {
+  const { data } = await http.get<StaffRoleAssignmentReasonResponse[]>(
+    "/api/v1/admin/roles/assignment-reasons",
+  );
+  return data;
+}
+
+export async function staffRoleAccessRequests() {
+  const { data } = await http.get<StaffRoleAccessRequestResponse[]>("/api/v1/admin/roles/access-requests");
+  return data;
+}
+
+export async function decideStaffRoleAccessRequest(
+  requestId: number,
+  decision: "approve" | "reject",
+  request: { expectedRequestVersion: number; reason: string },
+) {
+  const { data } = await http.post<StaffRoleAccessRequestResponse>(
+    `/api/v1/admin/roles/access-requests/${requestId}/${decision}`,
+    request,
+  );
+  return data;
+}
+
+export async function createStaffRole(request: {
+  displayName: string;
+  description: string;
+  permissions: string[];
+  reason: string;
+}) {
+  const { data } = await http.post<StaffRoleResponse>("/api/v1/admin/roles", request);
+  return data;
+}
+
+export async function updateStaffRole(
+  roleKey: string,
+  request: {
+    displayName: string;
+    description: string;
+    permissions: string[];
+    expectedVersion: number;
+    reason: string;
+  },
+) {
+  const { data } = await http.put<StaffRoleResponse>(`/api/v1/admin/roles/${encodeURIComponent(roleKey)}`, request);
+  return data;
+}
+
+export async function deactivateStaffRole(roleKey: string, reason: string) {
+  const { data } = await http.delete<StaffRoleResponse>(
+    `/api/v1/admin/roles/${encodeURIComponent(roleKey)}`,
+    { params: { reason } },
+  );
+  return data;
+}
+
+export async function assignAdminUserStaffRoles(
+  userId: number,
+  request: {
+    roleKeys: string[];
+    expectedSecurityTokenVersion: number;
+    reasonCode: string;
+    reasonDetails: string | null;
+  },
+) {
+  const { data } = await http.put<StaffRoleAssignmentResponse>(`/api/v1/admin/roles/users/${userId}`, request);
+  return data;
+}
+
 export async function refreshAdminUserProfile() {
   const { data } = await http.get<MeResponse>("/api/v1/auth/me");
   return data.user;
+}
+
+export async function logoutAdminSession(accessToken: string) {
+  await http.post<void>("/api/v1/auth/logout", undefined, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 }
 
 export async function updateMyPreferences(request: { preferredLanguage?: string; preferredCalendar?: string }) {

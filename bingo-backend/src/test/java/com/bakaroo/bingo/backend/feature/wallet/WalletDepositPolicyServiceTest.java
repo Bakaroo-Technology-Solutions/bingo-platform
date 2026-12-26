@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WalletDepositPolicy;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletDepositPolicyRepository;
@@ -28,7 +29,8 @@ class WalletDepositPolicyServiceTest {
                 repository,
                 properties,
                 mock(IdempotencyService.class),
-                mock(RequestHashService.class));
+                mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
 
         assertEquals("1000.00", service.currentPolicy().maximumAmount());
     }
@@ -42,7 +44,8 @@ class WalletDepositPolicyServiceTest {
                 repository,
                 properties,
                 mock(IdempotencyService.class),
-                mock(RequestHashService.class));
+                mock(RequestHashService.class),
+                mock(TransactionalStaffAuthorizationService.class));
         WalletDepositPolicy policy = WalletDepositPolicy.create(
                 new BigDecimal("25000.00"),
                 "ETB",

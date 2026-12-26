@@ -29,7 +29,7 @@ import {
   paymentGatewayOverview,
 } from "../../api/admin";
 import type { DashboardGameSessionResponse, PaymentGatewayOverviewResponse } from "../../api/admin";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { ListRefreshButton } from "../../components/ListRefreshButton";
@@ -120,42 +120,42 @@ const attentionItems = [
     to: "/deposits?status=PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.pendingDepositReviews,
-    adminOnly: true,
+    permission: "FINANCE_DEPOSIT_VIEW",
   },
   {
     label: "Deposits awaiting confirmation",
     to: "/deposits?status=COMPLETION_PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.depositsAwaitingConfirmation,
-    adminOnly: true,
+    permission: "FINANCE_DEPOSIT_VIEW",
   },
   {
     label: "Open win claims",
     to: "/claims?status=PENDING_REVIEW",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.openWinClaims,
-    adminOnly: true,
+    permission: "GAME_CLAIM_REVIEW",
   },
   {
     label: "Support tickets needing response",
     to: "/support/tickets?status=OPEN",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.supportTicketsNeedingResponse,
-    adminOnly: false,
+    permission: "SUPPORT_TICKET_VIEW",
   },
   {
     label: "Pending withdrawals",
     to: "/wallet/withdrawals?status=PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.pendingWithdrawals,
-    adminOnly: true,
+    permission: "FINANCE_WITHDRAWAL_VIEW",
   },
   {
     label: "Withdrawals awaiting confirmation",
     to: "/wallet/withdrawals?status=COMPLETION_PENDING",
     value: (metrics: Awaited<ReturnType<typeof dashboardMetrics>>) =>
       metrics.withdrawalsAwaitingConfirmation,
-    adminOnly: true,
+    permission: "FINANCE_WITHDRAWAL_VIEW",
   },
 ] as const;
 
@@ -455,7 +455,29 @@ function PaymentGatewaySummary({ data, pending, error, failure, retry, locale, u
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const session = useSession();
-  const isAdmin = session?.user.roles.includes("ADMIN") ?? false;
+  const canViewSystemHealth = hasPermission(
+    session?.user,
+    "DASHBOARD_SYSTEM_HEALTH_VIEW",
+  );
+  const canViewFinancials = hasPermission(session?.user, "FINANCE_LEDGER_VIEW");
+  const canViewGateway = hasPermission(session?.user, "GATEWAY_PAYMENT_VIEW");
+  const canViewGatewayDevices = hasPermission(
+    session?.user,
+    "GATEWAY_DEVICE_VIEW",
+  );
+  const canEnrollGatewayDevices = hasPermission(
+    session?.user,
+    "GATEWAY_DEVICE_ENROLL",
+  );
+  const canReviewGatewayExceptions = hasPermission(
+    session?.user,
+    "GATEWAY_EXCEPTION_REVIEW",
+  );
+  const canViewGatewayReconciliation = hasPermission(
+    session?.user,
+    "GATEWAY_RECONCILIATION_VIEW",
+  );
+  const canCreateSession = hasPermission(session?.user, "GAME_SESSION_CREATE");
   const locale = i18n.resolvedLanguage === "am" ? "am-ET" : "en-ET";
   const [now, setNow] = useState(() => Date.now());
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
@@ -480,26 +502,26 @@ export function DashboardPage() {
   const financialQuery = useQuery({
     queryKey: ["dashboard", "finance"],
     queryFn: dashboardFinancialOverview,
-    enabled: isAdmin,
+    enabled: canViewFinancials,
     retry: false,
     staleTime: 30_000,
-    refetchInterval: isAdmin ? 60_000 : false,
+    refetchInterval: canViewFinancials ? 60_000 : false,
   });
   const systemHealthQuery = useQuery({
     queryKey: ["dashboard", "system-health"],
     queryFn: dashboardSystemHealth,
-    enabled: isAdmin,
+    enabled: canViewSystemHealth,
     retry: false,
     staleTime: 30_000,
-    refetchInterval: isAdmin ? 60_000 : false,
+    refetchInterval: canViewSystemHealth ? 60_000 : false,
   });
   const paymentGatewayQuery = useQuery({
     queryKey: ["payment-gateway-overview"],
     queryFn: paymentGatewayOverview,
-    enabled: isAdmin,
+    enabled: canViewGateway,
     retry: false,
     staleTime: 30_000,
-    refetchInterval: isAdmin ? 60_000 : false,
+    refetchInterval: canViewGateway ? 60_000 : false,
   });
   const analyticsQuery = useQuery({
     queryKey: ["dashboard", "analytics", rangeDays],
@@ -510,7 +532,7 @@ export function DashboardPage() {
   const financialTrendsQuery = useQuery({
     queryKey: ["dashboard", "financial-trends", rangeDays],
     queryFn: () => dashboardFinancialTrends(rangeDays),
-    enabled: isAdmin,
+    enabled: canViewFinancials,
     retry: false,
     staleTime: 5 * 60_000,
   });
@@ -556,20 +578,23 @@ export function DashboardPage() {
     metricsQuery.isFetching ||
     operationsQuery.isFetching ||
     analyticsQuery.isFetching ||
-    (isAdmin && (financialQuery.isFetching || financialTrendsQuery.isFetching || systemHealthQuery.isFetching));
-  const dashboardRefreshing = refreshing || (isAdmin && paymentGatewayQuery.isFetching);
+    (canViewFinancials && (financialQuery.isFetching || financialTrendsQuery.isFetching)) ||
+    (canViewSystemHealth && systemHealthQuery.isFetching);
+  const dashboardRefreshing = refreshing || (canViewGateway && paymentGatewayQuery.isFetching);
   const gameOperations = operationsQuery.data;
   const operationsGeneratedAt = gameOperations ? new Date(gameOperations.generatedAt).getTime() : Number.NaN;
   const operationsStale = gameOperations && (!Number.isFinite(operationsGeneratedAt) || Date.now() - operationsGeneratedAt > staleAfterMs);
   const financial = financialQuery.data;
   const financialGeneratedAt = financial ? new Date(financial.generatedAt).getTime() : Number.NaN;
   const financialStale = financial && (!Number.isFinite(financialGeneratedAt) || Date.now() - financialGeneratedAt > staleAfterMs);
-  const walletTotal = isAdmin && financial
-    ? formatCurrencyAmount(financial.playerWalletBalance, financial.currency, locale, unavailable)
-    : formatAmount(metrics.playerWalletBalanceTotal, locale, unavailable);
-  const visibleAttentionItems = isAdmin
-    ? attentionItems
-    : attentionItems.filter((item) => !item.adminOnly);
+  const walletTotal = canViewFinancials
+    ? financial
+      ? formatCurrencyAmount(financial.playerWalletBalance, financial.currency, locale, unavailable)
+      : formatAmount(metrics.playerWalletBalanceTotal, locale, unavailable)
+    : unavailable;
+  const visibleAttentionItems = attentionItems.filter((item) =>
+    hasPermission(session?.user, item.permission),
+  );
   const paymentGateway = paymentGatewayQuery.data;
   const gatewayGeneratedAt = paymentGateway ? Date.parse(paymentGateway.generatedAt) : Number.NaN;
   const gatewayOverviewStale = paymentGateway && (
@@ -582,16 +607,24 @@ export function DashboardPage() {
     indicator.id === "PAYMENT_GATEWAY_RECONCILIATION"
       && (indicator.category === "WARNING" || indicator.category === "CRITICAL")) ?? false;
   const gatewayAttentionItems = paymentGateway ? [
-    { label: "No active gateway devices", count: gatewayConfiguredAndEnabled && paymentGateway.activeDevices === 0 ? 1 : 0, to: "/payment-gateways/devices/new" },
-    { label: "Offline active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.offlineDevices : 0, to: "/payment-gateways/devices?healthStatus=OFFLINE" },
-    { label: "Stale active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.staleDevices : 0, to: "/payment-gateways/devices?healthStatus=STALE" },
-    { label: "Gateway SMS permissions unavailable", count: gatewayConfiguredAndEnabled ? paymentGateway.smsPermissionUnavailableDevices : 0, to: "/payment-gateways/devices?smsPermission=UNAVAILABLE" },
-    { label: "Gateway event delivery stalled", count: gatewayConfiguredAndEnabled ? paymentGateway.deliveryStalledDevices : 0, to: "/payment-gateways/devices?delivery=STALLED" },
-    { label: "Open payment verification exceptions", count: paymentGateway.verificationExceptions, to: "/payment-gateways/exceptions" },
+    ...(canEnrollGatewayDevices ? [
+      { label: "No active gateway devices", count: gatewayConfiguredAndEnabled && paymentGateway.activeDevices === 0 ? 1 : 0, to: "/payment-gateways/devices/new" },
+    ] : []),
+    ...(canViewGatewayDevices ? [
+      { label: "Offline active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.offlineDevices : 0, to: "/payment-gateways/devices?healthStatus=OFFLINE" },
+      { label: "Stale active gateway devices", count: gatewayConfiguredAndEnabled ? paymentGateway.staleDevices : 0, to: "/payment-gateways/devices?healthStatus=STALE" },
+      { label: "Gateway SMS permissions unavailable", count: gatewayConfiguredAndEnabled ? paymentGateway.smsPermissionUnavailableDevices : 0, to: "/payment-gateways/devices?smsPermission=UNAVAILABLE" },
+      { label: "Gateway event delivery stalled", count: gatewayConfiguredAndEnabled ? paymentGateway.deliveryStalledDevices : 0, to: "/payment-gateways/devices?delivery=STALLED" },
+    ] : []),
+    ...(canReviewGatewayExceptions ? [
+      { label: "Open payment verification exceptions", count: paymentGateway.verificationExceptions, to: "/payment-gateways/exceptions" },
+    ] : []),
     { label: "Overdue gateway processing backlog", count: paymentGateway.overdueProcessingBacklog, to: "/payment-gateways/payments?processingState=OVERDUE" },
     { label: "Failed gateway payment processing", count: paymentGateway.failedProcessingEvents, to: "/payment-gateways/payments?processingState=FAILED" },
-    { label: "Gateway reconciliation requires review", count: reconciliationNeedsReview ? 1 : 0, to: "/payment-gateways/reconciliation?view=daily-report" },
-    { label: "Open gateway operational alerts", count: paymentGateway.openOperationalAlerts.reduce((total, alert) => total + alert.count, 0), to: "/payment-gateways/exceptions?view=alerts" },
+    ...(canViewGatewayReconciliation ? [
+      { label: "Gateway reconciliation requires review", count: reconciliationNeedsReview ? 1 : 0, to: "/payment-gateways/reconciliation?view=daily-report" },
+      { label: "Open gateway operational alerts", count: paymentGateway.openOperationalAlerts.reduce((total, alert) => total + alert.count, 0), to: "/payment-gateways/exceptions?view=alerts" },
+    ] : []),
   ].filter((item) => item.count > 0) : [];
   const systemHealthIndicators = [
     ...(systemHealthQuery.data?.indicators ?? []),
@@ -636,14 +669,14 @@ export function DashboardPage() {
                   metricsQuery.refetch(),
                   operationsQuery.refetch(),
                   analyticsQuery.refetch(),
-                  ...(isAdmin ? [financialQuery.refetch()] : []),
-                  ...(isAdmin ? [financialTrendsQuery.refetch()] : []),
-                  ...(isAdmin ? [systemHealthQuery.refetch()] : []),
-                  ...(isAdmin ? [paymentGatewayQuery.refetch()] : []),
+                  ...(canViewFinancials ? [financialQuery.refetch()] : []),
+                  ...(canViewFinancials ? [financialTrendsQuery.refetch()] : []),
+                  ...(canViewSystemHealth ? [systemHealthQuery.refetch()] : []),
+                  ...(canViewGateway ? [paymentGatewayQuery.refetch()] : []),
                 ])
               }
             />
-            {isAdmin ? <Button component={RouterLink} to="/sessions/new" variant="contained">{t("Create session")}</Button> : null}
+            {canCreateSession ? <Button component={RouterLink} to="/sessions/new" variant="contained">{t("Create session")}</Button> : null}
           </Stack>
         </Stack>
       </Box>
@@ -667,7 +700,7 @@ export function DashboardPage() {
           <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
             <MetricCard label={t("Active sessions")} value={formatCount(gameOperations?.activeSessions, locale, unavailable)} to="/sessions" icon="sessions" />
             <MetricCard label={t("Active players")} value={formatCount(metrics.activePlayers, locale, unavailable)} to="/players?status=ACTIVE" icon="players" />
-            {isAdmin ? <MetricCard label={t("Player wallet total")} value={walletTotal} to="/finance/ledger" icon="wallet" /> : null}
+            {canViewFinancials ? <MetricCard label={t("Player wallet total")} value={walletTotal} to="/finance/ledger" icon="wallet" /> : null}
           </Box>
         </Stack>
       </Box>
@@ -721,7 +754,7 @@ export function DashboardPage() {
                     { label: t("Sessions completed"), color: "#9a3e0e", values: analyticsQuery.data.daily.map((day) => day.sessionsCompleted) },
                     { label: t("Tickets sold"), color: "#176775", values: analyticsQuery.data.daily.map((day) => day.ticketsSold) },
                   ]} />
-                {isAdmin ? <Box sx={{ mt: 1.5 }}>
+                {canViewFinancials ? <Box sx={{ mt: 1.5 }}>
                   {financialTrendsQuery.data ? <TrendChart title={t("Daily ticket sales")} money dates={analyticsQuery.data.daily.map((day) => day.date)}
                     series={[{ label: t("Ticket sales"), color: "#9a3e0e", values: analyticsQuery.data.daily.map((day) =>
                       financialTrendsQuery.data?.daily.find((financeDay) => financeDay.date === day.date)?.ticketSales ?? null) }]} />
@@ -736,7 +769,7 @@ export function DashboardPage() {
                     { label: t("Participating players"), color: "#176775", values: analyticsQuery.data.daily.map((day) => day.participatingPlayers) },
                   ]} />
               </Box>
-              {isAdmin ? <Box className="admin-workspace-panel" sx={{ minWidth: 0, gridColumn: { xl: "1 / -1" } }}>
+              {canViewFinancials ? <Box className="admin-workspace-panel" sx={{ minWidth: 0, gridColumn: { xl: "1 / -1" } }}>
                 <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>{t("Financial activity")}</Typography>
                 {financialTrendsQuery.isPending && !financialTrendsQuery.data ? <Typography role="status" variant="body2">{t("Loading financial trends")}</Typography> : null}
                 {financialTrendsQuery.isError && !financialTrendsQuery.data ? <QueryError title="Unable to load financial trends" error={financialTrendsQuery.error} retry={() => financialTrendsQuery.refetch()} t={t} /> : null}
@@ -765,7 +798,7 @@ export function DashboardPage() {
         </Stack>
       </Box>
 
-      {isAdmin ? (
+      {canViewFinancials ? (
         <Box component="section" aria-labelledby="financial-overview-title" sx={{ order: 7 }}>
           <Stack spacing={1.25}>
             <Typography id="financial-overview-title" variant="h6" fontWeight={700}>{t("Financial overview")}</Typography>
@@ -803,7 +836,7 @@ export function DashboardPage() {
         </Box>
       ) : null}
 
-      {isAdmin ? (
+      {canViewSystemHealth ? (
         <Box component="section" aria-labelledby="system-health-title" sx={{ order: 8 }}>
           <Stack spacing={1.25}>
             <Typography id="system-health-title" variant="h6" fontWeight={700}>
@@ -819,10 +852,10 @@ export function DashboardPage() {
               <QueryError title="Unable to load system health" error={systemHealthQuery.error}
                 retry={() => systemHealthQuery.refetch()} t={t} />
             ) : null}
-            {isAdmin && paymentGatewayQuery.isError && !paymentGateway ? (
+            {canViewGateway && paymentGatewayQuery.isError && !paymentGateway ? (
               <Alert severity="warning" role="status">{t("Gateway health indicators are unavailable.")}</Alert>
             ) : null}
-            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+            {canViewGateway && paymentGateway && gatewayDataUncertain ? (
               <Alert severity="warning" role="status">
                 {t("Gateway health observations and counts below may be stale or unrefreshed; healthy states are shown as unknown where their source snapshot is stale.")}
               </Alert>
@@ -903,7 +936,7 @@ export function DashboardPage() {
         >
           <Box className="admin-workspace-panel" component="section" aria-labelledby="needs-attention-title">
             <Typography id="needs-attention-title" variant="h6" fontWeight={700} sx={{ mb: 1 }}>{t("Needs attention")}</Typography>
-            {isAdmin && paymentGateway && gatewayDataUncertain ? (
+            {canViewGateway && paymentGateway && gatewayDataUncertain ? (
               <Alert severity="warning" sx={{ mb: 1 }}>
                 {t("Gateway attention counts below are from an uncertain snapshot and may not reflect current device or processing state.")}
               </Alert>
@@ -966,7 +999,7 @@ export function DashboardPage() {
               )) : null}
               </Stack>
             </Box>
-            {isAdmin ? (
+            {canViewGateway ? (
               <PaymentGatewaySummary
                 data={paymentGateway}
                 pending={paymentGatewayQuery.isPending}
@@ -992,7 +1025,7 @@ export function DashboardPage() {
           {gameOperations ? (
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" }, gap: 1.5, minWidth: 0 }}>
               <MetricCard label={t("Upcoming sessions")} value={formatCount(gameOperations.upcomingSessions, locale, unavailable)} to="/sessions?start=UPCOMING" icon="sessions" />
-              {isAdmin ? <MetricCard label={t("Sessions awaiting settlement")} value={formatCount(gameOperations.sessionsAwaitingSettlement, locale, unavailable)} to="/sessions?status=CLOSED" icon="sessions" /> : null}
+              {hasPermission(session?.user, "GAME_SESSION_VIEW") ? <MetricCard label={t("Sessions awaiting settlement")} value={formatCount(gameOperations.sessionsAwaitingSettlement, locale, unavailable)} to="/sessions?status=CLOSED" icon="sessions" /> : null}
               <MetricCard label={t("Sessions with open ticket sales")} value={formatCount(gameOperations.sessionsWithOpenTicketSales, locale, unavailable)} to="/sessions?status=OPEN" icon="sessions" />
               <MetricCard label={t("Sessions completed today")} value={formatCount(gameOperations.sessionsCompletedToday, locale, unavailable)} to="/sessions" icon="sessions" />
               <MetricCard label={t("Sessions cancelled today")} value={formatCount(gameOperations.sessionsCancelledToday, locale, unavailable)} to="/sessions?status=CANCELLED" icon="sessions" />

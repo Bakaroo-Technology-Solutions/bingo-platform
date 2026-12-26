@@ -1,8 +1,11 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.*;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
@@ -41,6 +44,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService liveDraws;
     @Autowired GameWinnerService winners;
     @Autowired UserRepository users;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired WalletRepository wallets;
     @Autowired BingoRoomRepository rooms;
     @Autowired WalletTransactionRepository transactions;
@@ -58,6 +62,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired PrizeCreditControlService prizeCreditControl;
     @Autowired HistoricalClaimReconciliationService historicalClaimReconciliation;
     @Autowired HistoricalClaimRecoveryService historicalClaimRecovery;
+    @Autowired com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService
+            staffAuthorization;
     @Autowired GameDrawPolicyService gameDrawPolicyService;
     @Autowired GameSettlementReconciliationService settlementReconciliation;
 
@@ -75,8 +81,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach void setup() {
         jdbc.update("delete from bingo_automatic_claim_sweep_failures");
-        admin = user(UserRole.ADMIN);
-        settler = user(UserRole.ADMIN);
+        admin = user(StaffRoleTemplate.SYSTEM_ADMIN);
+        settler = user(StaffRoleTemplate.SYSTEM_ADMIN);
         one = user(UserRole.PLAYER);
         two = user(UserRole.PLAYER);
         jdbc.update("update prize_settlement_control set enabled = true, updated_by_user_id = ?, update_reason = 'Integration test fixture' where id = 1",
@@ -89,23 +95,46 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     }
 
     private User user(UserRole role) {
+        return createUser(UserIdentityType.PLAYER, Set.of(), role);
+    }
+
+    private User user(StaffRoleTemplate role) {
+        Set<String> roleKeys = role == StaffRoleTemplate.SYSTEM_ADMIN
+                ? Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_MANAGER")
+                : Set.of(role.name());
+        return createUser(UserIdentityType.STAFF, roleKeys, null);
+    }
+
+    private User createUser(UserIdentityType identityType, Set<String> roleKeys, UserRole playerRole) {
         String phone = "2519" + String.format("%08d", new java.security.SecureRandom().nextInt(100000000));
-        User u = users.save(User.create(phone, "Readiness " + UUID.randomUUID(), "unused", AccountStatus.ACTIVE, Set.of(role), Instant.now()));
-        if (role == UserRole.PLAYER) {
-            Wallet w = Wallet.create(u, "ETB");
+        User u = User.create(phone, "Readiness " + UUID.randomUUID(), "unused", AccountStatus.ACTIVE,
+                identityType, playerRole == null ? Set.of() : Set.of(playerRole), Instant.now());
+        if (identityType == UserIdentityType.STAFF) {
+            u.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
+        }
+        User savedUser = users.save(u);
+        if (identityType == UserIdentityType.PLAYER) {
+            Wallet w = Wallet.create(savedUser, "ETB");
             w.setAvailableBalance(new BigDecimal("1000.00"));
             wallets.save(w);
             new TransactionTemplate(transactionManager).executeWithoutResult(status ->
                     financialLedgerService.post(new FinancialLedgerPosting(
-                            "TEST_WALLET_FUNDING", u.getId().toString(), "CREDIT",
-                            UUID.randomUUID().toString(), "TEST-WALLET-FUNDING-" + u.getId(), "ETB",
-                            "Integration test wallet opening balance", false, u.getId(), null, Instant.now(),
+                            "TEST_WALLET_FUNDING", savedUser.getId().toString(), "CREDIT",
+                            UUID.randomUUID().toString(), "TEST-WALLET-FUNDING-" + savedUser.getId(), "ETB",
+                            "Integration test wallet opening balance", false, savedUser.getId(), null, Instant.now(),
                             List.of(
                                     FinancialLedgerLine.debit("BANK_CASH_ASSET", null, new BigDecimal("1000.00")),
-                                    FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", u.getId(),
+                                    FinancialLedgerLine.credit("PLAYER_WALLET_LIABILITY", savedUser.getId(),
                                             new BigDecimal("1000.00"))))));
         }
-        return u;
+        return savedUser;
+    }
+
+    private void authenticateAs(User user) {
+        BingoUserPrincipal principal = new BingoUserPrincipal(user);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        principal, null, principal.getAuthorities()));
     }
     private GameSessionRequest request(List<BingoPatternType> patterns, List<BingoPrizeConfigRequest> config) {
         return new GameSessionRequest("Readiness", Instant.now().plusSeconds(3600), GameSessionState.OPEN,
@@ -779,6 +808,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryAssessesReadOnlyAndResumesAfterAnInterruptedTransaction() throws Exception {
+        authenticateAs(admin);
         Long first = buy(one), second = buy(two);
         makeTicketsIdentical(first, second);
         calls(75);
@@ -815,7 +845,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 sessions.findById(session).orElseThrow().getAutomaticClaimSweepCompletedAt());
 
         HistoricalClaimRecoveryService restartedService = new HistoricalClaimRecoveryService(
-                jdbc, sessions, historicalClaimReconciliation, games, json, transactionManager);
+                jdbc, sessions, historicalClaimReconciliation, games, json, transactionManager,
+                staffAuthorization);
         var processed = restartedService.processAssessment(
                 summary.assessmentId(), new BingoUserPrincipal(admin), summary.reportSha256());
         assertEquals(HistoricalClaimRecoveryStatus.COMPLETED, processed.status());
@@ -836,6 +867,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryPreservesPendingApprovedAndRejectedDispositions() throws Exception {
+        authenticateAs(admin);
         User three = user(UserRole.PLAYER);
         Long first = buy(one), second = buy(two), third = buy(three);
         makeTicketsIdentical(first, second);
@@ -898,6 +930,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void historicalRecoveryReconstructsEveryEligibleTicketForTheConfiguredPrize() throws Exception {
+        authenticateAs(admin);
         usePatterns(List.of(BingoPatternType.LINE));
         Long first = buy(one), second = buy(two);
         makeTicketsIdentical(first, second);
@@ -1022,6 +1055,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void unclaimedSessionAfterAllBallsHasNoWinnerOrAutomaticClaim() {
+        authenticateAs(admin);
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); state(GameSessionState.CLOSED);
         assertTrue(games.getAdminUnclaimedWins().isEmpty());
         assertTrue(games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).isEmpty());
@@ -1035,6 +1069,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void drawingWinsAreProvisionalUntilUnclaimedGameClosesWithoutAWinner() throws Exception {
+        authenticateAs(admin);
         Long ticket = buy(one);
         Ticket card = tickets.findById(ticket).orElseThrow();
         card.setGridJson(grid(1));
@@ -1168,29 +1203,30 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    void supportCanApproveAClaimAndCreditTheWalletOnce() throws Exception {
+    void supportCannotApproveAClaimButFinanceApproverCanCreditTheWalletOnce() throws Exception {
         Long ticket = buy(one);
         state(GameSessionState.STARTED);
         calls(5);
         WinClaimResponse submitted = claim(ticket, one);
         closeCurrentClaimWindow();
-        User support = user(UserRole.SUPPORT);
+        User support = user(StaffRoleTemplate.CUSTOMER_SUPPORT);
         assertThrows(org.springframework.security.access.AccessDeniedException.class,
                 () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
-                        new WinClaimReviewRequest("Support cannot reject claims"), false));
-        var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
-                new WinClaimReviewRequest("Verified by support"), true);
+                        new WinClaimReviewRequest("Support cannot approve claims"), true));
+        User financeApprover = user(StaffRoleTemplate.SYSTEM_ADMIN);
+        var reviewed = games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(financeApprover),
+                new WinClaimReviewRequest("Verified by finance"), true);
         PrizeEntitlement entitlement = prizes.findByWinClaimId(submitted.id()).orElseThrow();
 
         assertEquals(WinClaimStatus.APPROVED, reviewed.status());
-        assertEquals(support.getId(), reviewed.reviewedBy());
+        assertEquals(financeApprover.getId(), reviewed.reviewedBy());
         assertEquals(PrizeEntitlementStatus.SETTLED, entitlement.getStatus());
-        assertEquals(support.getId(), entitlement.getSettledBy().getId());
+        assertEquals(financeApprover.getId(), entitlement.getSettledBy().getId());
         assertEquals(new BigDecimal("910.01"), wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance());
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "BINGO_PRIZE", entitlement.getId()).size());
         assertEquals("WIN_CLAIM_ALREADY_REVIEWED", assertThrows(ConflictException.class,
-                () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(support),
+                () -> games.reviewWinClaim(submitted.id(), new BingoUserPrincipal(financeApprover),
                         new WinClaimReviewRequest("Duplicate review"), true)).getCode());
         assertEquals(1, transactions.findByReferenceTypeAndReferenceIdOrderByCreatedAtAscIdAsc(
                 "BINGO_PRIZE", entitlement.getId()).size());
@@ -1248,7 +1284,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
                 new BingoUserPrincipal(settler), request, "legacy-recovery-retry-" + UUID.randomUUID());
         games.recoverHistoricalPrizeCredit(legacyEntitlement.getId(),
                 new BingoUserPrincipal(admin), request, "legacy-recovery-reviewer-" + UUID.randomUUID());
-        User thirdAdmin = user(UserRole.ADMIN);
+        User thirdAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         games.recoverHistoricalPrizeCredit(legacyEntitlement.getId(),
                 new BingoUserPrincipal(thirdAdmin), request, "legacy-recovery-third-" + UUID.randomUUID());
 
@@ -1401,7 +1437,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         recordLegacyWalletCredit(entitlement);
         postLegacyWalletCreditJournal(entitlement, settler, entitlement.getPrizeAmount(),
                 entitlement.getCurrency(), entitlement.getOperationId());
-        User recoveryAdmin = user(UserRole.ADMIN);
+        User recoveryAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         BigDecimal creditedBalance = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
 
         recover(entitlement, recoveryAdmin);
@@ -1427,7 +1463,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         recordLegacyWalletCredit(entitlement);
         postLegacyWalletCreditJournal(entitlement, settler, entitlement.getPrizeAmount(),
                 entitlement.getCurrency(), entitlement.getOperationId());
-        User conflictingSettlementActor = user(UserRole.ADMIN);
+        User conflictingSettlementActor = user(StaffRoleTemplate.SYSTEM_ADMIN);
         jdbc.update("update bingo_prize_entitlements set settled_by_user_id = ? where id = ?",
                 conflictingSettlementActor.getId(), entitlement.getId());
 
@@ -1501,7 +1537,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     void concurrentRecoveryByDifferentAdminsCreatesOneWalletCreditAndUsesTheRecordedActor() throws Exception {
         PrizeEntitlement entitlement = createLegacyPendingEntitlement(admin);
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
-        User thirdAdmin = user(UserRole.ADMIN);
+        User thirdAdmin = user(StaffRoleTemplate.SYSTEM_ADMIN);
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -1755,6 +1791,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void promotionalTicketFundingDoesNotBlockStartAndFundingSummaryIsPreserved() {
+        authenticateAs(admin);
         Wallet wallet = wallets.findByOwnerId(one.getId()).orElseThrow();
         wallet.setAvailableBalance(BigDecimal.ZERO.setScale(2));
         wallet.setPromotionalBalance(new BigDecimal("100.00"));

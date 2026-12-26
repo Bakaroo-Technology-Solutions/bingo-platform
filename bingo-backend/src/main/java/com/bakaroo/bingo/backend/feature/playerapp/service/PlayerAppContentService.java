@@ -3,6 +3,8 @@ package com.bakaroo.bingo.backend.feature.playerapp.service;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementRequest;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerAnnouncementResponse;
 import com.bakaroo.bingo.backend.feature.playerapp.dto.PlayerBannerImageResponse;
@@ -17,6 +19,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -27,10 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class PlayerAppContentService {
     private final JdbcTemplate jdbc;
     private final NotificationEventService notificationEvents;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
-    public PlayerAppContentService(JdbcTemplate jdbc, NotificationEventService notificationEvents) {
+    public PlayerAppContentService(JdbcTemplate jdbc, NotificationEventService notificationEvents,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.notificationEvents = notificationEvents;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -46,6 +53,7 @@ public class PlayerAppContentService {
     @Transactional
     public PlayerAppSettingsResponse updateSettings(PlayerAppSettingsRequest request,
             BingoUserPrincipal principal) {
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.ADMIN_PLAYER_APP_MANAGE.name());
         validateUrl(request.bannerImageUrl(), "bannerImageUrl");
         validateUrl(request.termsUrl(), "termsUrl");
         validateUrl(request.telegramUrl(), "telegramUrl");
@@ -103,6 +111,7 @@ public class PlayerAppContentService {
     @Transactional
     public PlayerAnnouncementResponse uploadBannerImage(Long id, byte[] bytes, String contentType,
             BingoUserPrincipal principal) {
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.ADMIN_PLAYER_APP_MANAGE.name());
         if (bytes == null || bytes.length == 0 || bytes.length > 5 * 1024 * 1024) {
             throw new BadRequestException("INVALID_BANNER_IMAGE", "Banner images must be between 1 byte and 5 MB");
         }
@@ -134,6 +143,12 @@ public class PlayerAppContentService {
     @Transactional
     public PlayerAnnouncementResponse createAnnouncement(PlayerAnnouncementRequest request,
             BingoUserPrincipal principal) {
+        Set<String> permissions = staffAuthorization.lockCurrentPermissions(principal);
+        requireAnnouncementPermission(permissions);
+        if (!permissions.contains(StaffPermission.ADMIN_PLAYER_APP_MANAGE.name()) && request.showInCarousel()) {
+            throw new AccessDeniedException(
+                    "Notification broadcast permission cannot create carousel content");
+        }
         validateUrl(request.imageUrl(), "imageUrl");
         Instant now = Instant.now();
         KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -167,26 +182,61 @@ public class PlayerAppContentService {
     @Transactional
     public PlayerAnnouncementResponse updateAnnouncement(Long id, PlayerAnnouncementRequest request,
             BingoUserPrincipal principal) {
+        Set<String> permissions = staffAuthorization.lockCurrentPermissions(principal);
+        requireAnnouncementPermission(permissions);
+        boolean hasFullPermission = permissions.contains(StaffPermission.ADMIN_PLAYER_APP_MANAGE.name());
+        AnnouncementState current = jdbc.query("""
+                select published, show_in_carousel
+                from player_announcements
+                where id = ?
+                for update
+                """, rs -> rs.next()
+                ? new AnnouncementState(rs.getBoolean("published"), rs.getBoolean("show_in_carousel"))
+                : null, id);
+        if (current == null) {
+            throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
+        }
+        if (!hasFullPermission && (current.showInCarousel() || request.showInCarousel())) {
+            throw new AccessDeniedException(
+                    "Notification broadcast permission cannot modify carousel content");
+        }
         validateUrl(request.imageUrl(), "imageUrl");
-        boolean wasPublished = jdbc.query("select published from player_announcements where id = ?",
-                rs -> rs.next() && rs.getBoolean("published"), id);
         int updated = jdbc.update("""
                 update player_announcements set title_en = ?, title_am = ?, body_en = ?, body_am = ?, image_url = ?,
                     image_data = case when ? is null then image_data else null end,
                     published = ?, show_in_carousel = ?, display_order = ?, updated_by_user_id = ?,
-                    updated_at = ? where id = ?
+                    updated_at = ? where id = ? and (? = true or show_in_carousel = false)
                 """, request.titleEn().trim(), trim(request.titleAm()), request.bodyEn().trim(),
                 trim(request.bodyAm()), trim(request.imageUrl()), trim(request.imageUrl()),
                 request.published(), request.showInCarousel(),
-                Math.max(0, request.displayOrder()), principal.getUser().getId(), Timestamp.from(Instant.now()), id);
-        if (updated == 0) throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
-        if (!wasPublished && request.published()) notificationEvents.enqueuePublishedAnnouncement(id);
+                Math.max(0, request.displayOrder()), principal.getUser().getId(), Timestamp.from(Instant.now()), id,
+                hasFullPermission);
+        if (updated == 0) {
+            throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
+        }
+        if (!current.published() && request.published()) notificationEvents.enqueuePublishedAnnouncement(id);
         return announcement(id, false);
     }
 
     @Transactional
-    public void deleteAnnouncement(Long id) {
-        if (jdbc.update("delete from player_announcements where id = ?", id) == 0) {
+    public void deleteAnnouncement(Long id, BingoUserPrincipal principal) {
+        Set<String> permissions = staffAuthorization.lockCurrentPermissions(principal);
+        requireAnnouncementPermission(permissions);
+        boolean hasFullPermission = permissions.contains(StaffPermission.ADMIN_PLAYER_APP_MANAGE.name());
+        Boolean isCarousel = jdbc.query("""
+                select show_in_carousel from player_announcements where id = ? for update
+                """, rs -> rs.next() ? rs.getBoolean("show_in_carousel") : null, id);
+        if (isCarousel == null) {
+            throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
+        }
+        if (!hasFullPermission && isCarousel) {
+            throw new AccessDeniedException(
+                    "Notification broadcast permission cannot delete carousel content");
+        }
+        String sql = hasFullPermission
+                ? "delete from player_announcements where id = ?"
+                : "delete from player_announcements where id = ? and show_in_carousel = false";
+        if (jdbc.update(sql, id) == 0) {
             throw new NotFoundException("ANNOUNCEMENT_NOT_FOUND", "Announcement not found");
         }
     }
@@ -217,6 +267,15 @@ public class PlayerAppContentService {
                     isRead, instant(rs, "created_at"), instant(rs, "updated_at"));
         }, id);
     }
+
+    private static void requireAnnouncementPermission(Set<String> permissions) {
+        if (!permissions.contains(StaffPermission.ADMIN_PLAYER_APP_MANAGE.name())
+                && !permissions.contains(StaffPermission.NOTIFICATION_BROADCAST_MANAGE.name())) {
+            throw new AccessDeniedException("Staff permission is required to manage announcements");
+        }
+    }
+
+    private record AnnouncementState(boolean published, boolean showInCarousel) { }
 
     private static PlayerAppSettingsResponse mapSettings(ResultSet rs) throws SQLException {
         return new PlayerAppSettingsResponse(rs.getString("banner_title_en"), rs.getString("banner_title_am"),

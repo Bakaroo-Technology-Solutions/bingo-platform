@@ -35,7 +35,7 @@ describe("ReportsPage", () => {
   afterEach(() => { cleanup(); clearSession(); localStorage.clear(); });
   beforeEach(async () => {
     await i18n.changeLanguage("en"); vi.clearAllMocks();
-    writeSession({ accessToken: "token", tokenType: "Bearer", user: { id: 1, displayName: "Admin", email: null, phoneNumber: null, roles: ["ADMIN"], status: "ACTIVE", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } });
+    writeSession({ accessToken: "token", tokenType: "Bearer", user: { id: 1, displayName: "Admin", email: null, phoneNumber: null, roles: [], effectivePermissions: ["REPORT_VIEW", "REPORT_EXPORT", "REPORT_SCHEDULE_MANAGE"], status: "ACTIVE", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } });
     reportMocks.reportingCatalog.mockResolvedValue(catalog);
     reportMocks.executeReport.mockResolvedValue({ reportId: catalog[0].id, generatedAt: "2026-11-05T08:00:00Z", reportingTimezone: "UTC", page: 0, pageSize: 25, totalRows: 1, executionTimeMillis: 15, summary: { rowCount: 1 }, rows: [{ id: 21, status: "OPEN" }] });
     reportMocks.exportReport.mockResolvedValue(new Blob(["csv"]));

@@ -1,7 +1,7 @@
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { http, isTestApiBaseUrl, publicHttp } from "./http";
-import { clearSession, readSession, writeSession } from "./session";
+import { clearSession, readSession, subscribeToPermissionRefresh, writeSession } from "./session";
 const session = {
   accessToken: "disposable-test-token",
   tokenType: "Bearer",
@@ -9,7 +9,9 @@ const session = {
     id: 1,
     displayName: "Test Admin",
     phoneNumber: "251911000001",
-    roles: ["ADMIN"],
+    roles: [],
+    identityType: "STAFF" as const,
+    effectivePermissions: ["DASHBOARD_VIEW"],
     status: "ACTIVE",
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
@@ -109,6 +111,20 @@ describe("HTTP client session handling", () => {
     });
 
     expect(readSession()).toEqual(session);
+  });
+
+  it("requests one profile refresh after a permission denial without retrying or clearing the session", async () => {
+    let refreshSignals = 0;
+    const unsubscribe = subscribeToPermissionRefresh(() => { refreshSignals += 1; });
+    writeSession(session);
+    http.defaults.adapter = forbiddenAdapter(403);
+
+    await expect(http.get("/api/v1/admin/players")).rejects.toMatchObject({ status: 403 });
+    await expect(http.get("/api/v1/admin/players")).rejects.toMatchObject({ status: 403 });
+
+    expect(refreshSignals).toBe(1);
+    expect(readSession()).toEqual(session);
+    unsubscribe();
   });
 
   it("clears an expired session after an unauthorized response", async () => {

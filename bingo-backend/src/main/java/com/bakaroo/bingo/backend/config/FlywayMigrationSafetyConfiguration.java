@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.config;
 
-import org.flywaydb.core.api.callback.Callback;
+import com.bakaroo.bingo.backend.feature.auth.security.StaffRbacMigrationSafetyCallback;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,12 +10,21 @@ import org.springframework.context.annotation.Configuration;
 public class FlywayMigrationSafetyConfiguration {
 
     @Bean
-    Callback v59MigrationSafetyCallback() {
+    V59MigrationSafetyCallback v59MigrationSafetyCallback() {
         return new V59MigrationSafetyCallback();
     }
 
     @Bean
-    FlywayConfigurationCustomizer flywayMigrationSafetyCustomizer(Callback v59MigrationSafetyCallback) {
-        return configuration -> configuration.callbacks(v59MigrationSafetyCallback);
+    StaffRbacMigrationSafetyCallback staffRbacMigrationSafetyCallback(
+            @Value("${app.rbac.migration-preflight.require-active-administrator:false}")
+                    boolean requireActiveAdministrator) {
+        return new StaffRbacMigrationSafetyCallback(requireActiveAdministrator);
+    }
+
+    @Bean
+    FlywayConfigurationCustomizer flywayMigrationSafetyCustomizer(
+            V59MigrationSafetyCallback v59MigrationSafetyCallback,
+            StaffRbacMigrationSafetyCallback staffRbacMigrationSafetyCallback) {
+        return configuration -> configuration.callbacks(v59MigrationSafetyCallback, staffRbacMigrationSafetyCallback);
     }
 }

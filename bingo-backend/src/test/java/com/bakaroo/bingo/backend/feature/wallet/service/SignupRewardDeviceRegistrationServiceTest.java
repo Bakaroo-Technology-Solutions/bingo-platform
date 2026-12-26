@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.wallet.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -56,8 +58,8 @@ class SignupRewardDeviceRegistrationServiceTest {
     }
 
     private static User player(long id) {
-        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000001", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         ReflectionTestUtils.setField(player, "id", id);
         return player;
     }

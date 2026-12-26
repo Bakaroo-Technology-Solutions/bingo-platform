@@ -8,7 +8,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import java.time.Instant;
@@ -41,7 +41,7 @@ class JwtTemporaryPasswordAccessTest {
         JwtService jwt = mock(JwtService.class);
         BingoUserDetailsService details = mock(BingoUserDetailsService.class);
         User user = User.create(null, "Bootstrap Admin", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN), Instant.now());
+                UserIdentityType.STAFF, Set.of(), Instant.now());
         ReflectionTestUtils.setField(user, "id", 42L);
         user.requirePasswordChangeUntil(Instant.now().plusSeconds(3600));
         when(jwt.extractUserId("token")).thenReturn(42L);
@@ -58,7 +58,7 @@ class JwtTemporaryPasswordAccessTest {
         if (allowed) {
             verify(chain).doFilter(request, response);
             assertTrue(SecurityContextHolder.getContext().getAuthentication().getAuthorities()
-                    .stream().anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN")));
+                    .stream().anyMatch(authority -> authority.getAuthority().equals("STAFF_IDENTITY")));
         } else {
             verifyNoInteractions(chain);
             assertEquals(403, response.getStatus());

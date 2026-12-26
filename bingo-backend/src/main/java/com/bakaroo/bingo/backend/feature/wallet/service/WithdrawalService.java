@@ -11,12 +11,12 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalRequestDto;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WithdrawalResponse;
@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -63,12 +64,14 @@ public class WithdrawalService {
     private final WalletWithdrawalPolicyRepository policyRepository;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public WithdrawalService(WithdrawalRequestRepository requests, WalletRepository wallets,
             WalletTransactionRepository transactions, WalletProperties properties, IdempotencyService idempotency,
             RequestHashService hashes, WithdrawalTransferReferenceReservationRepository referenceReservations,
             WithdrawalReferenceNormalizer referenceNormalizer, WalletWithdrawalPolicyRepository policyRepository,
-            FinancialLedgerService financialLedgerService, NotificationEventService notificationEvents) {
+            FinancialLedgerService financialLedgerService, NotificationEventService notificationEvents,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.requests = requests;
         this.wallets = wallets;
         this.transactions = transactions;
@@ -80,6 +83,7 @@ public class WithdrawalService {
         this.policyRepository = policyRepository;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -113,7 +117,7 @@ public class WithdrawalService {
     public IdempotentResult<WithdrawalResponse> submit(BingoUserPrincipal principal, WithdrawalRequestDto dto,
             String idempotencyKey) {
         User player = principal.getUser();
-        if (!player.hasRole(UserRole.PLAYER)) {
+        if (!player.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "Player account required");
         }
         if (!properties.currency().equalsIgnoreCase(dto.currency())) {
@@ -212,7 +216,7 @@ public class WithdrawalService {
 
     @Transactional
     public IdempotentResult<WalletWithdrawalPolicyResponse> savePolicy(BingoUserPrincipal principal, WalletWithdrawalPolicyRequest request, String idempotencyKey) {
-        requireAdmin(principal);
+        requireCurrentPermission(principal, "FINANCE_WITHDRAWAL_POLICY_MANAGE");
         String hash = hashes.hash("POST", "/api/v1/admin/wallet/withdrawals/policy", request);
         return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
                 HttpStatus.OK.value(), WalletWithdrawalPolicyResponse.class, () -> savePolicyOnce(principal, request));
@@ -250,7 +254,7 @@ public class WithdrawalService {
 
     @Transactional
     public IdempotentResult<WalletWithdrawalPolicyResponse> setPolicyStatus(BingoUserPrincipal principal, Long policyId, boolean enabled, String idempotencyKey) {
-        requireAdmin(principal);
+        requireCurrentPermission(principal, "FINANCE_WITHDRAWAL_POLICY_MANAGE");
         String path = "/api/v1/admin/wallet/withdrawals/policy/" + policyId + "/status";
         String hash = hashes.hash("PUT", path, java.util.Map.of("enabled", enabled));
         return idempotency.execute(principal.getUser().getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -309,7 +313,8 @@ public class WithdrawalService {
     @Transactional
     public IdempotentResult<WithdrawalResponse> submitCompletion(Long id, BingoUserPrincipal principal,
             WithdrawalReviewDto dto, String idempotencyKey) {
-        User maker = requireStaff(principal);
+        requireCurrentPermission(principal, "FINANCE_WITHDRAWAL_PREPARE");
+        User maker = principal.getUser();
         if (dto.transferReference() == null || dto.transferReference().isBlank()) {
             throw new BadRequestException("TRANSFER_REFERENCE_REQUIRED", "The external transfer reference is required");
         }
@@ -348,15 +353,23 @@ public class WithdrawalService {
     /** Checker confirms a maker's pending external payment; no wallet credit is repeated. */
     @Transactional
     public IdempotentResult<WithdrawalResponse> complete(Long id, BingoUserPrincipal principal, String idempotencyKey) {
-        User checker = requireStaff(principal);
+        requireCurrentPermission(principal, "FINANCE_WITHDRAWAL_CONFIRM");
+        User checker = principal.getUser();
         String path = "/api/v1/admin/wallet/withdrawals/" + id + "/complete";
         String hash = hashes.hash("POST", path, Map.of());
         String operationId = "WITHDRAWAL-" + id + "-COMPLETION";
-        return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
-                HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
+        try {
+            return idempotency.execute(checker.getId(), idempotencyKey, hash, operationId,
+                    HttpStatus.OK.value(), WithdrawalResponse.class, () -> {
                     WithdrawalRequest request = lockRequest(id);
                     if (request.getStatus() != WithdrawalStatus.COMPLETION_PENDING) {
                         throw alreadyReviewed();
+                    }
+                    User maker = request.getCompletionMaker();
+                    if (maker == null || !maker.isActive()
+                            || !maker.getEffectiveStaffPermissions().contains("FINANCE_WITHDRAWAL_PREPARE")) {
+                        throw new ConflictException("WITHDRAWAL_COMPLETION_MAKER_NOT_AUTHORIZED",
+                                "The payment maker is no longer authorized to prepare withdrawals");
                     }
                     if (request.getCompletionMaker() == null
                             || checker.getId().equals(request.getCompletionMaker().getId())
@@ -375,13 +388,18 @@ public class WithdrawalService {
                             "withdrawal:" + id + ":completed", NotificationPriority.HIGH,
                             Map.of("amount", completed.getAmount(), "currency", completed.getCurrency()));
                     return WithdrawalResponse.from(completed);
-                });
+                    });
+        } catch (CannotAcquireLockException concurrentCompletion) {
+            throw new ConflictException("WITHDRAWAL_COMPLETION_CONCURRENT_UPDATE",
+                    "Another completion review is in progress; reload the withdrawal before retrying");
+        }
     }
 
     @Transactional
     public IdempotentResult<WithdrawalResponse> reject(Long id, BingoUserPrincipal principal,
             WithdrawalReviewDto dto, String idempotencyKey) {
-        User checker = requireStaff(principal);
+        requireCurrentPermission(principal, "FINANCE_WITHDRAWAL_REJECT");
+        User checker = principal.getUser();
         if (dto.rejectionReason() == null) {
             throw new BadRequestException("WITHDRAWAL_REJECTION_REASON_REQUIRED", "A withdrawal rejection reason is required");
         }
@@ -454,19 +472,9 @@ public class WithdrawalService {
         return new ConflictException("WITHDRAWAL_ALREADY_REVIEWED", "Only eligible pending withdrawal requests can be reviewed");
     }
 
-    private User requireStaff(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("STAFF_ROLE_REQUIRED", "Active admin or support account required");
-        }
-        return user;
-    }
-
-    private void requireAdmin(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!user.isActive() || !user.hasRole(UserRole.ADMIN)) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "Active admin account required");
-        }
+    private void requireCurrentPermission(BingoUserPrincipal principal, String permission) {
+        principal.requirePermission(permission);
+        staffAuthorization.requireCurrentPermission(principal, permission);
     }
 
     private String providerKey(WithdrawalRequest request) {

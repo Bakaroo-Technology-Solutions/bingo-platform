@@ -11,12 +11,13 @@ import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.SignupRewardGrantResponse;
@@ -67,6 +68,7 @@ public class SignupRewardService {
     private final NotificationEventService notificationEvents;
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public SignupRewardService(SignupRewardPolicyRepository policyRepository,
             SignupRewardGrantRepository grantRepository,
@@ -78,7 +80,8 @@ public class SignupRewardService {
             FinancialLedgerService financialLedgerService,
             NotificationEventService notificationEvents,
             IdempotencyService idempotencyService,
-            RequestHashService requestHashService) {
+            RequestHashService requestHashService,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.policyRepository = policyRepository;
         this.grantRepository = grantRepository;
         this.eligibilityRepository = eligibilityRepository;
@@ -90,6 +93,7 @@ public class SignupRewardService {
         this.notificationEvents = notificationEvents;
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -102,7 +106,7 @@ public class SignupRewardService {
         if (!deviceEligible) {
             return;
         }
-        if (!player.hasRole(UserRole.PLAYER) || !player.isActive()) {
+        if (!player.isPlayerIdentity() || !player.isActive()) {
             return;
         }
 
@@ -130,7 +134,7 @@ public class SignupRewardService {
 
     @Transactional
     public void releaseEligibleSignupRewards(User player) {
-        if (player == null || !player.isActive() || !player.hasRole(UserRole.PLAYER)) {
+        if (player == null || !player.isActive() || !player.isPlayerIdentity()) {
             return;
         }
 
@@ -191,8 +195,8 @@ public class SignupRewardService {
 
     @Transactional
     public void grantReferralReward(User referrer, User newPlayer) {
-        if (referrer == null || newPlayer == null || !referrer.isActive() || !referrer.hasRole(UserRole.PLAYER)
-                || !newPlayer.isActive() || !newPlayer.hasRole(UserRole.PLAYER)
+        if (referrer == null || newPlayer == null || !referrer.isActive() || !referrer.isPlayerIdentity()
+                || !newPlayer.isActive() || !newPlayer.isPlayerIdentity()
                 || Objects.equals(referrer.getId(), newPlayer.getId())
                 || newPlayer.getReferredBy() == null
                 || !Objects.equals(newPlayer.getReferredBy().getId(), referrer.getId())) return;
@@ -204,7 +208,7 @@ public class SignupRewardService {
 
     @Transactional
     public void grantWalletCreditReward(User player) {
-        if (player == null || !player.isActive() || !player.hasRole(UserRole.PLAYER)) return;
+        if (player == null || !player.isActive() || !player.isPlayerIdentity()) return;
         SignupRewardPolicy campaign = activeCampaign(SignupRewardPolicy.TriggerType.WALLET_CREDIT, Instant.now()).orElse(null);
         if (campaign == null || campaign.getThresholdAmount() == null
                 || walletTransactionRepository.sumEtbDepositCreditsPostedInCampaignWindow(player.getId(),
@@ -266,9 +270,7 @@ public class SignupRewardService {
     @Transactional
     public SignupRewardSettingsResponse saveSettings(BingoUserPrincipal principal,
             SignupRewardSettingsRequest request) {
-        if (!principal.getUser().hasRole(UserRole.ADMIN)) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin accounts only");
-        }
+        requireCampaignManagement(principal);
         if (request.rewardAmount().signum() < 0) {
             throw new BadRequestException("INVALID_SIGNUP_REWARD_AMOUNT", "Signup reward amount cannot be negative");
         }
@@ -302,7 +304,7 @@ public class SignupRewardService {
     @Transactional
     public SignupRewardSettingsResponse setPolicyStatus(BingoUserPrincipal principal, Long policyId,
             boolean enabled) {
-        requireAdmin(principal);
+        requireCampaignManagement(principal);
         SignupRewardPolicy policy = policyRepository.findById(policyId)
                 .orElseThrow(() -> new NotFoundException("SIGNUP_REWARD_POLICY_NOT_FOUND",
                         "Signup reward policy not found"));
@@ -336,7 +338,7 @@ public class SignupRewardService {
     @Transactional
     public PromotionalRewardCampaignResponse createCampaign(BingoUserPrincipal principal,
             PromotionalRewardCampaignRequest request) {
-        requireAdmin(principal);
+        requireCampaignManagement(principal);
         validateCampaign(request.rewardAmount(), request.currency(), request.effectiveFrom(), request.effectiveUntil());
         String name = request.name().trim();
         if (name.isEmpty()) throw new BadRequestException("INVALID_REWARD_CAMPAIGN_NAME", "Campaign name is required");
@@ -361,7 +363,8 @@ public class SignupRewardService {
     @Transactional
     public IdempotentResult<PromotionalRewardGrantResponse> awardManualCampaign(BingoUserPrincipal principal,
             PromotionalRewardGrantRequest request, String idempotencyKey) {
-        requireAdminOrSupport(principal);
+        principal.requirePermission(StaffPermission.REWARD_GRANT_VIEW.name());
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.REWARD_GRANT_VIEW.name());
         String path = "/api/v1/admin/wallet/signup-rewards/grants";
         String requestHash = requestHashService.hash("POST", path, request);
         String operationId = UUID.randomUUID().toString();
@@ -381,7 +384,7 @@ public class SignupRewardService {
             throw new BadRequestException("PROMOTIONAL_REWARD_CAMPAIGN_INACTIVE", "Reward campaign is not active");
         User player = userRepository.findById(request.playerId())
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player not found"));
-        if (!player.hasRole(UserRole.PLAYER) || !player.isActive())
+        if (!player.isPlayerIdentity() || !player.isActive())
             throw new BadRequestException("INVALID_REWARD_PLAYER", "An active player account is required");
         if (grantRepository.existsByPolicyIdAndPlayerId(campaign.getId(), player.getId()))
             throw new ConflictException("PROMOTIONAL_REWARD_ALREADY_GRANTED", "This campaign was already awarded to the player");
@@ -439,16 +442,9 @@ public class SignupRewardService {
                 : grantRepository.search(search, parseAmount(search), pageable)).map(this::toPromotionalGrantResponse);
     }
 
-    private void requireAdmin(BingoUserPrincipal principal) {
-        if (!principal.getUser().hasRole(UserRole.ADMIN))
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin accounts only");
-    }
-
-    private void requireAdminOrSupport(BingoUserPrincipal principal) {
-        if (!(principal.getUser().hasRole(UserRole.ADMIN) || principal.getUser().hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED",
-                    "This endpoint is available to admin or support accounts only");
-        }
+    private void requireCampaignManagement(BingoUserPrincipal principal) {
+        principal.requirePermission(StaffPermission.REWARD_CAMPAIGN_MANAGE.name());
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.REWARD_CAMPAIGN_MANAGE.name());
     }
 
     private void validateCampaign(BigDecimal amount, String currency, Instant from, Instant until) {

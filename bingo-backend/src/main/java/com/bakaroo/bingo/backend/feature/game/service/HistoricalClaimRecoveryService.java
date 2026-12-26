@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentResponse;
 import com.bakaroo.bingo.backend.feature.game.dto.HistoricalClaimRecoveryAssessmentSummary;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSession;
@@ -43,6 +44,7 @@ public class HistoricalClaimRecoveryService {
     private final BingoGameService games;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate isolatedSessionTransaction;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public HistoricalClaimRecoveryService(
             JdbcTemplate jdbc,
@@ -50,17 +52,19 @@ public class HistoricalClaimRecoveryService {
             HistoricalClaimReconciliationService reconciliation,
             BingoGameService games,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.sessions = sessions;
         this.reconciliation = reconciliation;
         this.games = games;
         this.objectMapper = objectMapper;
+        this.staffAuthorization = staffAuthorization;
         this.isolatedSessionTransaction = new TransactionTemplate(transactionManager);
         this.isolatedSessionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public List<HistoricalClaimRecoveryAssessmentSummary> assessNextBatch(
             BingoUserPrincipal principal, long afterSessionId, int limit) {
         requireBatchLimit(limit);
@@ -78,7 +82,10 @@ public class HistoricalClaimRecoveryService {
         List<HistoricalClaimRecoveryAssessmentSummary> results = new ArrayList<>(sessionIds.size());
         for (Long sessionId : sessionIds) {
             HistoricalClaimRecoveryAssessmentSummary summary = isolatedSessionTransaction.execute(
-                    status -> assessSession(sessionId, actorId));
+                    status -> {
+                        staffAuthorization.requireCurrentPermission(principal, "GAME_CLAIM_RECOVERY");
+                        return assessSession(sessionId, actorId);
+                    });
             if (summary != null) {
                 results.add(summary);
             }
@@ -86,12 +93,12 @@ public class HistoricalClaimRecoveryService {
         return List.copyOf(results);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public HistoricalClaimRecoveryAssessmentResponse getAssessment(Long assessmentId) {
         return readAssessment(assessmentId);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     public HistoricalClaimRecoveryAssessmentResponse processAssessment(
             Long assessmentId, BingoUserPrincipal principal, String expectedReportSha256) {
         if (expectedReportSha256 == null || !expectedReportSha256.matches("[0-9a-f]{64}")) {
@@ -100,7 +107,10 @@ public class HistoricalClaimRecoveryService {
         }
         Long actorId = requireActor(principal).getId();
         HistoricalClaimRecoveryAssessmentResponse response = isolatedSessionTransaction.execute(
-                status -> processAssessmentInTransaction(assessmentId, actorId, expectedReportSha256));
+                status -> {
+                    staffAuthorization.requireCurrentPermission(principal, "GAME_CLAIM_RECOVERY");
+                    return processAssessmentInTransaction(assessmentId, actorId, expectedReportSha256);
+                });
         if (response == null) {
             throw new IllegalStateException("Historical claim recovery returned no processing result");
         }
@@ -361,12 +371,11 @@ public class HistoricalClaimRecoveryService {
     }
 
     private User requireActor(BingoUserPrincipal principal) {
-        if (principal == null || principal.getUser() == null || !principal.isEnabled()
-                || !principal.getUser().isActive()
-                || !principal.getUser().hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN)) {
+        if (principal == null || principal.getUser() == null || !principal.isEnabled()) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "An active administrator is required for historical claim recovery");
+                    "An active staff account is required for historical claim recovery");
         }
+        principal.requirePermission("GAME_CLAIM_RECOVERY");
         return principal.getUser();
     }
 

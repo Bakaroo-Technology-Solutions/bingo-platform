@@ -92,8 +92,8 @@ public class GameReminderScheduler {
                 left join game_reminder_room_overrides o on o.room_id=r.id
                 where s.id=? and s.state='OPEN' and r.active=1 and coalesce(o.enabled,1)=1
                     and s.scheduled_start_at>? and s.scheduled_start_at<=?
-                    and exists(select 1 from users u join user_roles ur on ur.user_id=u.id
-                        where u.id=? and u.status='ACTIVE' and ur.role='PLAYER')
+                    and exists(select 1 from users u
+                        where u.id=? and u.status='ACTIVE' and u.identity_type='PLAYER')
                 """,(rs,n)->new Object[]{rs.getLong(1),rs.getTimestamp(2).toInstant()},sessionId,Timestamp.from(now),Timestamp.from(horizon),userId);
         if(sessions.isEmpty()) return;
         long version=(long)sessions.getFirst()[0];
@@ -126,8 +126,8 @@ public class GameReminderScheduler {
         if(cursors.isEmpty() || cursors.getFirst()[1]==1) return;
         long afterUserId=cursors.getFirst()[0];
         String query="REGISTERED".equals(audience)?"""
-                select u.id from users u join user_roles ur on ur.user_id=u.id and ur.role='PLAYER'
-                where u.status='ACTIVE' and u.id>? and (
+                select u.id from users u
+                where u.identity_type='PLAYER' and u.status='ACTIVE' and u.id>? and (
                     exists(select 1 from bingo_tickets t where t.session_id=? and t.owner_id=u.id)
                     or exists(select 1 from private_game_members gm join bingo_sessions ps on ps.room_id=gm.room_id
                         where ps.id=? and gm.player_id=u.id))
@@ -135,9 +135,8 @@ public class GameReminderScheduler {
                 """:"""
                 select distinct p.user_id from player_game_reminder_preferences p
                 join users u on u.id=p.user_id and u.status='ACTIVE'
-                join user_roles ur on ur.user_id=u.id and ur.role='PLAYER'
                 left join player_game_room_subscriptions sub on sub.user_id=p.user_id and sub.room_id=?
-                where p.enabled=1 and (sub.enabled=1 or not exists
+                where u.identity_type='PLAYER' and p.enabled=1 and (sub.enabled=1 or not exists
                     (select 1 from player_game_room_subscriptions anysub where anysub.user_id=p.user_id))
                   and p.user_id>? and not exists (select 1 from bingo_tickets t where t.session_id=? and t.owner_id=p.user_id)
                 order by p.user_id limit ?
@@ -195,7 +194,7 @@ public class GameReminderScheduler {
                        coalesce(o.recipient_mode,?) room_recipient_mode,
                        (exists(select 1 from player_game_room_subscriptions sub where sub.user_id=n.user_id and sub.room_id=s.room_id and sub.enabled=1)
                         or not exists(select 1 from player_game_room_subscriptions anysub where anysub.user_id=n.user_id)) room_subscribed,
-                       exists(select 1 from user_roles ur where ur.user_id=u.id and ur.role='PLAYER') is_player
+                       u.identity_type='PLAYER' is_player
                 from game_notification_schedules n join bingo_sessions s on s.id=n.game_session_id
                 join bingo_rooms r on r.id=s.room_id join users u on u.id=n.user_id
                 left join game_reminder_room_overrides o on o.room_id=r.id

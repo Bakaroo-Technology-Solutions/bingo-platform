@@ -18,7 +18,8 @@ class ReportExecutionServiceTest {
     private final ReportRegistry registry = new ReportRegistry(new com.bakaroo.bingo.backend.feature.reporting.registry
             .ReportingDefinitionsConfiguration());
     private final RecordingHandler handler = new RecordingHandler();
-    private final TestingAuthenticationToken admin = new TestingAuthenticationToken("admin", "ignored", "ROLE_ADMIN");
+    private final TestingAuthenticationToken admin = new TestingAuthenticationToken(
+            "admin", "ignored", "REPORT_VIEW", "GAME_SESSION_VIEW");
     private final ReportDefinition definition = new com.bakaroo.bingo.backend.feature.reporting.registry
             .ReportingDefinitionsConfiguration().reportDefinitions().stream()
             .filter(item -> item.id().equals("game-session-activity")).findFirst().orElseThrow();

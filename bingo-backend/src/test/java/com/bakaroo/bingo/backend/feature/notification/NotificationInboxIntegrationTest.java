@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.notification;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -284,7 +286,8 @@ class NotificationInboxIntegrationTest extends MySqlIntegrationTest {
 
     private User createPlayer() {
         return users.save(User.create("2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
-                "Notification test", "test-hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), Instant.now()));
+                "Notification test", "test-hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.now()));
     }
 
     private NotificationEventRequest request(String key, List<Long> recipients) {

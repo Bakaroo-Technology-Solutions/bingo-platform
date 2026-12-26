@@ -16,6 +16,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -49,11 +50,13 @@ class WithdrawalServiceTest {
         NotificationEventService notificationEvents = mock(NotificationEventService.class);
         var properties = new WalletProperties("ETB", BigDecimal.ONE, "TELEBIRR", null, "Test instructions");
         var service = new WithdrawalService(requests, wallets, transactions, properties, idempotency, hashes,
-                referenceReservations, referenceNormalizer, policies, financialLedger, notificationEvents);
+                referenceReservations, referenceNormalizer, policies, financialLedger, notificationEvents,
+                mock(TransactionalStaffAuthorizationService.class));
         User player = mock(User.class);
         Long playerId = 42L;
         when(player.getId()).thenReturn(playerId);
-        when(player.hasRole(UserRole.PLAYER)).thenReturn(true);
+        when(player.isPlayerIdentity()).thenReturn(true);
+        when(player.isPlayerIdentity()).thenReturn(true);
         var request = new WithdrawalRequestDto(new BigDecimal("40.00"), "ETB", "TELEBIRR",
                 "Player", "251911000102", null, null);
         var original = new WithdrawalResponse(1L, "original-operation", 42L, null, null,

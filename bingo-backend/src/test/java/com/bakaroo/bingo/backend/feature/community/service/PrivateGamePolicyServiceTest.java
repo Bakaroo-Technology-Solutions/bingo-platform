@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.PrivateGamePolicyItemResponse;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -53,7 +54,8 @@ class PrivateGamePolicyServiceTest {
             jdbc,
             mock(IdempotencyService.class),
             mock(RequestHashService.class),
-            mock(AuditLogService.class));
+            mock(AuditLogService.class),
+            mock(TransactionalStaffAuthorizationService.class));
 
     var history = service.history(PageRequest.of(0, 20));
 

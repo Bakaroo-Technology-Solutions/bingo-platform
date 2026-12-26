@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/reports/game-performance")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminGamePerformanceReportController {
     private final AdminGamePerformanceReportService reportService;
 
@@ -25,6 +25,7 @@ public class AdminGamePerformanceReportController {
     }
 
     @GetMapping
+        @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public AdminGamePerformanceReportResponse report(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,

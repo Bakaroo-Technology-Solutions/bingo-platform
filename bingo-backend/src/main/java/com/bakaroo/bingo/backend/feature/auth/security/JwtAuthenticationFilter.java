@@ -56,7 +56,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 BingoUserPrincipal principal = userDetailsService.loadById(userId);
                 boolean validToken = jwtService.isTokenValidForUser(token, principal.getUser().getId(),
                         principal.getUser().getSecurityTokenVersion());
-                if (validToken && principal.getUser().hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.PLAYER)) {
+                if (validToken && principal.getUser().isPlayerIdentity()) {
                     String tokenSessionId = jwtService.extractPlayerSessionId(token);
                     replacedPlayerSession = tokenSessionId == null
                             || !tokenSessionId.equals(principal.getUser().getActivePlayerSessionId());

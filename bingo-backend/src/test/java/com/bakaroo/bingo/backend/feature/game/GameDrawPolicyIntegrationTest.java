@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
@@ -7,6 +11,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.game.config.GameDrawPolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.dto.GameDrawPolicyRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
@@ -44,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
     @Autowired private GameDrawPolicyService drawPolicies;
     @Autowired private UserRepository users;
+    @Autowired private StaffRoleRepository staffRoles;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BingoGameService games;
     @Autowired private GameSessionRepository sessions;
@@ -52,16 +58,20 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
     @Autowired private RequestHashService hashes;
     @Autowired private AuditLogService audit;
     @Autowired private GameDrawPolicyProperties validationBounds;
+    @Autowired private com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService
+            staffAuthorization;
 
     @Test
     void persistsFuturePolicyVersionsAndRecoversTheirActivationWithoutChangingSessionSnapshots() {
-        User admin = users.saveAndFlush(User.create(
+        User admin = User.create(
                 "2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
                 "Draw policy admin",
                 "unused",
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
-                Instant.now()));
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
+                Instant.now());
+        admin.replaceStaffRoles(Set.copyOf(staffRoles.findAllById(Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"))));
+        admin = users.saveAndFlush(admin);
         BingoUserPrincipal principal = new BingoUserPrincipal(admin);
         Instant firstEffectiveAt = Instant.now().plusSeconds(600);
         GameDrawPolicyRequest firstRequest =
@@ -121,7 +131,8 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
                 idempotency,
                 hashes,
                 audit,
-                validationBounds);
+                validationBounds,
+                staffAuthorization);
         recoveredService.activateDuePolicies(secondEffectiveAt.plusSeconds(1));
 
         assertThat(activeSession.getDrawPolicyVersion()).isEqualTo(firstDraft.version());

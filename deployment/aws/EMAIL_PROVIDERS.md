@@ -34,15 +34,20 @@ explicitly.
 
 The Entra application needs the Microsoft Graph **application** permission
 `Mail.Send` with tenant admin consent (or equivalent Exchange application RBAC),
-and access to the selected sender mailbox. The mailbox must exist. An email
-address in `ADMIN_BOOTSTRAP_EMAILS` is a recipient; it does not need to be the
-sender mailbox. Scope app access to the required mailbox using Exchange controls.
+and access to the selected sender mailbox. The mailbox must exist. The
+one-time initial bootstrap recipient in `ADMIN_BOOTSTRAP_EMAILS` does not need
+to be the sender mailbox. This recipient variable is not required for ordinary
+deployments after initialization. Scope app access to the required mailbox
+using Exchange controls.
 
 Tokens are cached in memory until shortly before expiry. HTTP requests have
 bounded timeouts; errors report status codes without response bodies, tokens,
 client secrets, or message text. HTTP 202 means accepted for processing, not
-confirmed inbox delivery. Bootstrap treats acceptance as success and skips that
-account on later deployments; monitor bounces and use password recovery when needed.
+confirmed inbox delivery. Initial bootstrap records the accepted send and
+never recreates an account on later deployments. Monitor bounces; if the
+initial activation expires before anyone can administer the account, use the
+separately authorized invitation recovery procedure in
+[ADMIN_BOOTSTRAP.md](./ADMIN_BOOTSTRAP.md).
 
 ## SMTP
 

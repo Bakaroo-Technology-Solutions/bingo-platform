@@ -7,12 +7,13 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.notification.dto.TemplatedNotificationEventRequest;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentRequestResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.WalletAdjustmentReviewRequest;
@@ -55,12 +56,14 @@ public class WalletAdjustmentService {
     private final RequestHashService requestHashService;
     private final FinancialLedgerService financialLedgerService;
     private final NotificationEventService notificationEvents;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
 
     public WalletAdjustmentService(JdbcTemplate jdbc, UserRepository users, WalletRepository wallets,
             WalletTransactionRepository transactions, LocalFinancialSimulationGuard simulationGuard,
             IdempotencyService idempotencyService, RequestHashService requestHashService,
             FinancialLedgerService financialLedgerService,
             NotificationEventService notificationEvents,
+            TransactionalStaffAuthorizationService staffAuthorization,
             @Value("${app.wallet.adjustment-simulation-enabled:false}") boolean simulationEnabled) {
         this.jdbc = jdbc;
         this.users = users;
@@ -72,13 +75,15 @@ public class WalletAdjustmentService {
         this.requestHashService = requestHashService;
         this.financialLedgerService = financialLedgerService;
         this.notificationEvents = notificationEvents;
+        this.staffAuthorization = staffAuthorization;
         simulationGuard.validateConfiguration(simulationEnabled, "Wallet adjustment");
     }
 
     @Transactional
     public IdempotentResult<WalletAdjustmentRequestResponse> submit(Long playerId, BingoUserPrincipal principal,
             WalletAdjustmentSubmissionRequest input, String idempotencyKey) {
-        User maker = requireRole(principal.getUser(), UserRole.SUPPORT);
+        User maker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST);
+        requirePlayerTarget(playerId);
         String path = "/api/v1/admin/players/" + playerId + "/wallet-adjustments/requests";
         String hash = requestHashService.hash("POST", path, input);
         return idempotencyService.execute(maker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -88,11 +93,9 @@ public class WalletAdjustmentService {
 
     private WalletAdjustmentRequestResponse submitOnce(Long playerId, User maker,
             WalletAdjustmentSubmissionRequest input) {
-        User player = users.findById(playerId)
+        User player = users.findByIdForUpdate(playerId)
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
-        if (!player.hasRole(UserRole.PLAYER)) {
-            throw new ConflictException("NOT_A_PLAYER", "Wallet adjustments can only target player accounts");
-        }
         BigDecimal amount;
         try {
             amount = MoneyValues.requireMoneyPrecision(input.amount());
@@ -119,7 +122,7 @@ public class WalletAdjustmentService {
     @Transactional
     public WalletAdjustmentRequestResponse approve(Long requestId, BingoUserPrincipal principal,
             WalletAdjustmentReviewRequest input) {
-        User checker = requireFinanceStaff(principal.getUser());
+        User checker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE);
         AdjustmentRequest request = findForUpdate(requestId);
         if ("APPROVED".equals(request.status())) {
             return findRequest(requestId);
@@ -202,7 +205,7 @@ public class WalletAdjustmentService {
     @Transactional
     public IdempotentResult<WalletAdjustmentRequestResponse> approve(Long requestId, BingoUserPrincipal principal,
             WalletAdjustmentReviewRequest input, String idempotencyKey) {
-        User checker = requireFinanceStaff(principal.getUser());
+        User checker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE);
         String path = "/api/v1/admin/wallet-adjustment-requests/" + requestId + "/approve";
         String hash = requestHashService.hash("POST", path, input);
         return idempotencyService.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -213,7 +216,7 @@ public class WalletAdjustmentService {
     @Transactional
     public WalletAdjustmentRequestResponse reject(Long requestId, BingoUserPrincipal principal,
             WalletAdjustmentReviewRequest input) {
-        User checker = requireFinanceStaff(principal.getUser());
+        User checker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_REJECT);
         AdjustmentRequest request = findForUpdate(requestId);
         if (!"PENDING".equals(request.status())) {
             throw new ConflictException("WALLET_ADJUSTMENT_NOT_PENDING",
@@ -234,7 +237,7 @@ public class WalletAdjustmentService {
     @Transactional
     public IdempotentResult<WalletAdjustmentRequestResponse> reject(Long requestId, BingoUserPrincipal principal,
             WalletAdjustmentReviewRequest input, String idempotencyKey) {
-        User checker = requireFinanceStaff(principal.getUser());
+        User checker = requirePermission(principal, StaffPermission.FINANCE_WALLET_ADJUSTMENT_REJECT);
         String path = "/api/v1/admin/wallet-adjustment-requests/" + requestId + "/reject";
         String hash = requestHashService.hash("POST", path, input);
         return idempotencyService.execute(checker.getId(), idempotencyKey, hash, UUID.randomUUID().toString(),
@@ -244,10 +247,17 @@ public class WalletAdjustmentService {
 
     @Transactional(readOnly = true)
     public List<WalletAdjustmentRequestResponse> history(Long playerId) {
+        requirePlayerTarget(playerId);
         List<Long> ids = jdbc.query(
                 "select id from wallet_adjustment_requests where player_id=? order by submitted_at desc, id desc",
                 (rs, row) -> rs.getLong(1), playerId);
         return ids.stream().map(this::findRequest).toList();
+    }
+
+    private User requirePlayerTarget(Long playerId) {
+        return users.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 
     @Transactional(readOnly = true)
@@ -298,22 +308,10 @@ public class WalletAdjustmentService {
                         "Wallet adjustment request not found"));
     }
 
-    private User requireRole(User user, UserRole role) {
-        boolean staffUser = user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT);
-        if (!user.isActive() || !staffUser || !user.hasRole(role)) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
-                    "An active authorized finance user is required");
-        }
-        return user;
-    }
-
-    private User requireFinanceStaff(User user) {
-        boolean staffUser = user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT);
-        if (!user.isActive() || !staffUser) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
-                    "An active authorized finance user is required");
-        }
-        return user;
+    private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
+        principal.requirePermission(permission.name());
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
+        return principal.getUser();
     }
 
     private Long nullableLong(ResultSet rs, String column) throws SQLException {

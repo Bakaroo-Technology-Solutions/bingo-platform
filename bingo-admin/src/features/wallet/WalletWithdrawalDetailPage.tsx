@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, Card, CardContent, Chip, Divider, MenuItem, Stack, Step, StepLabel, Stepper, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { reviewWithdrawal, submitWithdrawalCompletion, withdrawalDetail } from "../../api/admin";
 import type { WithdrawalApprovalReason, WithdrawalRejectionReason, WithdrawalResponse } from "../../api/admin";
@@ -173,7 +173,12 @@ export function WalletWithdrawalDetailPage() {
   const pending = withdrawal.status === "PENDING" || withdrawal.status === "COMPLETION_PENDING";
   const isCurrentMaker = withdrawal.status === "COMPLETION_PENDING"
     && withdrawal.completionMakerUserId === session?.user.id;
-  const canAct = pending && !isCurrentMaker;
+  const actionPermission = action === "submitCompletion"
+    ? "FINANCE_WITHDRAWAL_PREPARE"
+    : action === "complete"
+      ? "FINANCE_WITHDRAWAL_CONFIRM"
+      : "FINANCE_WITHDRAWAL_REJECT";
+  const canAct = pending && !isCurrentMaker && hasPermission(session?.user, actionPermission);
   const needsPaymentEvidence = action === "submitCompletion";
   const actionIncomplete = action === "reject"
     ? !rejectionReason || (rejectionReason === "OTHER" && !note.trim())

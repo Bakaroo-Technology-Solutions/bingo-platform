@@ -845,7 +845,7 @@ describe("admin API client", () => {
       email: "operator@example.test",
       phoneNumber: null,
       status: "ACTIVE",
-      roles: ["SUPPORT"],
+      roles: [],
     };
 
     await Promise.all([

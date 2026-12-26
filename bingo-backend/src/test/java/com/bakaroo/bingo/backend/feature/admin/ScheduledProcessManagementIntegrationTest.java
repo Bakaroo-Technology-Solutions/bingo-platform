@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.admin;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
@@ -43,7 +47,8 @@ class ScheduledProcessManagementIntegrationTest extends MySqlIntegrationTest {
     void persistsAuditedMaintenanceControlChangesAndSkipsNoOpUpdates() {
         User admin = users.saveAndFlush(User.create(
                 "2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
-                "Scheduled process admin", "unused", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), Instant.now()));
+                "Scheduled process admin", "unused", AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(), Instant.now()));
         var current = controls.current();
         boolean nextEnabled = !current.enabled();
 
@@ -140,7 +145,8 @@ class ScheduledProcessManagementIntegrationTest extends MySqlIntegrationTest {
     private User createAdmin() {
         return users.saveAndFlush(User.create(
                 "2519" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
-                "Scheduled process admin", "unused", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), Instant.now()));
+                "Scheduled process admin", "unused", AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(), Instant.now()));
     }
 
     private String insertSchedule(User owner) {

@@ -125,6 +125,11 @@ For a manual backend rollout from a trusted host when production settings are
 already installed on the server, `DEPLOY_REUSE_REMOTE_ENV=true` preserves the
 remote environment file and updates only the deployment-managed APK settings;
 the normal Flyway preflight, health check, and rollback safeguards still run.
+Administrator bootstrap is disabled on normal restarts and requires a
+separately approved one-time deployment on an empty database. Configure its
+recipient and authorization evidence only as described in the
+[Admin bootstrap runbook](aws/ADMIN_BOOTSTRAP.md); do not leave bootstrap or
+recovery controls enabled for ordinary deployments.
 Test API, Admin, website, CORS, WebSocket, and mobile publishing URLs must use
 HTTPS. After the test certificate and Nginx vhosts are installed and verified,
 update the `test` GitHub Environment URL/origin variables to their HTTPS
