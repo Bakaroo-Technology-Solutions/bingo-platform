@@ -614,7 +614,7 @@ function StaffRoleAccessRequestsPanel() {
                 {t("Sensitive access requests")}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {t("Review role and exceptional ledger access requests independently.")}
+                {t("Review sensitive role assignment requests independently.")}
               </Typography>
             </Box>
             <Chip size="small" label={t("{{count}} requests", { count: requests.length })} />
@@ -660,18 +660,17 @@ function StaffRoleAccessRequestsPanel() {
                     {t("Requested by")}: {request.requesterDisplayName}
                     {request.approverDisplayName ? ` · ${t("Reviewed by")}: ${request.approverDisplayName}` : ""}
                   </Typography>
-                  {request.requestType === "DIRECT_PERMISSION" ? (
-                    <Typography variant="body2">
-                      {t("Exceptional ledger permissions")}: {request.requestedDirectPermissions.join(", ")}
-                    </Typography>
-                  ) : (
-                    <Typography variant="body2">
-                      {t("Roles")}: {operationalStaffRoleKeys(request.expectedRoleKeys).join(", ") || t("None")}
-                      {" → "}
-                      {operationalStaffRoleKeys(request.proposedRoleKeys).join(", ") || t("None")}
-                    </Typography>
-                  )}
+                  <Typography variant="body2">
+                    {t("Roles")}: {operationalStaffRoleKeys(request.expectedRoleKeys).join(", ") || t("None")}
+                    {" → "}
+                    {operationalStaffRoleKeys(request.proposedRoleKeys).join(", ") || t("None")}
+                  </Typography>
                   <Typography variant="body2">{t("Reason")}: {request.reason}</Typography>
+                  {request.reasonDetails ? (
+                    <Typography variant="body2">
+                      {t("Additional details")}: {request.reasonDetails}
+                    </Typography>
+                  ) : null}
                   {!pending ? (
                     <Typography variant="caption" color="text.secondary">
                       {request.decisionReason

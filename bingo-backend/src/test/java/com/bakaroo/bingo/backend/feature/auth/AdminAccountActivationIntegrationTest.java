@@ -174,7 +174,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                         {"roleKeys":["%s"],"expectedSecurityTokenVersion":0,
-                                 "reason":"Initial staff role provisioning"}
+                                 "reasonCode":"NEW_STAFF_ONBOARDING","reasonDetails":null}
                                         """.formatted(customRoleKey)))
                 .andExpect(status().isOk())
                         .andExpect(jsonPath("$.staffRoles", hasItem(customRoleKey)));
@@ -255,7 +255,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
         String assignment = """
                 {"roleKeys":["CUSTOMER_SUPPORT"],"expectedSecurityTokenVersion":0,
-                 "reason":"Request initial customer support responsibilities"}
+                 "reasonCode":"NEW_STAFF_ONBOARDING","reasonDetails":null}
                 """;
         String assignmentResponse = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/v1/admin/roles/users/" + targetId)
@@ -309,7 +309,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
         String systemAdminAssignment = """
                 {"roleKeys":["CUSTOMER_SUPPORT","SYSTEM_ADMIN"],"expectedSecurityTokenVersion":%d,
-                 "reason":"Request additional sensitive responsibility"}
+                 "reasonCode":"ADDITIONAL_RESPONSIBILITIES","reasonDetails":null}
                 """.formatted(provisionedTarget.getSecurityTokenVersion());
         String systemAdminAssignmentResponse = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/v1/admin/roles/users/" + targetId)
@@ -385,7 +385,8 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         long targetId = objectMapper.readTree(created).path("id").asLong();
 
         String assignment = """
-                {"roleKeys":["%s"],"expectedSecurityTokenVersion":0,"reason":"Initial %s onboarding"}
+                {"roleKeys":["%s"],"expectedSecurityTokenVersion":0,
+                 "reasonCode":"NEW_STAFF_ONBOARDING","reasonDetails":null}
                 """.formatted(roleKey, roleKey);
         String response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/v1/admin/roles/users/" + targetId)
@@ -455,7 +456,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         long targetId = objectMapper.readTree(created).path("id").asLong();
         String roleRequest = """
                 {"roleKeys":["GAME_OPERATOR"],"expectedSecurityTokenVersion":0,
-                 "reason":"Initial game operator role"}
+                 "reasonCode":"NEW_STAFF_ONBOARDING","reasonDetails":null}
                 """;
         String pendingRequest = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .put("/api/v1/admin/roles/users/" + targetId)
@@ -490,7 +491,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roleKeys":["%s"],"expectedSecurityTokenVersion":0,
-                                 "reason":"Retry with approved non-sensitive responsibilities"}
+                                 "reasonCode":"ACCESS_CORRECTION","reasonDetails":"Retry with reviewed responsibilities"}
                                 """.formatted(customRole)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.staffRoles", hasItem(customRole)));
@@ -543,7 +544,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roleKeys":["CUSTOMER_SUPPORT"],"expectedSecurityTokenVersion":0,
-                                 "reason":"Initial support onboarding"}
+                                 "reasonCode":"NEW_STAFF_ONBOARDING","reasonDetails":null}
                                 """))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();

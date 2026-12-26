@@ -26,7 +26,6 @@ public record UserSummaryResponse(
         PasswordResetEmailStatus passwordResetEmailStatus,
         Instant passwordResetEmailStatusUpdatedAt,
         Set<String> staffRoles,
-        Set<String> directStaffPermissions,
         Set<String> effectivePermissions,
         long securityTokenVersion,
         UserIdentityType identityType,

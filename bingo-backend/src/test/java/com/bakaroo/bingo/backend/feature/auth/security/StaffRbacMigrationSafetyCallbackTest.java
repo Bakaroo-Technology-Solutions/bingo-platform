@@ -21,10 +21,10 @@ class StaffRbacMigrationSafetyCallbackTest {
 
     @Test
     void registersPreflightAndPostValidationForStaffRbacMigrations() {
-        for (String version : Set.of("156", "158", "160", "162", "164", "165", "166")) {
+        for (String version : Set.of("156", "158", "160", "162", "164", "165", "166", "167", "168")) {
             assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context(version))).isTrue();
         }
-        for (String version : Set.of("158", "160", "162", "164", "165", "166")) {
+        for (String version : Set.of("158", "160", "162", "164", "165", "166", "167", "168")) {
             assertThat(callback.supports(Event.AFTER_EACH_MIGRATE, context(version))).isTrue();
         }
         assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context("163"))).isFalse();
@@ -53,6 +53,42 @@ class StaffRbacMigrationSafetyCallbackTest {
         assertThat(StaffRoleTemplate.values()).hasSize(8);
         assertThat(StaffRoleTemplate.SYSTEM_ADMIN.permissions())
                 .hasSizeLessThan(StaffPermission.values().length);
+    }
+
+    @Test
+    void ledgerBackfillPermissionsAreInheritedOnlyFromTheStandardFinanceRoles() {
+        assertThat(StaffRoleTemplate.FINANCE_OFFICER.permissions())
+                .contains(
+                        StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE)
+                .doesNotContain(StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE);
+        assertThat(StaffRoleTemplate.FINANCE_MANAGER.permissions())
+                .contains(
+                        StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.ADMIN_AUDIT_VIEW)
+                .doesNotContain(
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
+        assertThat(StaffRoleTemplate.AUDITOR.permissions())
+                .contains(
+                        StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.GATEWAY_RECONCILIATION_VIEW,
+                        StaffPermission.ADMIN_AUDIT_VIEW)
+                .doesNotContain(
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
+        assertThat(StaffRoleTemplate.SYSTEM_ADMIN.permissions())
+                .doesNotContain(
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
     }
 
     private static Context context(String version) {

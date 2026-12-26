@@ -41,19 +41,12 @@ public class TransactionalStaffAuthorizationService {
         }
 
         return Set.copyOf(jdbc.queryForList("""
-                select permission_key
-                from (
-                    select permission.permission_key
-                    from user_staff_roles assignment
-                    join staff_roles role on role.role_key = assignment.role_key
-                    join staff_role_permissions permission on permission.role_key = role.role_key
-                    where assignment.user_id = ? and role.active = true
-                    union
-                    select direct_grant.permission_key
-                    from user_staff_permission_grants direct_grant
-                    where direct_grant.user_id = ?
-                ) effective_permissions
-                """, String.class, userId, userId));
+                select distinct permission.permission_key
+                from user_staff_roles assignment
+                join staff_roles role on role.role_key = assignment.role_key and role.active = true
+                join staff_role_permissions permission on permission.role_key = role.role_key
+                where assignment.user_id = ?
+                """, String.class, userId));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

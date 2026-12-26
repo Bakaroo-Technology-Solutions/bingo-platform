@@ -1,18 +1,18 @@
 package com.bakaroo.bingo.backend.feature.auth.controller;
 
+import com.bakaroo.bingo.backend.feature.auth.StaffRoleAssignmentReason;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffPermissionResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRevokeRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessDecisionRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentReasonResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
-import com.bakaroo.bingo.backend.feature.auth.service.StaffRoleService;
 import com.bakaroo.bingo.backend.feature.auth.service.StaffRoleAccessRequestService;
+import com.bakaroo.bingo.backend.feature.auth.service.StaffRoleService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -44,6 +44,12 @@ public class StaffRoleController {
     @PreAuthorize("hasAnyAuthority('ADMIN_ROLE_VIEW', 'ADMIN_ROLE_ASSIGN')")
     public List<StaffPermissionResponse> permissions(@AuthenticationPrincipal BingoUserPrincipal actor) {
         return staffRoleService.listPermissions(actor);
+    }
+
+    @GetMapping("/assignment-reasons")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN')")
+    public List<StaffRoleAssignmentReasonResponse> assignmentReasons() {
+        return StaffRoleAssignmentReason.catalog();
     }
 
     @GetMapping
@@ -91,25 +97,6 @@ public class StaffRoleController {
             @Valid @RequestBody StaffRoleAssignmentRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
         return staffRoleService.assignRoles(userId, actor, request, correlationId);
-    }
-
-    @PostMapping("/users/{userId}/ledger-permissions")
-    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN')")
-    public StaffRoleAccessRequestResponse requestLedgerPermissions(@PathVariable Long userId,
-            @AuthenticationPrincipal BingoUserPrincipal actor,
-            @Valid @RequestBody StaffLedgerPermissionRequest request,
-            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
-        return staffRoleService.requestLedgerPermissions(userId, actor, request, correlationId);
-    }
-
-    @PostMapping("/users/{userId}/ledger-permissions/{permissionKey}/revoke")
-    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
-    public StaffRoleAssignmentResponse revokeLedgerPermission(@PathVariable Long userId,
-            @PathVariable String permissionKey,
-            @AuthenticationPrincipal BingoUserPrincipal actor,
-            @Valid @RequestBody StaffLedgerPermissionRevokeRequest request,
-            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
-        return staffRoleService.revokeLedgerPermission(userId, permissionKey, actor, request, correlationId);
     }
 
     @GetMapping("/access-requests")

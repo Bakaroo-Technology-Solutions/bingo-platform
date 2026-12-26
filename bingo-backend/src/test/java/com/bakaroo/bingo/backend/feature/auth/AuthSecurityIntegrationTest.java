@@ -251,7 +251,8 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                         String requestBody = objectMapper.writeValueAsString(java.util.Map.of(
                                         "roleKeys", Set.of(retiredRoleKey),
                                         "expectedSecurityTokenVersion", target.getSecurityTokenVersion(),
-                                        "reason", "Reject retired role assignment"));
+                                        "reasonCode", "ACCESS_CORRECTION",
+                                        "reasonDetails", "Reject retired role assignment"));
                         mockMvc.perform(put(assignmentUrl)
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(requestBody)
@@ -758,7 +759,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String url = "/api/v1/admin/roles/users/" + target.getId();
                 String roleAssignment = "{\"roleKeys\":[\"SYSTEM_ADMIN\",\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
                                 + target.getSecurityTokenVersion()
-                                + ",\"reason\":\"Concurrent role assignment integration test\"}";
+                                + ",\"reasonCode\":\"NEW_STAFF_ONBOARDING\",\"reasonDetails\":null}";
                 var executor = Executors.newFixedThreadPool(2);
                 var ready = new CountDownLatch(2);
                 var start = new CountDownLatch(1);
@@ -813,8 +814,29 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String staleToken = issueTokenFor(phone);
                 String requesterToken = issueTokenFor("0911000001");
                 String assignUrl = "/api/v1/admin/roles/users/" + target.getId();
+                mockMvc.perform(get("/api/v1/admin/roles/assignment-reasons")
+                                .header("Authorization", "Bearer " + requesterToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$", hasSize(10)))
+                                .andExpect(jsonPath("$[9].code").value("OTHER"));
+                mockMvc.perform(put(assignUrl)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"roleKeys\":[\"SYSTEM_ADMIN\"],\"expectedSecurityTokenVersion\":"
+                                        + target.getSecurityTokenVersion()
+                                        + ",\"reasonCode\":\"TEMPORARY_ASSIGNMENT\",\"reasonDetails\":null}")
+                                .header("Authorization", "Bearer " + requesterToken))
+                                .andExpect(status().isBadRequest());
+                mockMvc.perform(put(assignUrl)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"roleKeys\":[\"SYSTEM_ADMIN\"],\"expectedSecurityTokenVersion\":"
+                                        + target.getSecurityTokenVersion()
+                                        + ",\"reasonCode\":\"OTHER\",\"reasonDetails\":\"  \"}")
+                                .header("Authorization", "Bearer " + requesterToken))
+                                .andExpect(status().isBadRequest());
                 String requestJson = "{\"roleKeys\":[\"SYSTEM_ADMIN\",\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
-                                + target.getSecurityTokenVersion() + ",\"reason\":\"Independent approval integration test\"}";
+                                + target.getSecurityTokenVersion()
+                                + ",\"reasonCode\":\"NEW_STAFF_ONBOARDING\","
+                                + "\"reasonDetails\":\"Sensitive operations access review\"}";
                 String requestResponse = mockMvc.perform(put(assignUrl)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(requestJson)
@@ -823,6 +845,12 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.accessRequestStatus").value("PENDING"))
                                 .andReturn().getResponse().getContentAsString();
                 long requestId = objectMapper.readTree(requestResponse).path("accessRequestId").asLong();
+                assertEquals("NEW_STAFF_ONBOARDING", jdbcTemplate.queryForObject(
+                                "select reason_code from staff_role_access_requests where id=?",
+                                String.class, requestId));
+                assertEquals("Sensitive operations access review", jdbcTemplate.queryForObject(
+                                "select reason_details from staff_role_access_requests where id=?",
+                                String.class, requestId));
 
                 assertEquals(Set.of("CUSTOMER_SUPPORT"),
                                 userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys());
@@ -871,7 +899,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"roleKeys\":[\"CUSTOMER_SUPPORT\"],\"expectedSecurityTokenVersion\":"
                                                 + approved.getSecurityTokenVersion()
-                                                + ",\"reason\":\"Emergency access removal\"}")
+                                                + ",\"reasonCode\":\"ACCESS_CORRECTION\",\"reasonDetails\":null}")
                                 .header("Authorization", "Bearer " + reviewerToken))
                                 .andExpect(status().isOk());
                 assertEquals(Set.of("CUSTOMER_SUPPORT"),

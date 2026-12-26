@@ -24,6 +24,7 @@ const createAdminUserMock = vi.fn();
 const updateAdminUserMock = vi.fn();
 const staffRolesMock = vi.fn();
 const staffPermissionsMock = vi.fn();
+const staffRoleAssignmentReasonsMock = vi.fn();
 const assignAdminUserStaffRolesMock = vi.fn();
 
 vi.mock("../../api/admin", () => ({
@@ -37,6 +38,7 @@ vi.mock("../../api/admin", () => ({
   updateAdminUser: (...args: unknown[]) => updateAdminUserMock(...args),
   staffRoles: (...args: unknown[]) => staffRolesMock(...args),
   staffPermissions: (...args: unknown[]) => staffPermissionsMock(...args),
+  staffRoleAssignmentReasons: (...args: unknown[]) => staffRoleAssignmentReasonsMock(...args),
   assignAdminUserStaffRoles: (...args: unknown[]) =>
     assignAdminUserStaffRolesMock(...args),
 }));
@@ -78,6 +80,18 @@ describe("AdminUsersPage", () => {
     vi.clearAllMocks();
     staffRolesMock.mockResolvedValue([]);
     staffPermissionsMock.mockResolvedValue([]);
+    staffRoleAssignmentReasonsMock.mockResolvedValue([
+      {
+        code: "NEW_STAFF_ONBOARDING",
+        labelEn: "New staff onboarding",
+        labelAm: "ለአዲስ ሠራተኛ ሥራ ማስጀመር",
+      },
+      {
+        code: "OTHER",
+        labelEn: "Other",
+        labelAm: "ሌላ",
+      },
+    ]);
     await i18n.changeLanguage("en");
     writeSession({
       accessToken: "admin-users-test-token",
@@ -756,6 +770,9 @@ describe("AdminUsersPage", () => {
     const user = userEvent.setup();
     render(<AdminUsersPage />, { wrapper: createWrapper("/admin-users/25") });
     await user.click(await screen.findByRole("button", { name: "Manage roles" }));
+    expect(screen.getAllByText("Effective permissions are inherited from all assigned active staff roles."))
+      .not.toHaveLength(0);
+    expect(screen.queryByText("Direct ledger permissions")).not.toBeInTheDocument();
     const systemAdminCheckbox = await screen.findByRole("checkbox", { name: /System Administrator/ });
     const financeCheckbox = screen.getByRole("checkbox", { name: /Finance Manager/ });
     expect(systemAdminCheckbox).toBeDisabled();
@@ -765,13 +782,15 @@ describe("AdminUsersPage", () => {
     expect(screen.queryByText("LEDGER_BACKFILL_PREPARER")).not.toBeInTheDocument();
 
     await user.click(financeCheckbox);
-    await user.type(screen.getByRole("textbox", { name: "Reason for role assignment" }), "Emergency revocation");
+    await user.click(screen.getByRole("combobox", { name: "Reason for role assignment" }));
+    await user.click(screen.getByRole("option", { name: "New staff onboarding" }));
     await user.click(screen.getByRole("button", { name: "Save staff roles" }));
 
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(25, {
       roleKeys: [],
       expectedSecurityTokenVersion: 4,
-      reason: "Emergency revocation",
+      reasonCode: "NEW_STAFF_ONBOARDING",
+      reasonDetails: null,
     }));
   });
 
@@ -823,19 +842,95 @@ describe("AdminUsersPage", () => {
     await user.click(await screen.findByRole("checkbox", { name: /Customer Support/ }));
     const saveRolesButton = screen.getByRole("button", { name: "Save staff roles" });
     expect(saveRolesButton).toBeDisabled();
-    expect(screen.getByText("Enter a reason for this role change to enable saving."))
+    expect(screen.getByText("Select a reason to enable saving."))
       .toBeInTheDocument();
-    await user.type(
-      screen.getByRole("textbox", { name: "Reason for role assignment" }),
-      "Initial staff provisioning",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Reason for role assignment" }));
+    await user.click(screen.getByRole("option", { name: "New staff onboarding" }));
     expect(saveRolesButton).toBeEnabled();
     await user.click(saveRolesButton);
 
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(26, {
       roleKeys: ["CUSTOMER_SUPPORT"],
       expectedSecurityTokenVersion: 1,
-      reason: "Initial staff provisioning",
+      reasonCode: "NEW_STAFF_ONBOARDING",
+      reasonDetails: null,
+    }));
+  });
+
+  it("requires additional details for Other and uses the server-provided Amharic labels", async () => {
+    const target = {
+      id: 27,
+      displayName: "Other Reason Staff",
+      email: "other-reason@example.invalid",
+      phoneNumber: null,
+      identityType: "STAFF" as const,
+      staffRoles: [],
+      effectivePermissions: [],
+      securityTokenVersion: 0,
+      status: "ACTIVE",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    adminUserDetailMock.mockResolvedValue(target);
+    staffRolesMock.mockResolvedValue([{
+      roleKey: "CUSTOMER_SUPPORT",
+      displayName: "Customer Support",
+      description: "Handle support tickets",
+      systemProtected: false,
+      active: true,
+      version: 1,
+      permissions: ["SUPPORT_TICKET_VIEW"],
+    }]);
+    staffPermissionsMock.mockResolvedValue([{
+      key: "SUPPORT_TICKET_VIEW",
+      domain: "Support",
+      description: "View support tickets",
+      sensitive: false,
+      delegable: true,
+    }]);
+    assignAdminUserStaffRolesMock.mockResolvedValue({
+      userId: 27,
+      staffRoles: ["CUSTOMER_SUPPORT"],
+      effectivePermissions: ["SUPPORT_TICKET_VIEW"],
+      securityTokenVersion: 1,
+      accessRequestId: null,
+      accessRequestStatus: null,
+    });
+
+    const user = userEvent.setup();
+    render(<AdminUsersPage />, { wrapper: createWrapper("/admin-users/27") });
+    await user.click(await screen.findByRole("button", { name: "Manage roles" }));
+    await user.click(await screen.findByRole("checkbox", { name: /Customer Support/ }));
+    await user.click(screen.getByRole("combobox", { name: "Reason for role assignment" }));
+    await user.click(screen.getByRole("option", { name: "Other" }));
+
+    const saveButton = screen.getByRole("button", { name: "Save staff roles" });
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByText("Additional details are required when Other is selected."))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await i18n.changeLanguage("am");
+    });
+    await user.click(screen.getByRole("combobox", { name: "የሚና ምደባ ምክንያት" }));
+    expect(screen.getByRole("option", { name: "ለአዲስ ሠራተኛ ሥራ ማስጀመር" }))
+      .toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Additional details" }),
+      "  Temporary operational coverage  ",
+    );
+    expect(saveButton).toBeEnabled();
+    await user.click(saveButton);
+    await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(27, {
+      roleKeys: ["CUSTOMER_SUPPORT"],
+      expectedSecurityTokenVersion: 0,
+      reasonCode: "OTHER",
+      reasonDetails: "Temporary operational coverage",
     }));
   });
 

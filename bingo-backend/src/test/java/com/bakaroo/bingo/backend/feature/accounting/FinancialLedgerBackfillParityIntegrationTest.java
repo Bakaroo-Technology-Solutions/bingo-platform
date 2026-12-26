@@ -69,14 +69,10 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                 values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
                 """, "+2519" + phoneSuffix, "Ledger parity player " + fixtureTag, referralCode(),
                 timestamp, timestamp);
-        financeActorIds.add(addFinanceActor("preparer", "FINANCE_OFFICER", List.of(
-                "FINANCE_LEDGER_BACKFILL_PREVIEW", "FINANCE_LEDGER_BACKFILL_PREPARE")));
-        financeActorIds.add(addFinanceActor("approver", "FINANCE_MANAGER", List.of(
-                "FINANCE_LEDGER_BACKFILL_APPROVE")));
-        financeActorIds.add(addFinanceActor("executor", "FINANCE_OFFICER", List.of(
-                "FINANCE_LEDGER_BACKFILL_EXECUTE")));
-        financeActorIds.add(addFinanceActor("executor2", "FINANCE_OFFICER", List.of(
-                "FINANCE_LEDGER_BACKFILL_EXECUTE")));
+        financeActorIds.add(addFinanceActor("preparer", "FINANCE_OFFICER"));
+        financeActorIds.add(addFinanceActor("approver", "FINANCE_MANAGER"));
+        financeActorIds.add(addFinanceActor("executor", "FINANCE_OFFICER"));
+        financeActorIds.add(addFinanceActor("executor2", "FINANCE_OFFICER"));
         walletId = insertId("""
                 insert into wallets (owner_id, currency, available_balance, promotional_balance, version, created_at, updated_at)
                 values (?, 'ETB', 70.00, 0.00, 0, ?, ?)
@@ -144,7 +140,6 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         jdbc.update("delete from audit_log_entries where actor_user_id in (" + actorPlaceholders + ")",
                 actorIds.toArray());
         for (Long financeActorId : financeActorIds) {
-            jdbc.update("delete from user_staff_permission_grants where user_id=?", financeActorId);
             jdbc.update("delete from user_staff_roles where user_id=?", financeActorId);
             jdbc.update("delete from users where id=?", financeActorId);
         }
@@ -252,13 +247,9 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
     }
 
     @Test
-    void combinedFinanceRolesAndDirectGrantsStillCannotBypassThreePersonSeparation() {
+    void combinedFinanceRolesStillCannotBypassThreePersonSeparation() {
         long preparerId = financeActorIds.get(0);
         jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'FINANCE_MANAGER')", preparerId);
-        jdbc.update("""
-                insert into user_staff_permission_grants (user_id, permission_key)
-                values (?, 'FINANCE_LEDGER_BACKFILL_APPROVE'), (?, 'FINANCE_LEDGER_BACKFILL_EXECUTE')
-                """, preparerId, preparerId);
 
         String selfApprovalPlan = createPlan();
         SecurityContextHolder.getContext().setAuthentication(authentication(0));
@@ -281,10 +272,6 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         String approvedPlan = createApprovedPlan();
         long approverId = financeActorIds.get(1);
         jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'FINANCE_OFFICER')", approverId);
-        jdbc.update("""
-                insert into user_staff_permission_grants (user_id, permission_key)
-                values (?, 'FINANCE_LEDGER_BACKFILL_EXECUTE')
-                """, approverId);
 
         SecurityContextHolder.getContext().setAuthentication(authentication(1));
         ConflictException failure = assertThrows(ConflictException.class,
@@ -332,7 +319,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         return users.findById(financeActorIds.get(actorIndex)).orElseThrow();
     }
 
-    private long addFinanceActor(String label, String roleKey, List<String> directPermissions) {
+    private long addFinanceActor(String label, String roleKey) {
         long suffix = Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L);
         Timestamp now = Timestamp.from(Instant.now());
         long id = insertId("""
@@ -342,10 +329,6 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                 """, "+2518" + suffix, "Ledger " + label + " " + fixtureTag, referralCode(), now, now);
         jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, ?)",
                 id, roleKey);
-        for (String permission : directPermissions) {
-            jdbc.update("insert into user_staff_permission_grants (user_id, permission_key) values (?, ?)",
-                    id, permission);
-        }
         return id;
     }
 

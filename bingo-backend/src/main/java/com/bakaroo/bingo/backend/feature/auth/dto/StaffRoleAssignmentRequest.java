@@ -8,5 +8,6 @@ import java.util.Set;
 public record StaffRoleAssignmentRequest(
         @NotNull Set<@NotBlank @Size(max = 64) String> roleKeys,
         @NotNull Long expectedSecurityTokenVersion,
-        @NotBlank @Size(max = 500) String reason) {
+        @NotBlank String reasonCode,
+        @Size(max = 500) String reasonDetails) {
 }

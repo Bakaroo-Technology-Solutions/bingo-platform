@@ -81,8 +81,6 @@ const accessRequest: StaffRoleAccessRequestResponse = {
   previousRoleKeys: [],
   expectedRoleKeys: [],
   proposedRoleKeys: ["FINANCE_APPROVER"],
-  requestType: "ROLE_ASSIGNMENT",
-  requestedDirectPermissions: [],
   previousPermissions: [],
   proposedPermissions: ["FINANCE_DEPOSIT_APPROVE"],
   requesterUserId: 10,
@@ -90,6 +88,8 @@ const accessRequest: StaffRoleAccessRequestResponse = {
   approverUserId: null,
   approverDisplayName: null,
   reason: "Finance coverage",
+  reasonCode: null,
+  reasonDetails: null,
   status: "PENDING",
   submittedAt: "2026-01-01T10:00:00Z",
   decidedAt: null,
@@ -259,21 +259,4 @@ describe("StaffRolesPage", () => {
     }));
   });
 
-  it("shows exceptional ledger permissions separately from role assignments", async () => {
-    accessRequestsMock.mockResolvedValue([{
-      ...accessRequest,
-      requestType: "DIRECT_PERMISSION",
-      requestedDirectPermissions: ["FINANCE_LEDGER_BACKFILL_PREPARE"],
-    }]);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <StaffRolesPage />
-      </QueryClientProvider>,
-    );
-
-    expect(await screen.findByText("Exceptional ledger permissions: FINANCE_LEDGER_BACKFILL_PREPARE"))
-      .toBeInTheDocument();
-    expect(screen.queryByText(/Roles:/)).not.toBeInTheDocument();
-  });
 });

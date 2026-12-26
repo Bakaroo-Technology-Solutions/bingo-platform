@@ -305,7 +305,6 @@ public class AdminUserService {
                 user.getPasswordResetEmailStatus(),
                 user.getPasswordResetEmailStatusUpdatedAt(),
                 user.getStaffRoleKeys(),
-                user.getDirectStaffPermissionKeys(),
                 user.getEffectiveStaffPermissions(),
                 user.getSecurityTokenVersion(),
                 user.getIdentityType(),

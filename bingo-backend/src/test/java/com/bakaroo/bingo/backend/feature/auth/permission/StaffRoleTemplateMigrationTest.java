@@ -43,27 +43,24 @@ class StaffRoleTemplateMigrationTest {
         assertThat(migrationPermissions).isEqualTo(javaPermissions);
 
         String v165 = readMigration("V165__consolidate_finance_staff_roles.sql");
+        String v167 = readMigration("V167__retire_direct_ledger_authorization.sql");
         String consolidatedMigration = v165.substring(
                 v165.indexOf("insert into tmp_finance_role_consolidation_target_permissions"),
                 v165.indexOf("drop temporary table if exists tmp_finance_role_consolidation_affected_users"));
         Set<String> migrationMappings = java.util.stream.Stream.concat(
                         captureRows(consolidatedMigration, ROLE_PERMISSION_ROW).stream(),
                         captureRows(consolidatedMigration, ROLE_PERMISSION_SELECT_ROW).stream())
+                .filter(row -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(row.roleKey()))
                 .map(row -> row.roleKey() + ":" + row.permissionKey())
                 .collect(Collectors.toSet());
-        Set<String> javaMappings = java.util.stream.Stream.concat(
-                        Arrays.stream(StaffRoleTemplate.values())
-                                .filter(role -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(role.name()))
-                                .flatMap(role -> role.permissions().stream()
-                                        .map(permission -> role.name() + ":" + permission.name())),
-                        java.util.stream.Stream.of(
-                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_VIEW",
-                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_BACKFILL_PREVIEW",
-                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_BACKFILL_PREPARE",
-                                "LEDGER_BACKFILL_APPROVER:FINANCE_LEDGER_VIEW",
-                                "LEDGER_BACKFILL_APPROVER:FINANCE_LEDGER_BACKFILL_APPROVE",
-                                "LEDGER_BACKFILL_EXECUTOR:FINANCE_LEDGER_VIEW",
-                                "LEDGER_BACKFILL_EXECUTOR:FINANCE_LEDGER_BACKFILL_EXECUTE"))
+        migrationMappings.addAll(captureRows(v167, ROLE_PERMISSION_ROW).stream()
+                .filter(row -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(row.roleKey()))
+                .map(row -> row.roleKey() + ":" + row.permissionKey())
+                .collect(Collectors.toSet()));
+        Set<String> javaMappings = Arrays.stream(StaffRoleTemplate.values())
+                .filter(role -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(role.name()))
+                .flatMap(role -> role.permissions().stream()
+                        .map(permission -> role.name() + ":" + permission.name()))
                 .collect(Collectors.toSet());
 
         assertThat(migrationMappings).isEqualTo(javaMappings);
@@ -87,6 +84,8 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_DEPOSIT_CONFIRM,
                         StaffPermission.FINANCE_WITHDRAWAL_CONFIRM,
                         StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE,
                         StaffPermission.GAME_CLAIM_APPROVE);
 
         assertThat(StaffRoleTemplate.CUSTOMER_SUPPORT.permissions())
@@ -115,7 +114,10 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST,
                         StaffPermission.GAME_CLAIM_REVIEW,
                         StaffPermission.GATEWAY_RECONCILIATION_VIEW,
-                        StaffPermission.REPORT_VIEW)
+                        StaffPermission.REPORT_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE)
                 .doesNotContain(
                         StaffPermission.FINANCE_DEPOSIT_CONFIRM,
                         StaffPermission.FINANCE_DEPOSIT_REJECT,
@@ -124,7 +126,8 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_WALLET_ADJUSTMENT_APPROVE,
                         StaffPermission.GAME_CLAIM_APPROVE,
                         StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.ADMIN_AUDIT_VIEW,
                         StaffPermission.PLAYER_VIEW,
                         StaffPermission.REWARD_GRANT_VIEW);
 
@@ -141,6 +144,8 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_TRANSFER_POLICY_MANAGE,
                         StaffPermission.FINANCE_PRIZE_CREDIT_CONTROL,
                         StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.ADMIN_AUDIT_VIEW,
                         StaffPermission.GATEWAY_RECONCILIATION_VIEW,
                         StaffPermission.REPORT_VIEW)
                 .doesNotContain(
@@ -151,22 +156,18 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
-        assertThat(StaffRoleTemplate.FINANCE_OFFICER.permissions())
-                .contains(StaffPermission.FINANCE_LEDGER_VIEW)
+        assertThat(StaffRoleTemplate.AUDITOR.permissions())
+                .contains(
+                        StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.GATEWAY_RECONCILIATION_VIEW,
+                        StaffPermission.ADMIN_AUDIT_VIEW)
                 .doesNotContain(
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
-        assertThat(StaffRoleTemplate.FINANCE_MANAGER.permissions())
-                .contains(StaffPermission.FINANCE_LEDGER_VIEW)
-                .doesNotContain(
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE,
+                        StaffPermission.GATEWAY_RECONCILIATION_MANAGE);
     }
 
     @Test
@@ -212,6 +213,46 @@ class StaffRoleTemplateMigrationTest {
                         "security_token_version = account.security_token_version + 1",
                         "system_protected = false",
                         "active = false")
+                .doesNotContain("insert into user_staff_roles", "update users set status",
+                        "update users set password_hash", "delete from users");
+        assertThat(StaffRoleTemplate.values()).hasSize(8);
+    }
+
+    @Test
+    void v168AddsStructuredAssignmentReasonsWithoutRewritingHistoricalReasons()
+            throws IOException {
+        String migration = readMigration("V168__standardize_staff_role_assignment_reasons.sql");
+
+        assertThat(migration)
+                .contains(
+                        "add column reason_code varchar(40) null",
+                        "add column reason_details varchar(500) null",
+                        "chk_staff_role_access_requests_reason_code",
+                        "chk_staff_role_access_requests_other_details",
+                        "'NEW_STAFF_ONBOARDING'",
+                        "'OTHER'")
+                .doesNotContain("update staff_role_access_requests", "TEMPORARY_ASSIGNMENT");
+    }
+
+    @Test
+    void v167ArchivesDirectLedgerGrantsAndMovesAuthorizationToStandardRoles() throws IOException {
+        String migration = readMigration("V167__retire_direct_ledger_authorization.sql");
+
+        assertThat(migration)
+                .contains(
+                        "staff_ledger_permission_grant_history",
+                        "staff_ledger_permission_consolidation_impact",
+                        "('FINANCE_OFFICER', 'FINANCE_LEDGER_BACKFILL_PREVIEW')",
+                        "('FINANCE_OFFICER', 'FINANCE_LEDGER_BACKFILL_PREPARE')",
+                        "('FINANCE_OFFICER', 'FINANCE_LEDGER_BACKFILL_EXECUTE')",
+                        "('FINANCE_MANAGER', 'FINANCE_LEDGER_BACKFILL_APPROVE')",
+                        "('FINANCE_MANAGER', 'ADMIN_AUDIT_VIEW')",
+                        "('AUDITOR', 'GATEWAY_RECONCILIATION_VIEW')",
+                        "security_token_version = account.security_token_version + 1",
+                        "request.request_type = 'DIRECT_PERMISSION'",
+                        "DIRECT_LEDGER_REQUEST_RETIRED_V167",
+                        "drop table user_staff_permission_grants",
+                        "ck_staff_role_access_requests_no_pending_direct")
                 .doesNotContain("insert into user_staff_roles", "update users set status",
                         "update users set password_hash", "delete from users");
         assertThat(StaffRoleTemplate.values()).hasSize(8);

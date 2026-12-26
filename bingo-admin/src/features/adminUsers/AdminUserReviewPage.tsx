@@ -22,12 +22,11 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   adminUserDetail,
   assignAdminUserStaffRoles,
-  requestStaffLedgerPermissions,
-  revokeStaffLedgerPermission,
   resendAdminUserActivation,
   resetAdminUserPassword,
   staffPermissions,
   staffRoles,
+  staffRoleAssignmentReasons,
   updateAdminUser,
   type AdminUserUpdateRequest,
   type UserSummaryResponse,
@@ -44,13 +43,6 @@ import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { operationalStaffRoleKeys, operationalStaffRoles } from "./staffRoleCatalog";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
-const exceptionalLedgerPermissions = [
-  { key: "FINANCE_LEDGER_BACKFILL_PREVIEW", roleKey: "FINANCE_OFFICER" },
-  { key: "FINANCE_LEDGER_BACKFILL_PREPARE", roleKey: "FINANCE_OFFICER" },
-  { key: "FINANCE_LEDGER_BACKFILL_EXECUTE", roleKey: "FINANCE_OFFICER" },
-  { key: "FINANCE_LEDGER_BACKFILL_APPROVE", roleKey: "FINANCE_MANAGER" },
-] as const;
-
 function getStatusTransitions(status: string) {
   if (status === "ACTIVE") return ["SUSPENDED"] as const;
   if (status === "SUSPENDED") return ["ACTIVE"] as const;
@@ -81,7 +73,7 @@ function toAdminUserEditState(user: UserSummaryResponse): AdminUserEditState {
 }
 
 export function AdminUserReviewPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -105,9 +97,8 @@ export function AdminUserReviewPage() {
   const [resetError, setResetError] = useState<string | null>(null);
   const [activitySuccess, setActivitySuccess] = useState<string | null>(null);
   const [selectedStaffRoles, setSelectedStaffRoles] = useState<string[]>([]);
-  const [staffRoleReason, setStaffRoleReason] = useState("");
-  const [selectedLedgerPermissions, setSelectedLedgerPermissions] = useState<string[]>([]);
-  const [ledgerAccessReason, setLedgerAccessReason] = useState("");
+  const [staffRoleReasonCode, setStaffRoleReasonCode] = useState("");
+  const [staffRoleReasonDetails, setStaffRoleReasonDetails] = useState("");
   const userQuery = useQuery({
     queryKey: ["admin-user", userId],
     queryFn: () => adminUserDetail(userId),
@@ -139,57 +130,34 @@ export function AdminUserReviewPage() {
     queryFn: staffPermissions,
     enabled: canManageStaffRoles && Boolean(userQuery.data),
   });
+  const staffRoleAssignmentReasonsQuery = useQuery({
+    queryKey: ["staff-role-assignment-reasons"],
+    queryFn: staffRoleAssignmentReasons,
+    enabled: canManageStaffRoles && Boolean(userQuery.data) && staffRolesEditing,
+  });
   useEffect(() => {
     if (!userQuery.data) return;
     setSelectedStaffRoles(operationalStaffRoleKeys(userQuery.data.staffRoles));
-    setStaffRoleReason("");
+    setStaffRoleReasonCode("");
+    setStaffRoleReasonDetails("");
     setStaffRolesEditing(false);
-    setSelectedLedgerPermissions([]);
-    setLedgerAccessReason("");
   }, [userQuery.data]);
   const staffRoleAssignmentMutation = useMutation({
     mutationFn: () =>
       assignAdminUserStaffRoles(userId, {
         roleKeys: selectedStaffRoles,
         expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
-        reason: staffRoleReason.trim(),
+        reasonCode: staffRoleReasonCode,
+        reasonDetails: staffRoleReasonDetails.trim() || null,
       }),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
         queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
       ]);
-      setStaffRoleReason("");
+      setStaffRoleReasonCode("");
+      setStaffRoleReasonDetails("");
       setStaffRolesEditing(false);
-    },
-  });
-  const ledgerPermissionRequestMutation = useMutation({
-    mutationFn: () => requestStaffLedgerPermissions(userId, {
-      expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
-      permissions: selectedLedgerPermissions,
-      reason: ledgerAccessReason.trim(),
-    }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
-        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
-        queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] }),
-      ]);
-      setSelectedLedgerPermissions([]);
-      setLedgerAccessReason("");
-    },
-  });
-  const ledgerPermissionRevokeMutation = useMutation({
-    mutationFn: (permissionKey: string) => revokeStaffLedgerPermission(userId, permissionKey, {
-      expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
-      reason: ledgerAccessReason.trim(),
-    }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
-        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
-      ]);
-      setLedgerAccessReason("");
     },
   });
   useEffect(() => {
@@ -335,12 +303,13 @@ export function AdminUserReviewPage() {
       .filter((permission) => permission.delegable)
       .map((permission) => permission.key),
   );
-  const directStaffPermissions = new Set(user.directStaffPermissions ?? []);
-  const eligibleLedgerPermissions = exceptionalLedgerPermissions.filter(({ key, roleKey }) =>
-    (user.staffRoles ?? []).includes(roleKey)
-      && !directStaffPermissions.has(key)
-      && delegablePermissions.has(key),
+  const proposedPermissions = new Set(
+    (staffRolesQuery.data ?? [])
+      .filter((role) => role.active && selectedStaffRoles.includes(role.roleKey))
+      .flatMap((role) => role.permissions),
   );
+  const permissionsToAdd = [...proposedPermissions].filter((permission) => !currentPermissions.has(permission)).sort();
+  const permissionsToRemove = [...currentPermissions].filter((permission) => !proposedPermissions.has(permission)).sort();
   const canGrantRole = (roleKey: string) => {
     const role = staffRolesQuery.data?.find((item) => item.roleKey === roleKey);
     if (!role) return false;
@@ -348,6 +317,8 @@ export function AdminUserReviewPage() {
       .filter((permission) => !currentPermissions.has(permission))
       .every((permission) => delegablePermissions.has(permission));
   };
+  const reasonDetailsRequired = staffRoleReasonCode === "OTHER";
+  const reasonDetailsMissing = reasonDetailsRequired && !staffRoleReasonDetails.trim();
 
   const saveChanges = () => {
     if (!form.displayName.trim()) {
@@ -650,7 +621,7 @@ export function AdminUserReviewPage() {
               <Box>
                 <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
                 <Typography color="text.secondary" variant="body2">
-                  {t("Effective permissions are calculated from active roles and direct ledger grants.")}
+                  {t("Effective permissions are inherited from all assigned active staff roles.")}
                 </Typography>
               </Box>
               <Box
@@ -673,7 +644,8 @@ export function AdminUserReviewPage() {
                         onClick={() => {
                           if (staffRolesEditing) {
                             setSelectedStaffRoles(user.staffRoles ?? []);
-                            setStaffRoleReason("");
+                            setStaffRoleReasonCode("");
+                            setStaffRoleReasonDetails("");
                             setStaffRolesEditing(false);
                           } else {
                             staffRoleAssignmentMutation.reset();
@@ -707,14 +679,25 @@ export function AdminUserReviewPage() {
                     </Stack>
                   ) : null}
                   {staffRolesEditing ? (
-                    staffRolesQuery.isPending ? (
+                    staffRolesQuery.isPending || staffRoleAssignmentReasonsQuery.isPending ? (
                       <Stack direction="row" spacing={1} alignItems="center" role="status">
                         <CircularProgress size={18} />
                         <Typography color="text.secondary" variant="body2">{t("Loading staff roles")}</Typography>
                       </Stack>
-                    ) : staffRolesQuery.error ? (
+                    ) : staffRolesQuery.error || staffRoleAssignmentReasonsQuery.error ? (
                       <Alert severity="error">
-                        {t(getUserFacingErrorMessage(staffRolesQuery.error) ?? "Unable to load staff roles")}
+                        {t(getUserFacingErrorMessage(
+                          staffRolesQuery.error ?? staffRoleAssignmentReasonsQuery.error,
+                        ) ?? "Unable to load staff roles")}
+                        <Button
+                          size="small"
+                          onClick={() => {
+                            void staffRolesQuery.refetch();
+                            void staffRoleAssignmentReasonsQuery.refetch();
+                          }}
+                        >
+                          {t("Retry")}
+                        </Button>
                       </Alert>
                     ) : (
                       <Stack spacing={0.75}>
@@ -759,20 +742,66 @@ export function AdminUserReviewPage() {
                             ))}
                         </FormGroup>
                         <TextField
+                          select
                           label={t("Reason for role assignment")}
-                          value={staffRoleReason}
-                          onChange={(event) => setStaffRoleReason(event.target.value)}
+                          value={staffRoleReasonCode}
+                          onChange={(event) => setStaffRoleReasonCode(event.target.value)}
                           disabled={staffRoleAssignmentMutation.isPending}
                           required
-                          helperText={t("Enter a reason for this role change to enable saving.")}
+                          helperText={
+                            reasonDetailsMissing
+                              ? t("Additional details are required when Other is selected.")
+                              : !staffRoleReasonCode
+                                ? t("Select a reason to enable saving.")
+                                : undefined
+                          }
+                          fullWidth
+                        >
+                          <MenuItem value="" disabled>{t("Select a reason")}</MenuItem>
+                          {(staffRoleAssignmentReasonsQuery.data ?? []).map((reason) => (
+                            <MenuItem key={reason.code} value={reason.code}>
+                              {i18n.language.startsWith("am") ? reason.labelAm : reason.labelEn}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <TextField
+                          label={t("Additional details")}
+                          value={staffRoleReasonDetails}
+                          onChange={(event) => setStaffRoleReasonDetails(event.target.value)}
+                          disabled={staffRoleAssignmentMutation.isPending}
+                          required={reasonDetailsRequired}
+                          error={reasonDetailsMissing}
+                          helperText={t("Additional details are optional unless Other is selected.")}
                           fullWidth
                           multiline
                           minRows={2}
                           inputProps={{ maxLength: 500 }}
                         />
+                        {!staffRolesQuery.isPending && !staffRolesQuery.error
+                          && (permissionsToAdd.length > 0 || permissionsToRemove.length > 0) ? (
+                            <Alert severity="info">
+                              {permissionsToAdd.length > 0 ? (
+                                <Typography variant="body2">
+                                  {t("Permissions to add")}: {permissionsToAdd.join(", ")}
+                                </Typography>
+                              ) : null}
+                              {permissionsToRemove.length > 0 ? (
+                                <Typography variant="body2">
+                                  {t("Permissions to remove")}: {permissionsToRemove.join(", ")}
+                                </Typography>
+                              ) : null}
+                            </Alert>
+                          ) : null}
                         {staffRoleAssignmentMutation.error ? (
                           <Alert severity="error">
-                            {t(getUserFacingErrorMessage(staffRoleAssignmentMutation.error) ?? "Unable to update staff roles")}
+                            {t({
+                              STAFF_ROLE_REASON_REQUIRED: "Select a reason to enable saving.",
+                              STAFF_ROLE_REASON_UNSUPPORTED: "Select a supported reason for this role change.",
+                              STAFF_ROLE_REASON_DETAILS_REQUIRED: "Additional details are required when Other is selected.",
+                              STAFF_ROLE_REASON_DETAILS_TOO_LONG: "Additional details cannot exceed 500 characters.",
+                            }[parseApiError(staffRoleAssignmentMutation.error).code]
+                              ?? getUserFacingErrorMessage(staffRoleAssignmentMutation.error)
+                              ?? "Unable to update staff roles")}
                           </Alert>
                         ) : null}
                         <Box display="flex" justifyContent="flex-end">
@@ -780,7 +809,8 @@ export function AdminUserReviewPage() {
                             variant="contained"
                             disabled={
                               staffRoleAssignmentMutation.isPending ||
-                              !staffRoleReason.trim() ||
+                              !staffRoleReasonCode ||
+                              reasonDetailsMissing ||
                               JSON.stringify([...selectedStaffRoles].sort()) ===
                                 JSON.stringify([...(user.staffRoles ?? [])].sort())
                             }
@@ -801,118 +831,6 @@ export function AdminUserReviewPage() {
                   ) : null}
                 </Stack>
 
-                <Stack component="section" aria-label={t("Direct ledger permissions")} spacing={0.75}>
-                  <Typography component="h3" variant="subtitle1" fontWeight={600}>
-                    {t("Direct ledger permissions")}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {t("Exceptional backfill permissions are separately approved, audited, and revocable; they are not standard role assignments.")}
-                  </Typography>
-                  {(user.directStaffPermissions ?? []).length > 0 ? (
-                    <Stack spacing={0.5}>
-                      {(user.directStaffPermissions ?? []).map((permission) => (
-                        <Stack
-                          key={permission}
-                          direction="row"
-                          justifyContent="space-between"
-                          alignItems="center"
-                          gap={1}
-                        >
-                          <Typography variant="body2">{permission}</Typography>
-                          {hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE")
-                            && !isEditingOwnAccount
-                            && (isActive || isPending) ? (
-                              <Button
-                                size="small"
-                                color="error"
-                                disabled={!ledgerAccessReason.trim() || ledgerPermissionRevokeMutation.isPending}
-                                onClick={() => ledgerPermissionRevokeMutation.mutate(permission)}
-                              >
-                                {t("Revoke")}
-                              </Button>
-                            ) : null}
-                        </Stack>
-                      ))}
-                    </Stack>
-                  ) : (
-                    <Typography color="text.secondary" variant="body2">
-                      {t("No direct ledger permissions")}
-                    </Typography>
-                  )}
-                  {canManageStaffRoles && !isEditingOwnAccount
-                    && (isActive || isPending) && user.identityType === "STAFF" ? (
-                      <Stack spacing={1}>
-                        {eligibleLedgerPermissions.length > 0 ? (
-                          <FormGroup>
-                            {eligibleLedgerPermissions.map(({ key }) => (
-                              <FormControlLabel
-                                key={key}
-                                control={
-                                  <Checkbox
-                                    checked={selectedLedgerPermissions.includes(key)}
-                                    disabled={ledgerPermissionRequestMutation.isPending}
-                                    onChange={(event) => setSelectedLedgerPermissions((current) =>
-                                      event.target.checked
-                                        ? [...new Set([...current, key])]
-                                        : current.filter((permission) => permission !== key),
-                                    )}
-                                  />
-                                }
-                                label={key}
-                              />
-                            ))}
-                          </FormGroup>
-                        ) : (
-                          <Typography variant="caption" color="text.secondary">
-                            {t("No exceptional ledger permissions are eligible for this account or within your delegation scope.")}
-                          </Typography>
-                        )}
-                        <TextField
-                          label={t("Reason for ledger access")}
-                          value={ledgerAccessReason}
-                          onChange={(event) => setLedgerAccessReason(event.target.value)}
-                          required
-                          fullWidth
-                          multiline
-                          minRows={2}
-                          inputProps={{ maxLength: 500 }}
-                        />
-                        {ledgerPermissionRequestMutation.error || ledgerPermissionRevokeMutation.error ? (
-                          <Alert severity="error">
-                            {t(getUserFacingErrorMessage(
-                              ledgerPermissionRequestMutation.error ?? ledgerPermissionRevokeMutation.error,
-                            ) ?? "Unable to update direct ledger permissions")}
-                          </Alert>
-                        ) : null}
-                        {ledgerPermissionRequestMutation.isSuccess ? (
-                          <Alert severity="success" role="status">
-                            {t("Ledger access request submitted for independent approval. Access is not active until approved.")}
-                          </Alert>
-                        ) : null}
-                        {ledgerPermissionRevokeMutation.isSuccess ? (
-                          <Alert severity="success" role="status">
-                            {t("Direct ledger permission revoked. The account's existing tokens were revoked.")}
-                          </Alert>
-                        ) : null}
-                        <Box display="flex" justifyContent="flex-end">
-                          <Button
-                            variant="outlined"
-                            disabled={
-                              selectedLedgerPermissions.length === 0
-                              || !ledgerAccessReason.trim()
-                              || ledgerPermissionRequestMutation.isPending
-                            }
-                            onClick={() => ledgerPermissionRequestMutation.mutate()}
-                          >
-                            {ledgerPermissionRequestMutation.isPending
-                              ? t("Submitting...")
-                              : t("Request ledger access")}
-                          </Button>
-                        </Box>
-                      </Stack>
-                    ) : null}
-                </Stack>
-
                 <Stack component="section" aria-label={t("Effective permissions")} spacing={0.75}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                     <Typography component="h3" variant="subtitle1" fontWeight={600}>
@@ -921,7 +839,7 @@ export function AdminUserReviewPage() {
                     <Chip size="small" label={(user.effectivePermissions ?? []).length} />
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {t("These permissions come from active roles and separately approved direct ledger grants.")}
+                    {t("Effective permissions are inherited from all assigned active staff roles.")}
                   </Typography>
                   {(user.effectivePermissions ?? []).length > 0 ? (
                     <Box

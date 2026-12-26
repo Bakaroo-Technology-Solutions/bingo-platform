@@ -7,11 +7,10 @@ import com.bakaroo.bingo.backend.feature.auth.dto.StaffPermissionResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRevokeRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
+import com.bakaroo.bingo.backend.feature.auth.StaffRoleAssignmentReason;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
@@ -22,10 +21,12 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.stream.Collectors;
@@ -210,6 +211,9 @@ public class StaffRoleService {
     @Transactional
     public StaffRoleAssignmentResponse assignRoles(Long userId, BingoUserPrincipal actor,
             StaffRoleAssignmentRequest request, String correlationId) {
+        StaffRoleAssignmentReason assignmentReason = StaffRoleAssignmentReason.fromCode(request.reasonCode());
+        String reasonDetails = assignmentReason.validateDetails(request.reasonDetails());
+        String auditReason = assignmentReason.labelEn();
         StaffRole systemAdminRole = staffRoleRepository.findByRoleKeyForUpdate(SYSTEM_ADMIN)
                 .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
         List<StaffRole> matchingRoles = request.roleKeys().isEmpty()
@@ -257,7 +261,6 @@ public class StaffRoleService {
         if (matchingRoles.stream().anyMatch(role -> !role.isActive())) {
             throw new ConflictException("INACTIVE_STAFF_ROLE", "Inactive staff roles cannot be assigned");
         }
-        requireDirectLedgerGrantEligibility(target, request.roleKeys());
         Set<StaffPermission> requestedPermissions = matchingRoles.stream()
                 .flatMap(role -> role.getPermissions().stream())
                 .collect(Collectors.toUnmodifiableSet());
@@ -265,7 +268,6 @@ public class StaffRoleService {
                 .map(StaffPermission::valueOf)
                 .collect(Collectors.toSet());
         Set<StaffPermission> requestedEffectivePermissions = new LinkedHashSet<>(requestedPermissions);
-        requestedEffectivePermissions.addAll(target.getDirectStaffPermissions());
         Set<StaffPermission> newPermissions = new LinkedHashSet<>(requestedEffectivePermissions);
         newPermissions.removeAll(previousPermissions);
         Set<String> delegationScope = staffRoleRepository.findDelegatedPermissionKeysForUser(actorUser.getId());
@@ -307,19 +309,29 @@ public class StaffRoleService {
         target.replaceStaffRoles(new LinkedHashSet<>(immediateRoles));
         User saved = immediateChange ? userRepository.saveAndFlush(target) : target;
         if (immediateChange) {
+            Set<String> resultingPermissions = saved.getEffectiveStaffPermissions();
+            Set<String> addedPermissions = new TreeSet<>(resultingPermissions);
+            addedPermissions.removeAll(permissionKeys(previousPermissions));
+            Set<String> removedPermissions = new TreeSet<>(permissionKeys(previousPermissions));
+            removedPermissions.removeAll(resultingPermissions);
             accessRequestService.stalePendingRequests(saved, actorUser, saved.getStaffRoleKeys(),
                     saved.getEffectiveStaffPermissions(), "Target roles changed before approval", correlationId);
-            auditLogService.record(actorUser, "STAFF_ROLES_ASSIGNED", "USER", saved.getId(), request.reason(),
-                    correlationId, Map.of(
-                            "schemaVersion", 1,
-                            "outcome", approvalRequired
-                                    ? "SAFE_ROLE_CHANGES_APPLIED_PENDING_SENSITIVE_APPROVAL"
-                                    : "APPLIED",
-                            "previousRoleKeys", previousRoleKeys.stream().sorted().toList(),
-                            "newRoleKeys", saved.getStaffRoleKeys().stream().sorted().toList(),
-                            "effectivePermissions", saved.getEffectiveStaffPermissions().stream().sorted().toList(),
-                            "securityTokenVersion", saved.getSecurityTokenVersion(),
-                            "correlationId", correlationId == null ? "" : correlationId));
+            Map<String, Object> auditMetadata = new LinkedHashMap<>(
+                    assignmentReason.auditMetadata(reasonDetails));
+            auditMetadata.putAll(Map.of(
+                    "schemaVersion", 1,
+                    "outcome", approvalRequired
+                            ? "SAFE_ROLE_CHANGES_APPLIED_PENDING_SENSITIVE_APPROVAL"
+                            : "APPLIED",
+                    "previousRoleKeys", previousRoleKeys.stream().sorted().toList(),
+                    "newRoleKeys", saved.getStaffRoleKeys().stream().sorted().toList(),
+                    "effectivePermissions", saved.getEffectiveStaffPermissions().stream().sorted().toList(),
+                    "permissionsAdded", addedPermissions,
+                    "permissionsRemoved", removedPermissions,
+                    "securityTokenVersion", saved.getSecurityTokenVersion(),
+                    "correlationId", correlationId == null ? "" : correlationId));
+            auditLogService.record(actorUser, "STAFF_ROLES_ASSIGNED", "USER", saved.getId(), auditReason,
+                    correlationId, auditMetadata);
         }
 
         if (!approvalRequired) {
@@ -340,141 +352,12 @@ public class StaffRoleService {
                         .map(StaffPermission::valueOf).collect(Collectors.toSet())),
                 permissionKeys(requestedEffectivePermissions),
                 roleVersions,
-                request.reason().trim(),
+                assignmentReason,
+                reasonDetails,
+                auditReason,
                 correlationId);
         onboardingService.issueActivationIfReady(saved);
         return assignmentResponse(saved, accessRequest.id(), accessRequest.status());
-    }
-
-    @Transactional
-    public StaffRoleAccessRequestResponse requestLedgerPermissions(
-            Long userId, BingoUserPrincipal principal, StaffLedgerPermissionRequest request,
-            String correlationId) {
-        lockSystemAdminRole();
-        User actorUser;
-        User target;
-        if (principal.getUser().getId() < userId) {
-            actorUser = userRepository.findByIdForUpdate(principal.getUser().getId())
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-            target = userRepository.findByIdForUpdate(userId)
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-        } else {
-            target = userRepository.findByIdForUpdate(userId)
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-            actorUser = userRepository.findByIdForUpdate(principal.getUser().getId())
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-        }
-        requireActiveStaff(actorUser);
-        if (actorUser.getId().equals(target.getId())) {
-            throw new ConflictException("SELF_ROLE_ASSIGNMENT_FORBIDDEN",
-                    "You cannot request exceptional ledger access for your own account");
-        }
-        if ((target.getStatus() != AccountStatus.ACTIVE && target.getStatus() != AccountStatus.PENDING)
-                || !target.isStaffIdentity()) {
-            throw new ConflictException("PROVISIONABLE_STAFF_ACCOUNT_REQUIRED",
-                    "Exceptional ledger access can only be requested for a pending or active staff account");
-        }
-        if (request.expectedSecurityTokenVersion() != target.getSecurityTokenVersion()) {
-            throw new ConflictException("STAFF_ROLE_ASSIGNMENT_VERSION_CONFLICT",
-                    "The account authorization changed while it was being edited. Refresh and try again.");
-        }
-        if (!actorUser.getEffectiveStaffPermissions().contains(ROLE_ASSIGN)) {
-            throw new AccessDeniedException("Staff role assignment permission is required");
-        }
-        Set<String> allowedPermissions = Set.of(
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE.name());
-        Set<String> requestedPermissions = Set.copyOf(request.permissions());
-        if (requestedPermissions.isEmpty() || !allowedPermissions.containsAll(requestedPermissions)) {
-            throw new ConflictException("INVALID_LEDGER_PERMISSION_REQUEST",
-                    "Only explicitly scoped ledger backfill permissions can be requested");
-        }
-        if (requestedPermissions.stream().anyMatch(target.getDirectStaffPermissionKeys()::contains)) {
-            throw new ConflictException("STAFF_LEDGER_PERMISSION_ALREADY_GRANTED",
-                    "One or more requested ledger permissions are already active");
-        }
-        requireDirectLedgerPermissionEligibility(target, target.getStaffRoleKeys(), requestedPermissions);
-        requireDelegated(actorUser, requestedPermissions.stream().sorted().toList());
-
-        Set<String> currentPermissions = target.getEffectiveStaffPermissions();
-        Set<String> proposedPermissions = new LinkedHashSet<>(currentPermissions);
-        proposedPermissions.addAll(requestedPermissions);
-        Map<String, Long> roleVersions = target.getStaffRoles().stream()
-                .collect(Collectors.toMap(StaffRole::getRoleKey, StaffRole::getVersion));
-        return accessRequestService.submitDirectPermissionRequest(
-                actorUser,
-                target,
-                target.getStaffRoleKeys(),
-                currentPermissions,
-                proposedPermissions,
-                roleVersions,
-                requestedPermissions,
-                request.reason().trim(),
-                correlationId);
-    }
-
-    @Transactional
-    public StaffRoleAssignmentResponse revokeLedgerPermission(
-            Long userId, String permissionKey, BingoUserPrincipal principal,
-            StaffLedgerPermissionRevokeRequest request, String correlationId) {
-        lockSystemAdminRole();
-        User actorUser;
-        User target;
-        if (principal.getUser().getId() < userId) {
-            actorUser = userRepository.findByIdForUpdate(principal.getUser().getId())
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-            target = userRepository.findByIdForUpdate(userId)
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-        } else {
-            target = userRepository.findByIdForUpdate(userId)
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-            actorUser = userRepository.findByIdForUpdate(principal.getUser().getId())
-                    .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Staff account not found"));
-        }
-        requireActiveStaff(actorUser);
-        if (actorUser.getId().equals(target.getId())) {
-            throw new ConflictException("SELF_ROLE_ASSIGNMENT_FORBIDDEN",
-                    "You cannot revoke exceptional ledger access from your own account");
-        }
-        if (!actorUser.getEffectiveStaffPermissions().contains(ROLE_ASSIGN)
-                || !actorUser.getEffectiveStaffPermissions().contains("ADMIN_ROLE_ASSIGN_SENSITIVE")) {
-            throw new AccessDeniedException("Sensitive staff-role assignment permission is required");
-        }
-        if ((target.getStatus() != AccountStatus.ACTIVE && target.getStatus() != AccountStatus.PENDING)
-                || !target.isStaffIdentity()) {
-            throw new ConflictException("PROVISIONABLE_STAFF_ACCOUNT_REQUIRED",
-                    "Ledger access can only be revoked for a pending or active staff account");
-        }
-        if (request.expectedSecurityTokenVersion() != target.getSecurityTokenVersion()) {
-            throw new ConflictException("STAFF_ROLE_ASSIGNMENT_VERSION_CONFLICT",
-                    "The account authorization changed while it was being edited. Refresh and try again.");
-        }
-        Set<String> allowedPermissions = Set.of(
-                StaffPermission.FINANCE_LEDGER_VIEW.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE.name());
-        if (!allowedPermissions.contains(permissionKey)) {
-            throw new ConflictException("INVALID_LEDGER_PERMISSION",
-                    "Only direct ledger permissions can be revoked");
-        }
-        StaffPermission permission = StaffPermission.valueOf(permissionKey);
-        if (!target.revokeDirectLedgerPermission(permission)) {
-            throw new ConflictException("STAFF_LEDGER_PERMISSION_NOT_GRANTED",
-                    "The requested direct ledger permission is not active");
-        }
-        User saved = userRepository.saveAndFlush(target);
-        accessRequestService.stalePendingRequests(saved, actorUser, saved.getStaffRoleKeys(),
-                saved.getEffectiveStaffPermissions(), "The target's direct ledger access changed", correlationId);
-        auditLogService.record(actorUser, "STAFF_LEDGER_PERMISSION_REVOKED", "USER", saved.getId(),
-                request.reason().trim(), correlationId, Map.of(
-                        "schemaVersion", 1,
-                        "permission", permissionKey,
-                        "securityTokenVersion", saved.getSecurityTokenVersion()));
-        return assignmentResponse(saved, null, null);
     }
 
     private StaffRole findRole(String roleKey) {
@@ -567,25 +450,4 @@ public class StaffRoleService {
         }
     }
 
-    private static void requireDirectLedgerGrantEligibility(User target, Set<String> roleKeys) {
-        requireDirectLedgerPermissionEligibility(target, roleKeys, target.getDirectStaffPermissionKeys());
-    }
-
-    private static void requireDirectLedgerPermissionEligibility(
-            User target, Set<String> roleKeys, Set<String> permissions) {
-        boolean hasFinanceOfficer = roleKeys.contains("FINANCE_OFFICER");
-        boolean hasFinanceManager = roleKeys.contains("FINANCE_MANAGER");
-        Set<String> officerPermissions = Set.of(
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE.name(),
-                StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE.name());
-        boolean invalidOfficerGrant = !hasFinanceOfficer
-                && permissions.stream().anyMatch(officerPermissions::contains);
-        boolean invalidManagerGrant = !hasFinanceManager
-                && permissions.contains(StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE.name());
-        if (invalidOfficerGrant || invalidManagerGrant) {
-            throw new ConflictException("LEDGER_PERMISSION_REQUIRES_ELIGIBLE_FINANCE_ROLE",
-                    "Revoke exceptional ledger access before removing its eligible Finance role");
-        }
-    }
 }

@@ -52,4 +52,33 @@ class StaffPermissionAuthorizationTest {
         assertThatThrownBy(() -> new BingoUserPrincipal(user).requirePermission("FINANCE_DEPOSIT_CONFIRM"))
                 .isInstanceOf(AccessDeniedException.class);
     }
+
+    @Test
+    void activeRolePermissionsAreUnionedWithoutDuplicatesAndRemovedWithTheirRole() {
+        User user = User.create("+251911000002", "Finance staff", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.STAFF, Set.of(), Instant.now());
+        StaffRole officer = new StaffRole("FINANCE_OFFICER", "Finance officer", "Preparation", true,
+                Set.of(StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.REPORT_VIEW), Instant.now());
+        StaffRole manager = new StaffRole("FINANCE_MANAGER", "Finance manager", "Approval", true,
+                Set.of(StaffPermission.FINANCE_LEDGER_VIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
+                        StaffPermission.REPORT_VIEW), Instant.now());
+
+        user.replaceStaffRoles(Set.of(officer, manager));
+        Set<String> effective = user.getEffectiveStaffPermissions();
+        assertThat(effective).contains(
+                "FINANCE_LEDGER_VIEW",
+                "FINANCE_LEDGER_BACKFILL_PREPARE",
+                "FINANCE_LEDGER_BACKFILL_APPROVE",
+                "REPORT_VIEW");
+        assertThat(effective.stream().filter("FINANCE_LEDGER_VIEW"::equals)).hasSize(1);
+
+        user.replaceStaffRoles(Set.of(officer));
+        assertThat(user.getEffectiveStaffPermissions())
+                .contains("FINANCE_LEDGER_BACKFILL_PREPARE")
+                .doesNotContain("FINANCE_LEDGER_BACKFILL_APPROVE");
+        assertThat(user.getSecurityTokenVersion()).isEqualTo(2);
+    }
 }

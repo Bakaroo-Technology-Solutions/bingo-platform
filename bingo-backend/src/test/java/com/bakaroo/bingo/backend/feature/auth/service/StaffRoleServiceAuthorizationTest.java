@@ -17,10 +17,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.StaffRoleAssignmentReason;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
-import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
@@ -42,6 +42,40 @@ import org.springframework.security.access.AccessDeniedException;
 
 class StaffRoleServiceAuthorizationTest {
     @Test
+    void roleAssignmentRejectsUnsupportedReasonBeforeAccessingAuthorizationState() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        AuditLogService audit = mock(AuditLogService.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, audit, requests);
+        User actor = principal(UserIdentityType.STAFF).getUser();
+
+        assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
+                new StaffRoleAssignmentRequest(Set.of("CUSTOMER_SUPPORT"), 0L, "TEMPORARY_ASSIGNMENT", null), null))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.BadRequestException.class)
+                .hasMessageContaining("not supported");
+
+        verifyNoInteractions(roles, users, audit, requests);
+    }
+
+    @Test
+    void roleAssignmentRequiresDetailsForOtherBeforeAuthorizationOrPersistence() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        AuditLogService audit = mock(AuditLogService.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, audit, requests);
+        User actor = principal(UserIdentityType.STAFF).getUser();
+
+        assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
+                new StaffRoleAssignmentRequest(Set.of("CUSTOMER_SUPPORT"), 0L, "OTHER", null), null))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.BadRequestException.class)
+                .hasMessageContaining("Additional details are required");
+
+        verifyNoInteractions(roles, users, audit, requests);
+    }
+
+    @Test
     void retiredLedgerRoleAssignmentsAreRejected() {
         StaffRoleRepository roles = mock(StaffRoleRepository.class);
         UserRepository users = mock(UserRepository.class);
@@ -58,7 +92,8 @@ class StaffRoleServiceAuthorizationTest {
         when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
 
         assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("LEDGER_BACKFILL_PREPARER"), 0L, "Legacy access"), null))
+                new StaffRoleAssignmentRequest(
+                        Set.of("LEDGER_BACKFILL_PREPARER"), 0L, "NEW_STAFF_ONBOARDING", null), null))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
                 .hasMessageContaining("Retired finance roles");
         verifyNoInteractions(requests);
@@ -80,63 +115,6 @@ class StaffRoleServiceAuthorizationTest {
                 .containsExactlyInAnyOrder("FINANCE_OFFICER", "CUSTOM_LEDGER_VIEW")
                 .doesNotContain(
                         "LEDGER_BACKFILL_PREPARER", "LEDGER_BACKFILL_APPROVER", "LEDGER_BACKFILL_EXECUTOR");
-    }
-
-    @Test
-    void exceptionalLedgerAccessIsRequestedSeparatelyForAnEligibleFinanceOfficer() {
-        StaffRoleRepository roles = mock(StaffRoleRepository.class);
-        UserRepository users = mock(UserRepository.class);
-        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
-        StaffRoleService service = service(roles, users, mock(AuditLogService.class), requests);
-        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
-        StaffRole officerRole = role("FINANCE_OFFICER", Set.of(StaffPermission.FINANCE_LEDGER_VIEW));
-        User actor = principal(UserIdentityType.STAFF,
-                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
-        User target = staffUser(12L);
-        target.replaceStaffRoles(Set.of(officerRole));
-        StaffRoleAccessRequestResponse pending = response(51L, "PENDING", "DIRECT_PERMISSION");
-        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
-        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
-        when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
-        when(roles.findDelegatedPermissionKeysForUser(10L))
-                .thenReturn(Set.of("FINANCE_LEDGER_BACKFILL_PREPARE"));
-        when(requests.submitDirectPermissionRequest(eq(actor), eq(target), anyCollection(), anyCollection(),
-                anyCollection(), anyMap(), anyCollection(), eq("Approved migration work"), eq("cid")))
-                .thenReturn(pending);
-
-        var result = service.requestLedgerPermissions(12L, new BingoUserPrincipal(actor),
-                new StaffLedgerPermissionRequest(Set.of("FINANCE_LEDGER_BACKFILL_PREPARE"),
-                        target.getSecurityTokenVersion(), "Approved migration work"), "cid");
-
-        assertThat(result.requestType()).isEqualTo("DIRECT_PERMISSION");
-        assertThat(target.getDirectStaffPermissionKeys()).isEmpty();
-        verify(requests).submitDirectPermissionRequest(eq(actor), eq(target), anyCollection(), anyCollection(),
-                anyCollection(), anyMap(), anyCollection(), eq("Approved migration work"), eq("cid"));
-    }
-
-    @Test
-    void removingAnEligibleFinanceRoleRequiresExceptionalGrantsToBeRevokedFirst() {
-        StaffRoleRepository roles = mock(StaffRoleRepository.class);
-        UserRepository users = mock(UserRepository.class);
-        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
-        StaffRoleService service = service(roles, users, mock(AuditLogService.class), requests);
-        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
-        StaffRole officerRole = role("FINANCE_OFFICER", Set.of(StaffPermission.FINANCE_LEDGER_VIEW));
-        User actor = principal(UserIdentityType.STAFF,
-                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
-        User target = staffUser(12L);
-        target.replaceStaffRoles(Set.of(officerRole));
-        target.grantSensitiveLedgerPermissions(Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE));
-        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
-        when(roles.findAllByRoleKeyForUpdate(Set.of())).thenReturn(List.of());
-        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
-        when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
-
-        assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of(), target.getSecurityTokenVersion(), "Role removal"), null))
-                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
-                .hasMessageContaining("Revoke exceptional ledger access");
-        verifyNoInteractions(requests);
     }
 
     @Test
@@ -230,11 +208,12 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of("ADMIN_ROLE_ASSIGN"));
 
         assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("FINANCE_MANAGER"), 0L, "Finance coverage"), null))
+                new StaffRoleAssignmentRequest(
+                        Set.of("FINANCE_MANAGER"), 0L, "RESPONSIBILITY_CHANGE", null), null))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -259,7 +238,8 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of("SUPPORT_TICKET_VIEW"));
 
         service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("CUSTOM_SUPPORT"), 0L, "Initial staff provisioning"), "cid");
+                new StaffRoleAssignmentRequest(
+                        Set.of("CUSTOM_SUPPORT"), 0L, "NEW_STAFF_ONBOARDING", null), "cid");
 
         assertThat(target.getStaffRoleKeys()).containsExactly("CUSTOM_SUPPORT");
         assertThat(target.getStatus()).isEqualTo(AccountStatus.PENDING);
@@ -287,12 +267,12 @@ class StaffRoleServiceAuthorizationTest {
 
         for (User target : invalidTargets) {
             assertThatThrownBy(() -> service.assignRoles(target.getId(), new BingoUserPrincipal(actor),
-                    new StaffRoleAssignmentRequest(Set.of(), 0L, "Initial role provisioning"), null))
+                    new StaffRoleAssignmentRequest(Set.of(), 0L, "NEW_STAFF_ONBOARDING", null), null))
                     .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
                     .hasMessageContaining("pending or active staff account");
         }
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -317,18 +297,21 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of(
                 "FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"));
         when(requests.submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(), eq("Finance coverage"), eq("cid")))
+                anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
                 .thenReturn(pending);
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("FINANCE_MANAGER"), 0L, "Finance coverage"), "cid");
+                new StaffRoleAssignmentRequest(
+                        Set.of("FINANCE_MANAGER"), 0L, "RESPONSIBILITY_CHANGE", null), "cid");
 
         assertThat(result.accessRequestId()).isEqualTo(41L);
         assertThat(result.accessRequestStatus()).isEqualTo("PENDING");
         assertThat(target.getStaffRoleKeys()).isEmpty();
         verify(users, never()).saveAndFlush(any(User.class));
         verify(requests).submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(), eq("Finance coverage"), eq("cid"));
+                anyCollection(), anyCollection(), anyCollection(), anyMap(),
+                eq(StaffRoleAssignmentReason.RESPONSIBILITY_CHANGE), eq(null),
+                eq("Change in job responsibilities"), eq("cid"));
         verifyNoInteractions(audit);
     }
 
@@ -356,12 +339,12 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L))
                 .thenReturn(Set.of("FINANCE_DEPOSIT_CONFIRM"));
         when(requests.submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(), eq("Finance coverage"), eq("cid")))
+                anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
                 .thenReturn(pending);
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
                 new StaffRoleAssignmentRequest(
-                        Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_MANAGER"), 1L, "Finance coverage"), "cid");
+                        Set.of("CUSTOM_FINANCE_VIEW", "FINANCE_MANAGER"), 1L, "RESPONSIBILITY_CHANGE", null), "cid");
 
         assertThat(result.accessRequestId()).isEqualTo(42L);
         assertThat(result.accessRequestStatus()).isEqualTo("PENDING");
@@ -384,11 +367,11 @@ class StaffRoleServiceAuthorizationTest {
         when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
 
         assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("SYSTEM_ADMIN"), 0L, "Bootstrap"), null))
+                new StaffRoleAssignmentRequest(Set.of("SYSTEM_ADMIN"), 0L, "NEW_STAFF_ONBOARDING", null), null))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -406,11 +389,12 @@ class StaffRoleServiceAuthorizationTest {
         when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
 
         assertThatThrownBy(() -> service.assignRoles(10L, new BingoUserPrincipal(actor),
-                new StaffRoleAssignmentRequest(Set.of("SYSTEM_ADMIN"), 0L, "Self-escalation test"), null))
+                new StaffRoleAssignmentRequest(
+                        Set.of("SYSTEM_ADMIN"), 0L, "ACCESS_CORRECTION", null), null))
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
                 .hasMessageContaining("cannot change your own");
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -445,14 +429,10 @@ class StaffRoleServiceAuthorizationTest {
     }
 
     private static StaffRoleAccessRequestResponse response(Long id, String status) {
-        return response(id, status, "ROLE_ASSIGNMENT");
-    }
-
-    private static StaffRoleAccessRequestResponse response(Long id, String status, String requestType) {
         return new StaffRoleAccessRequestResponse(id, 0, 12L, "Target", "target@example.test",
-                List.of(), List.of(), List.of("FINANCE_MANAGER"), requestType, List.of(), List.of(),
+                List.of(), List.of(), List.of("FINANCE_MANAGER"), List.of(),
                 List.of("FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"),
-                10L, "Actor", null, null, "Finance coverage", status,
+                10L, "Actor", null, null, "Finance coverage", null, null, status,
                 Instant.now(), null, null, null, null, null);
     }
 
