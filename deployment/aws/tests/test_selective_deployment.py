@@ -601,7 +601,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('MYSQL_SSL_MODE: VERIFY_IDENTITY', workflow)
         self.assertIn("MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false'", workflow)
         self.assertIn('bingo-deploy-shared-host', workflow)
-        self.assertIn('bingo-pr-osv-', workflow)
+        self.assertNotIn('pull_request:', workflow)
         self.assertNotIn('APP_GAME_PAYOUTS_ENABLED', workflow)
         self.assertNotIn('Require payouts enabled before production promotion', workflow)
         self.assertNotIn("refs/heads/main", workflow)

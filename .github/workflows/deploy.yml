@@ -5,10 +5,6 @@ on:
     branches:
       - develop
       - release
-  pull_request:
-    branches:
-      - develop
-      - release
   workflow_dispatch:
     inputs:
       target:
@@ -26,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('bingo-pr-osv-{0}', github.event.pull_request.number) || 'bingo-deploy-shared-host' }}
+  group: bingo-deploy-shared-host
   cancel-in-progress: false
 
 jobs:
@@ -141,9 +137,8 @@ jobs:
     name: Scan repository dependencies with OSV
     needs: detect-changes
     if: >-
-      always() &&
-      (github.event_name == 'pull_request' ||
-      (needs.detect-changes.result == 'success' && needs.detect-changes.outputs.any == 'true'))
+      needs.detect-changes.result == 'success' &&
+      needs.detect-changes.outputs.any == 'true'
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.7.1
     with:
       scan-args: |-
