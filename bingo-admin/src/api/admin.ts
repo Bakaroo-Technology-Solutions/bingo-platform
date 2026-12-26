@@ -770,6 +770,7 @@ export interface UserSummaryResponse {
   identityType: "STAFF" | "PLAYER" | "MIGRATION_HOLD";
   onboardingState: "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION" | "ACTIVE" | "SUSPENDED" | "DISABLED";
   staffRoles: string[];
+  directStaffPermissions?: string[];
   effectivePermissions: string[];
   securityTokenVersion: number;
   status: string;
@@ -3052,6 +3053,8 @@ export interface StaffRoleAccessRequestResponse {
   previousRoleKeys: string[];
   expectedRoleKeys: string[];
   proposedRoleKeys: string[];
+  requestType: "ROLE_ASSIGNMENT" | "DIRECT_PERMISSION";
+  requestedDirectPermissions: string[];
   previousPermissions: string[];
   proposedPermissions: string[];
   requesterUserId: number;
@@ -3089,6 +3092,29 @@ export async function staffPermissions() {
 
 export async function staffRoleAccessRequests() {
   const { data } = await http.get<StaffRoleAccessRequestResponse[]>("/api/v1/admin/roles/access-requests");
+  return data;
+}
+
+export async function requestStaffLedgerPermissions(
+  userId: number,
+  request: { expectedSecurityTokenVersion: number; permissions: string[]; reason: string },
+) {
+  const { data } = await http.post<StaffRoleAccessRequestResponse>(
+    `/api/v1/admin/roles/users/${userId}/ledger-permissions`,
+    request,
+  );
+  return data;
+}
+
+export async function revokeStaffLedgerPermission(
+  userId: number,
+  permissionKey: string,
+  request: { expectedSecurityTokenVersion: number; reason: string },
+) {
+  const { data } = await http.post<StaffRoleAssignmentResponse>(
+    `/api/v1/admin/roles/users/${userId}/ledger-permissions/${permissionKey}/revoke`,
+    request,
+  );
   return data;
 }
 

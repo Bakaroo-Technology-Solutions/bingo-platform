@@ -21,10 +21,10 @@ class StaffRbacMigrationSafetyCallbackTest {
 
     @Test
     void registersPreflightAndPostValidationForStaffRbacMigrations() {
-        for (String version : Set.of("156", "158", "160", "162", "164", "165")) {
+        for (String version : Set.of("156", "158", "160", "162", "164", "165", "166")) {
             assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context(version))).isTrue();
         }
-        for (String version : Set.of("158", "160", "162", "164", "165")) {
+        for (String version : Set.of("158", "160", "162", "164", "165", "166")) {
             assertThat(callback.supports(Event.AFTER_EACH_MIGRATE, context(version))).isTrue();
         }
         assertThat(callback.supports(Event.BEFORE_EACH_MIGRATE, context("163"))).isFalse();

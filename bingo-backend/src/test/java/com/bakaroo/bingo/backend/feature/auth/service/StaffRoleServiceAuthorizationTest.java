@@ -20,6 +20,7 @@ import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
@@ -39,6 +40,86 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 
 class StaffRoleServiceAuthorizationTest {
+    @Test
+    void retiredLedgerRoleAssignmentsAreRejected() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, mock(AuditLogService.class), requests);
+        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
+        StaffRole retired = role("LEDGER_BACKFILL_PREPARER", Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE));
+        User actor = principal(UserIdentityType.STAFF,
+                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
+        User target = staffUser(12L);
+        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
+        when(roles.findAllByRoleKeyForUpdate(Set.of("LEDGER_BACKFILL_PREPARER"))).thenReturn(List.of(retired));
+        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
+        when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
+
+        assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
+                new StaffRoleAssignmentRequest(Set.of("LEDGER_BACKFILL_PREPARER"), 0L, "Legacy access"), null))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
+                .hasMessageContaining("Retired finance roles");
+        verifyNoInteractions(requests);
+    }
+
+    @Test
+    void exceptionalLedgerAccessIsRequestedSeparatelyForAnEligibleFinanceOfficer() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, mock(AuditLogService.class), requests);
+        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
+        StaffRole officerRole = role("FINANCE_OFFICER", Set.of(StaffPermission.FINANCE_LEDGER_VIEW));
+        User actor = principal(UserIdentityType.STAFF,
+                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
+        User target = staffUser(12L);
+        target.replaceStaffRoles(Set.of(officerRole));
+        StaffRoleAccessRequestResponse pending = response(51L, "PENDING", "DIRECT_PERMISSION");
+        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
+        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
+        when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
+        when(roles.findDelegatedPermissionKeysForUser(10L))
+                .thenReturn(Set.of("FINANCE_LEDGER_BACKFILL_PREPARE"));
+        when(requests.submitDirectPermissionRequest(eq(actor), eq(target), anyCollection(), anyCollection(),
+                anyCollection(), anyMap(), anyCollection(), eq("Approved migration work"), eq("cid")))
+                .thenReturn(pending);
+
+        var result = service.requestLedgerPermissions(12L, new BingoUserPrincipal(actor),
+                new StaffLedgerPermissionRequest(Set.of("FINANCE_LEDGER_BACKFILL_PREPARE"),
+                        target.getSecurityTokenVersion(), "Approved migration work"), "cid");
+
+        assertThat(result.requestType()).isEqualTo("DIRECT_PERMISSION");
+        assertThat(target.getDirectStaffPermissionKeys()).isEmpty();
+        verify(requests).submitDirectPermissionRequest(eq(actor), eq(target), anyCollection(), anyCollection(),
+                anyCollection(), anyMap(), anyCollection(), eq("Approved migration work"), eq("cid"));
+    }
+
+    @Test
+    void removingAnEligibleFinanceRoleRequiresExceptionalGrantsToBeRevokedFirst() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        UserRepository users = mock(UserRepository.class);
+        StaffRoleAccessRequestService requests = mock(StaffRoleAccessRequestService.class);
+        StaffRoleService service = service(roles, users, mock(AuditLogService.class), requests);
+        StaffRole systemAdmin = role("SYSTEM_ADMIN", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN));
+        StaffRole officerRole = role("FINANCE_OFFICER", Set.of(StaffPermission.FINANCE_LEDGER_VIEW));
+        User actor = principal(UserIdentityType.STAFF,
+                role("CUSTOM_ROLE_MANAGER", Set.of(StaffPermission.ADMIN_ROLE_ASSIGN))).getUser();
+        User target = staffUser(12L);
+        target.replaceStaffRoles(Set.of(officerRole));
+        target.grantSensitiveLedgerPermissions(Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE));
+        when(roles.findByRoleKeyForUpdate("SYSTEM_ADMIN")).thenReturn(Optional.of(systemAdmin));
+        when(roles.findAllByRoleKeyForUpdate(Set.of())).thenReturn(List.of());
+        when(users.findByIdForUpdate(10L)).thenReturn(Optional.of(actor));
+        when(users.findByIdForUpdate(12L)).thenReturn(Optional.of(target));
+
+        assertThatThrownBy(() -> service.assignRoles(12L, new BingoUserPrincipal(actor),
+                new StaffRoleAssignmentRequest(Set.of(), target.getSecurityTokenVersion(), "Role removal"), null))
+                .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
+                .hasMessageContaining("Revoke exceptional ledger access");
+        verifyNoInteractions(requests);
+    }
+
     @Test
     void changingCustomRolePermissionsRevokesEveryAssigneesTokenVersion() {
         StaffRoleRepository roles = mock(StaffRoleRepository.class);
@@ -345,8 +426,12 @@ class StaffRoleServiceAuthorizationTest {
     }
 
     private static StaffRoleAccessRequestResponse response(Long id, String status) {
+        return response(id, status, "ROLE_ASSIGNMENT");
+    }
+
+    private static StaffRoleAccessRequestResponse response(Long id, String status, String requestType) {
         return new StaffRoleAccessRequestResponse(id, 0, 12L, "Target", "target@example.test",
-                List.of(), List.of(), List.of("FINANCE_MANAGER"), List.of(),
+                List.of(), List.of(), List.of("FINANCE_MANAGER"), requestType, List.of(), List.of(),
                 List.of("FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"),
                 10L, "Actor", null, null, "Finance coverage", status,
                 Instant.now(), null, null, null, null, null);

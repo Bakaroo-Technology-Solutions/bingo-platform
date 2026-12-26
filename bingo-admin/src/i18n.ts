@@ -649,9 +649,6 @@ const displayRoleLabels: Record<string, string> = {
   GAME_OPERATOR: "Game Operator",
   FINANCE_OFFICER: "Finance Officer",
   FINANCE_MANAGER: "Finance Manager",
-  LEDGER_BACKFILL_PREPARER: "Ledger Backfill Preparer",
-  LEDGER_BACKFILL_APPROVER: "Ledger Backfill Approver",
-  LEDGER_BACKFILL_EXECUTOR: "Ledger Backfill Executor",
   PAYMENT_GATEWAY_OPERATOR: "Payment Gateway Operator",
   CUSTOMER_SUPPORT: "Customer Support",
   COMMUNICATIONS_MANAGER: "Communications Manager",
@@ -660,11 +657,8 @@ const displayRoleLabels: Record<string, string> = {
 };
 
 const displayRoleDescriptions: Record<string, string> = {
-  FINANCE_OFFICER: "Review deposits and withdrawals, record and verify deposit evidence, prepare transactions, investigate wallet activity, review claims, and view financial reports.",
-  FINANCE_MANAGER: "Independently approve financial transactions and claims, manage financial policies, and review reports.",
-  LEDGER_BACKFILL_PREPARER: "Preview evidence and prepare an immutable ledger backfill plan.",
-  LEDGER_BACKFILL_APPROVER: "Independently approve a prepared ledger backfill plan with reconciliation evidence.",
-  LEDGER_BACKFILL_EXECUTOR: "Execute an independently approved ledger backfill plan.",
+  FINANCE_OFFICER: "Review deposits and withdrawals, record and verify deposit evidence, prepare transactions, investigate wallet activity, review claims, and view financial reports and the ledger. Exceptional ledger backfill access is separately approved.",
+  FINANCE_MANAGER: "Independently approve financial transactions and claims, manage financial policies, and review reports and the ledger. Ledger backfill approval requires separately approved exceptional access.",
 };
 
 export function translateAdminStatus(value: string, t: (key: string) => string) {

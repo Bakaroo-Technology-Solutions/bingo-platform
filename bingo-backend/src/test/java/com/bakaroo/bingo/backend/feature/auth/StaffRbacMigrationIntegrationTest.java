@@ -270,9 +270,149 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         execute("drop table staff_rbac_migration_evidence");
         flyway(null).repair();
 
+        flyway("165").migrate();
+        long ledgerOnlyUserId = insertStaffIdentity("ledger-only-rbac@example.test");
+        long financeOfficerUserId = insertStaffIdentity("ledger-officer@example.test");
+        long financeManagerUserId = insertStaffIdentity("ledger-manager@example.test");
+        long financeExecutorUserId = insertStaffIdentity("ledger-executor@example.test");
+        long oldLedgerTokenVersion = jdbc.queryForObject(
+                "select security_token_version from users where id=?", Long.class, financeOfficerUserId);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'LEDGER_BACKFILL_PREPARER')",
+                ledgerOnlyUserId);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'CUSTOMER_SUPPORT')",
+                ledgerOnlyUserId);
+        jdbc.update("""
+                insert into staff_roles
+                    (role_key, display_name, description, system_protected, active, version, created_at, updated_at)
+                values ('CUSTOM_LEDGER_READER', 'Custom ledger reader', 'Read-only custom access',
+                        false, true, 0, current_timestamp(6), current_timestamp(6))
+                """);
+        jdbc.update("""
+                insert into staff_role_permissions (role_key, permission_key)
+                values ('CUSTOM_LEDGER_READER', 'FINANCE_LEDGER_VIEW')
+                """);
+        jdbc.update("""
+                insert into staff_role_delegation_permissions (role_key, permission_key, created_at)
+                values ('CUSTOM_LEDGER_READER', 'FINANCE_LEDGER_VIEW', current_timestamp(6))
+                """);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'CUSTOM_LEDGER_READER')",
+                ledgerOnlyUserId);
+        jdbc.update("""
+                insert into user_staff_roles (user_id, role_key)
+                values (?, 'FINANCE_OFFICER'), (?, 'LEDGER_BACKFILL_PREPARER'),
+                       (?, 'FINANCE_MANAGER'), (?, 'LEDGER_BACKFILL_APPROVER'),
+                       (?, 'FINANCE_OFFICER'), (?, 'LEDGER_BACKFILL_EXECUTOR')
+                """, financeOfficerUserId, financeOfficerUserId,
+                financeManagerUserId, financeManagerUserId,
+                financeExecutorUserId, financeExecutorUserId);
+        jdbc.update("""
+                insert into staff_role_access_requests
+                    (target_user_id, requester_user_id, status, request_version,
+                     expected_security_token_version, previous_role_keys, expected_role_keys,
+                     proposed_role_keys, previous_permissions, expected_permissions,
+                     proposed_permissions, role_versions, reason, submitted_at)
+                values (?, ?, 'PENDING', 0, 0, json_array(), json_array(),
+                        json_array('LEDGER_BACKFILL_PREPARER'), json_array(), json_array(),
+                        json_array('FINANCE_LEDGER_BACKFILL_PREPARE'), json_object(),
+                        'Legacy pending ledger access', current_timestamp(6))
+                """, ledgerOnlyUserId, fixture.admin().id());
+        String preMigrationLedgerToken =
+                jwtService.generateToken(users.findById(financeOfficerUserId).orElseThrow());
+
+        execute("create table user_staff_permission_grants (user_id bigint not null primary key)");
+        RuntimeException partialV166Failure = assertThrows(RuntimeException.class, () -> flyway(null).migrate());
+        assertThat(causeMessages(partialV166Failure)).contains("partial V166 DDL exists");
+        assertNoSuccessfulMigration("166");
+        execute("drop table user_staff_permission_grants");
+        flyway(null).repair();
+
         flyway(null).migrate();
         assertMigrationEvidence(fixture);
         assertDoesNotThrow(this::validateProductionStartup);
+        assertThat(jdbc.queryForList(
+                "select role_key from staff_roles where system_protected=true", String.class))
+                .containsExactlyInAnyOrder(
+                        "SYSTEM_ADMIN", "GAME_OPERATOR", "CUSTOMER_SUPPORT", "FINANCE_OFFICER",
+                        "FINANCE_MANAGER", "PAYMENT_GATEWAY_OPERATOR", "COMMUNICATIONS_MANAGER", "AUDITOR");
+        assertThat(jdbc.queryForObject(
+                "select count(*) from staff_roles where system_protected=true and active=true",
+                Integer.class)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from staff_roles
+                where role_key in (
+                    'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR',
+                    'FINANCE_LEDGER_PREPARER', 'FINANCE_LEDGER_APPROVER', 'FINANCE_LEDGER_EXECUTOR'
+                ) and (system_protected=true or active=true)
+                """, Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_roles
+                where role_key in (
+                    'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR',
+                    'FINANCE_LEDGER_PREPARER', 'FINANCE_LEDGER_APPROVER', 'FINANCE_LEDGER_EXECUTOR'
+                )
+                """, Integer.class)).isZero();
+        assertThat(jdbc.queryForList("""
+                select permission_key from user_staff_permission_grants
+                where user_id=? order by permission_key
+                """, String.class, financeOfficerUserId))
+                .containsExactly("FINANCE_LEDGER_BACKFILL_PREPARE", "FINANCE_LEDGER_BACKFILL_PREVIEW");
+        assertThat(jdbc.queryForList("""
+                select permission_key from user_staff_permission_grants
+                where user_id=? order by permission_key
+                """, String.class, financeManagerUserId))
+                .containsExactly("FINANCE_LEDGER_BACKFILL_APPROVE");
+        assertThat(jdbc.queryForList("""
+                select permission_key from user_staff_permission_grants
+                where user_id=? order by permission_key
+                """, String.class, financeExecutorUserId))
+                .containsExactly("FINANCE_LEDGER_BACKFILL_EXECUTE");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_roles
+                where user_id=? and role_key in ('FINANCE_OFFICER', 'FINANCE_MANAGER')
+                """, Integer.class, ledgerOnlyUserId)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select migration_outcome from staff_ledger_role_consolidation_impact
+                where migration_version='166' and user_id=?
+                """, String.class, ledgerOnlyUserId)).isEqualTo("APPROVAL_REQUIRED");
+        assertThat(jdbc.queryForObject("""
+                select review_status_at_capture from staff_ledger_role_consolidation_impact
+                where migration_version='166' and user_id=?
+                """, String.class, ledgerOnlyUserId)).isEqualTo("OPEN");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from staff_ledger_role_consolidation_impact
+                where migration_version='166' and user_id=?
+                  and json_contains(recommended_finance_roles, json_quote('FINANCE_OFFICER'))
+                  and json_length(additional_permissions) > 0
+                """, Integer.class, ledgerOnlyUserId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_roles
+                where user_id=? and role_key='CUSTOM_LEDGER_READER'
+                """, Integer.class, ledgerOnlyUserId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from staff_roles
+                where role_key='CUSTOM_LEDGER_READER' and active=true and system_protected=false
+                """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from staff_role_access_requests
+                where target_user_id=? and status='STALE'
+                """, Integer.class, ledgerOnlyUserId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select json_length(requested_direct_permissions) from staff_role_access_requests
+                where target_user_id=?
+                """, Integer.class, ledgerOnlyUserId)).isZero();
+        assertThat(jdbc.queryForObject(
+                "select security_token_version from users where id=?", Long.class, financeOfficerUserId))
+                .isEqualTo(oldLedgerTokenVersion + 1);
+        assertThat(jdbc.queryForList("""
+                select permission_key from staff_role_permissions
+                where permission_key in (
+                    'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                    'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                )
+                """, String.class)).isEmpty();
+        mockMvc.perform(get("/api/v1/admin/roles")
+                        .header("Authorization", "Bearer " + preMigrationLedgerToken))
+                .andExpect(status().isUnauthorized());
         assertThat(jdbc.queryForObject("""
                 select count(*)
                 from staff_financial_permission_migration_impact
@@ -321,12 +461,80 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         String freshToken = login.path("accessToken").asText();
         mockMvc.perform(get("/api/v1/admin/dashboard/metrics").header("Authorization", "Bearer " + freshToken))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/api/v1/admin/roles").header("Authorization", "Bearer " + freshToken))
-                .andExpect(status().isOk());
+        String rolesJson = mockMvc.perform(
+                        get("/api/v1/admin/roles").header("Authorization", "Bearer " + freshToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode rolesResponse = objectMapper.readTree(rolesJson);
+        assertThat(rolesResponse.toString())
+                .contains("SYSTEM_ADMIN", "FINANCE_OFFICER", "FINANCE_MANAGER")
+                .doesNotContain(
+                        "LEDGER_BACKFILL_PREPARER", "LEDGER_BACKFILL_APPROVER", "LEDGER_BACKFILL_EXECUTOR",
+                        "FINANCE_LEDGER_PREPARER", "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
 
         long replacementAdminId = insertStaffIdentity("replacement-admin@example.test");
         jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'SYSTEM_ADMIN')",
                 replacementAdminId);
+        String replacementAdminToken =
+                jwtService.generateToken(users.findById(replacementAdminId).orElseThrow());
+        long tokenBeforeExceptionalRequest = jdbc.queryForObject(
+                "select security_token_version from users where id=?", Long.class, financeOfficerUserId);
+        String ledgerRequestJson = objectMapper.writeValueAsString(Map.of(
+                "permissions", List.of("FINANCE_LEDGER_BACKFILL_EXECUTE"),
+                "expectedSecurityTokenVersion", tokenBeforeExceptionalRequest,
+                "reason", "Approved backfill execution coverage"));
+        String ledgerRequestBody = mockMvc.perform(post(
+                                "/api/v1/admin/roles/users/" + financeOfficerUserId + "/ledger-permissions")
+                        .header("Authorization", "Bearer " + freshToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ledgerRequestJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.requestType").value("DIRECT_PERMISSION"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        long ledgerRequestId = objectMapper.readTree(ledgerRequestBody).path("id").asLong();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_permission_grants
+                where user_id=? and permission_key='FINANCE_LEDGER_BACKFILL_EXECUTE'
+                """, Integer.class, financeOfficerUserId)).isZero();
+        String approvalJson = objectMapper.writeValueAsString(Map.of(
+                "expectedRequestVersion", 0,
+                "reason", "Independent review completed"));
+        mockMvc.perform(post("/api/v1/admin/roles/access-requests/" + ledgerRequestId + "/approve")
+                        .header("Authorization", "Bearer " + freshToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(approvalJson))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/admin/roles/access-requests/" + ledgerRequestId + "/approve")
+                        .header("Authorization", "Bearer " + replacementAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(approvalJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.requestType").value("DIRECT_PERMISSION"));
+        long tokenAfterExceptionalApproval = jdbc.queryForObject(
+                "select security_token_version from users where id=?", Long.class, financeOfficerUserId);
+        assertThat(tokenAfterExceptionalApproval).isEqualTo(tokenBeforeExceptionalRequest + 1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_permission_grants
+                where user_id=? and permission_key='FINANCE_LEDGER_BACKFILL_EXECUTE'
+                """, Integer.class, financeOfficerUserId)).isEqualTo(1);
+        String revokeJson = objectMapper.writeValueAsString(Map.of(
+                "expectedSecurityTokenVersion", tokenAfterExceptionalApproval,
+                "reason", "Backfill execution window closed"));
+        mockMvc.perform(post("/api/v1/admin/roles/users/" + financeOfficerUserId
+                                + "/ledger-permissions/FINANCE_LEDGER_BACKFILL_EXECUTE/revoke")
+                        .header("Authorization", "Bearer " + replacementAdminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(revokeJson))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                select count(*) from user_staff_permission_grants
+                where user_id=? and permission_key='FINANCE_LEDGER_BACKFILL_EXECUTE'
+                """, Integer.class, financeOfficerUserId)).isZero();
+        assertThat(jdbc.queryForObject(
+                "select security_token_version from users where id=?", Long.class, financeOfficerUserId))
+                .isEqualTo(tokenAfterExceptionalApproval + 1);
         jdbc.update("delete from user_staff_roles where user_id=? and role_key='SYSTEM_ADMIN'",
                 fixture.admin().id());
         assertDoesNotThrow(this::runStartupValidation);

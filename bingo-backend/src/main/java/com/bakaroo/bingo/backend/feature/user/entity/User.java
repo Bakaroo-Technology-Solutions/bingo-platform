@@ -140,6 +140,12 @@ public class User {
             inverseJoinColumns = @JoinColumn(name = "role_key"))
     private Set<StaffRole> staffRoles = new LinkedHashSet<>();
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_staff_permission_grants", joinColumns = @JoinColumn(name = "user_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "permission_key", nullable = false, length = 80)
+    private Set<StaffPermission> directStaffPermissions = new LinkedHashSet<>();
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -463,20 +469,57 @@ public class User {
         return staffRoles;
     }
 
+    public Set<StaffPermission> getDirectStaffPermissions() {
+        return Set.copyOf(directStaffPermissions);
+    }
+
+    public Set<String> getDirectStaffPermissionKeys() {
+        return directStaffPermissions.stream()
+                .map(StaffPermission::name)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
     public Set<String> getStaffRoleKeys() {
         return staffRoles.stream().map(StaffRole::getRoleKey).collect(Collectors.toUnmodifiableSet());
     }
 
     public Set<String> getEffectiveStaffPermissions() {
-        return staffRoles.stream()
+        Set<String> permissions = staffRoles.stream()
                 .filter(StaffRole::isActive)
                 .flatMap(role -> role.getPermissions().stream())
                 .map(StaffPermission::name)
-                .collect(Collectors.toUnmodifiableSet());
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        directStaffPermissions.stream()
+                .map(StaffPermission::name)
+                .forEach(permissions::add);
+        return Set.copyOf(permissions);
     }
 
     public boolean hasStaffPermission(StaffPermission permission) {
         return isStaffIdentity() && getEffectiveStaffPermissions().contains(permission.name());
+    }
+
+    public boolean grantSensitiveLedgerPermissions(Set<StaffPermission> permissions) {
+        if (!isStaffIdentity() || permissions == null || permissions.isEmpty()
+                || permissions.stream().anyMatch(permission -> !isSensitiveLedgerPermission(permission))) {
+            throw new IllegalArgumentException("Only exceptional ledger permissions may be granted directly to staff.");
+        }
+        boolean changed = directStaffPermissions.addAll(permissions);
+        if (changed) {
+            revokeSecurityTokens();
+        }
+        return changed;
+    }
+
+    public boolean revokeDirectLedgerPermission(StaffPermission permission) {
+        if (!isLedgerDirectPermission(permission)) {
+            throw new IllegalArgumentException("Only direct ledger permissions may be revoked.");
+        }
+        boolean changed = directStaffPermissions.remove(permission);
+        if (changed) {
+            revokeSecurityTokens();
+        }
+        return changed;
     }
 
     public void replaceStaffRoles(Set<StaffRole> staffRoles) {
@@ -488,6 +531,17 @@ public class User {
             this.staffRoles = new LinkedHashSet<>(staffRoles);
             revokeSecurityTokens();
         }
+    }
+
+    private static boolean isSensitiveLedgerPermission(StaffPermission permission) {
+        return permission == StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW
+                || permission == StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE
+                || permission == StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE
+                || permission == StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE;
+    }
+
+    private static boolean isLedgerDirectPermission(StaffPermission permission) {
+        return permission == StaffPermission.FINANCE_LEDGER_VIEW || isSensitiveLedgerPermission(permission);
     }
 
     public Instant getCreatedAt() {

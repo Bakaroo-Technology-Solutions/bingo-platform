@@ -28,7 +28,7 @@ class TransactionalStaffAuthorizationServiceTest {
         when(user.getId()).thenReturn(73L);
         when(user.getSecurityTokenVersion()).thenReturn(4L);
         stubActorRow("STAFF", "ACTIVE", 4L);
-        when(jdbc.queryForList(anyString(), eq(String.class), eq(73L)))
+        when(jdbc.queryForList(anyString(), eq(String.class), eq(73L), eq(73L)))
                 .thenReturn(List.of("NOTIFICATION_BROADCAST_MANAGE"));
 
         assertEquals(
@@ -46,7 +46,7 @@ class TransactionalStaffAuthorizationServiceTest {
         assertThrows(AccessDeniedException.class,
                 () -> service.requireCurrentPermission(new BingoUserPrincipal(user), "FINANCE_DEPOSIT_CONFIRM"));
 
-        verify(jdbc, never()).queryForList(anyString(), eq(String.class), eq(73L));
+        verify(jdbc, never()).queryForList(anyString(), eq(String.class), eq(73L), eq(73L));
     }
 
     private void stubActorRow(String identityType, String status, long tokenVersion) throws Exception {

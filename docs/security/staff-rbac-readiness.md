@@ -2,11 +2,11 @@
 
 ## Recommendation
 
-**Not ready for production rollout.** The database-backed role catalog, explicit staff/player identity, permission propagation, and permission enforcement across the reviewed Admin surfaces are implemented. `V156` maps only the exact, eligible designated legacy administrator and unambiguous SUPPORT-only staff from the `V153` snapshot; other ADMIN, conflicting, and ledger identities remain held for explicit review. `V158` adds migration reconciliation and fail-closed checks; `V164` adds explicit one-time initial administrator provisioning, durable authorization evidence, expired-invitation recovery, and a one-time initial dual-control marker. The previous migration rehearsal passed before V164, but the new migration and bootstrap/recovery path have not yet been rehearsed on MySQL. The live designated account has also not been verified and complete endpoint coverage remains a release gate. Do not enable production permission-only enforcement until those gates are closed.
+**Not ready for production rollout.** The database-backed role catalog, explicit staff/player identity, permission propagation, and permission enforcement across the reviewed Admin surfaces are implemented. `V156` maps only the exact, eligible designated legacy administrator and unambiguous SUPPORT-only staff from the `V153` snapshot; other ADMIN, conflicting, and ledger identities remain held for explicit review. `V158` adds migration reconciliation and fail-closed checks; `V164` adds explicit one-time initial administrator provisioning, durable authorization evidence, expired-invitation recovery, and a one-time initial dual-control marker. `V166` implements ledger-role retirement, narrow migration of already-held direct permissions, and immutable account-impact evidence. The current V166 migration and MySQL restart/rehearsal remain release gates; production account impact is unknown because no production inventory was read. Do not apply or deploy to production without the required approvals.
 
 ## Permission model
 
-System role templates are seeded by `V152__introduce_staff_permission_roles.sql` and mirrored by `StaffRoleTemplate`. `V154` adds the dedicated system-health permission to `SYSTEM_ADMIN`; `V155` grants report visibility to operational templates. The protected `SYSTEM_ADMIN` mapping must equal its 24-permission application template; it does not receive financial transaction or accounting-maintenance permissions. Initial production bootstrap is disabled by default, accepts one new identity only on an empty fresh database, and records its independently authorized completion in V164. It does not promote existing accounts or run again on restarts.
+System role templates are seeded by `V152__introduce_staff_permission_roles.sql` and mirrored by `StaffRoleTemplate`. `V154` adds the dedicated system-health permission to `SYSTEM_ADMIN`; `V155` grants report visibility to operational templates. Exactly eight predefined protected system roles remain active; legitimate user-created custom roles are separate and preserved. The protected `SYSTEM_ADMIN` mapping must equal its 24-permission application template; it does not receive financial transaction or accounting-maintenance permissions. Initial production bootstrap is disabled by default, accepts one new identity only on an empty fresh database, and records its independently authorized completion in V164. It does not promote existing accounts or run again on restarts.
 
 The deployment validator and bootstrap runner both reject production bootstrap,
 recovery, and recipient-list settings in the `test` lane. QA accounts use the
@@ -17,24 +17,28 @@ disabled and do not configure `ADMIN_BOOTSTRAP_EMAILS`.
 |---|---|
 | `SYSTEM_ADMIN` | Staff/role administration, audit, player-app and scheduler administration |
 | `GAME_OPERATOR` | Session and room operations, game policies, ticket lookup, claim review |
-| `FINANCE_OFFICER` | Deposit evidence/verification and approval preparation, withdrawal preparation, transfer and ledger viewing |
-| `FINANCE_APPROVER` | Deposit and withdrawal confirmation/rejection, claim review/approval/rejection |
-| `FINANCE_POLICY_MANAGER` | Financial policy and prize-credit controls without transaction approval |
-| `FINANCE_LEDGER_PREPARER` | Ledger viewing, read-only backfill preview, and plan preparation |
-| `FINANCE_LEDGER_APPROVER` | Ledger viewing and independent backfill-plan approval |
-| `FINANCE_LEDGER_EXECUTOR` | Ledger viewing and approved-plan execution |
-| `PAYMENT_GATEWAY_OPERATOR` | Gateway providers, receiving accounts, devices, payments, exceptions and reconciliation |
 | `CUSTOMER_SUPPORT` | Player/session/ticket viewing, ticket responses/resolution, reward-grant viewing and scoped reports |
+| `FINANCE_OFFICER` | Deposit evidence/verification and approval preparation, withdrawal preparation, transfer and ledger viewing |
+| `FINANCE_MANAGER` | Independent financial transaction and claim approvals, financial policy management, and ledger viewing |
+| `PAYMENT_GATEWAY_OPERATOR` | Gateway providers, receiving accounts, devices, payments, exceptions and reconciliation |
 | `COMMUNICATIONS_MANAGER` | Notification activity, templates, rules, broadcasts, retries and report viewing |
 | `AUDITOR` | Read-only finance, gateway payment, report and audit access |
 
-Custom roles use the same permission catalog. Sensitive permission grants require `ADMIN_ROLE_ASSIGN_SENSITIVE`; protected system roles cannot be edited or deactivated.
+`FINANCE_OFFICER` and `FINANCE_MANAGER` both receive normal ledger viewing only. Neither role template grants exceptional backfill permissions. Finance Officers are eligible for individually approved `FINANCE_LEDGER_BACKFILL_PREVIEW`, `FINANCE_LEDGER_BACKFILL_PREPARE`, and `FINANCE_LEDGER_BACKFILL_EXECUTE` access; Finance Managers are eligible for independently approved `FINANCE_LEDGER_BACKFILL_APPROVE`. These direct grants use the existing sensitive-access request, approval, audit, token invalidation, and revocation mechanisms. Custom roles use the same permission catalog; sensitive permissions cannot be placed in custom role templates. Protected system roles cannot be edited or deactivated.
+
+| Permission | Finance Officer | Finance Manager |
+|---|---|---|
+| `FINANCE_LEDGER_VIEW` | Included by role | Included by role |
+| `FINANCE_LEDGER_BACKFILL_PREVIEW` | Eligible for separate approval | Not eligible |
+| `FINANCE_LEDGER_BACKFILL_PREPARE` | Eligible for separate approval | Not eligible |
+| `FINANCE_LEDGER_BACKFILL_APPROVE` | Not eligible | Eligible for separate independent approval |
+| `FINANCE_LEDGER_BACKFILL_EXECUTE` | Eligible for separate approval | Not eligible |
 
 ## Authoritative identity and permission model
 
-`users.identity_type` is authoritative for account boundaries. Player permissions continue to use the `PLAYER` entry in `user_roles`; that table is constrained to `PLAYER` by V161. Staff identities have no legacy `user_roles` assignments: their access is the union of permissions from active `user_staff_roles` and active role-permission mappings. `PAYMENT_GATEWAY` identities authenticate through the separate gateway security flow and do not inherit player or staff authorities.
+`users.identity_type` is authoritative for account boundaries. Player permissions continue to use the `PLAYER` entry in `user_roles`; that table is constrained to `PLAYER` by V161. Staff identities have no legacy `user_roles` assignments: their access is the union of permissions from active `user_staff_roles` role mappings and individually approved `user_staff_permission_grants`. Direct grants are restricted to the ledger permission allowlist and eligibility is checked against active Finance roles. `PAYMENT_GATEWAY` identities authenticate through the separate gateway security flow and do not inherit player or staff authorities.
 
-`ADMIN`, `SUPPORT`, and `LEDGER_APPLY` are retired staff-role labels. Their immutable migration snapshots and unresolved-review records are retained for audit and recovery. Their remaining references in migration compatibility callbacks only classify historical source rows; they are not runtime authorization fallbacks. No new account or staff authorization may depend on these labels.
+`ADMIN`, `SUPPORT`, `LEDGER_APPLY`, `FINANCE_APPROVER`, `FINANCE_POLICY_MANAGER`, `LEDGER_BACKFILL_PREPARER`, `LEDGER_BACKFILL_APPROVER`, `LEDGER_BACKFILL_EXECUTOR`, `FINANCE_LEDGER_PREPARER`, `FINANCE_LEDGER_APPROVER`, and `FINANCE_LEDGER_EXECUTOR` are retired. Historical migration snapshots and user access-request rows remain available for audit/reconciliation; V166 removes retired role assignments, deactivates their role records, and marks pending requests referencing retired role keys or permissions stale. They are not runtime authorization fallbacks or assignable role options.
 
 ## Implemented endpoint-to-permission inventory
 
@@ -46,6 +50,8 @@ This table covers endpoints changed or added in this implementation, not every e
 | `GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/permissions`, `GET /api/v1/admin/roles/{roleKey}` | `ADMIN_ROLE_VIEW` |
 | `POST /api/v1/admin/roles`, `PUT /api/v1/admin/roles/{roleKey}`, `DELETE /api/v1/admin/roles/{roleKey}` | `ADMIN_ROLE_MANAGE`; service validates sensitive grants, protected roles, versions, assignments and audit reason |
 | `PUT /api/v1/admin/roles/users/{userId}` | `ADMIN_ROLE_ASSIGN`; sensitive grants additionally require `ADMIN_ROLE_ASSIGN_SENSITIVE`; role changes invalidate the target's existing tokens |
+| `POST /api/v1/admin/roles/users/{userId}/ledger-permissions` | `ADMIN_ROLE_ASSIGN`, explicit delegation scope, eligible Finance role, separate independent approval; access is inactive until approved |
+| `POST /api/v1/admin/roles/users/{userId}/ledger-permissions/{permissionKey}/revoke` | `ADMIN_ROLE_ASSIGN` and `ADMIN_ROLE_ASSIGN_SENSITIVE`; direct grant is revoked, audited, and target tokens are invalidated |
 | `GET /api/v1/admin/reporting/**` | `REPORT_VIEW` plus each report's domain permission (for example `SUPPORT_TICKET_VIEW`, `FINANCE_DEPOSIT_VIEW`, `FINANCE_LEDGER_VIEW`, or `ADMIN_AUDIT_VIEW`) |
 | Scheduled report execution | Rebuilds the active staff owner's permissions from active `user_staff_roles`; legacy `user_roles` are not used |
 | `GET /api/v1/admin/deposits`, `/report`, `/{id}`, `/{id}/payment-evidence`, `/{id}/statement-entries`, `/{id}/verifications`, `/{id}/posting` | `FINANCE_DEPOSIT_VIEW` |
@@ -79,7 +85,7 @@ Admin navigation, route protection, page actions and certain data queries are al
 
 ## Data migration and account mapping
 
-`V152__introduce_staff_permission_roles.sql` creates the role/permission catalog, role assignments and seeded templates. `V153__separate_staff_and_player_identities.sql` separates staff and player identities, snapshots legacy staff assignments, quarantines ambiguous identities, and removes legacy staff roles. `V154` and `V155` add health and operational report mappings. `V156` maps eligible designated legacy administrator and SUPPORT-only accounts without changing their IDs, credentials, or account status, and increments their security-token versions. Other legacy administrator identities, role conflicts, identity conflicts, and `LEDGER_APPLY` accounts are recorded for review, not promoted. `V157` extends the permission mappings; `V158` records fresh/existing initialization, adds an auditable review lifecycle, and validates mapping and snapshot reconciliation. `V160` snapshots users affected by removal of shared financial permissions, moves policy controls off `FINANCE_APPROVER`, and creates separately permissioned, initially unassigned ledger backfill roles. `V161` fails closed if any non-PLAYER legacy `user_roles` rows remain, then constrains that table to the player role without deleting migration evidence. `V164` adds immutable singleton evidence for the initial admin and initial dual-control setup, plus independently approved audit entries for expired initial invitations.
+`V152__introduce_staff_permission_roles.sql` creates the role/permission catalog, role assignments and seeded templates. `V153__separate_staff_and_player_identities.sql` separates staff and player identities, snapshots legacy staff assignments, quarantines ambiguous identities, and removes legacy staff roles. `V154` and `V155` add health and operational report mappings. `V156` maps eligible designated legacy administrator and SUPPORT-only accounts without changing their IDs, credentials, or account status, and increments their security-token versions. Other legacy administrator identities, role conflicts, identity conflicts, and `LEDGER_APPLY` accounts are recorded for review, not promoted. `V157` extends the permission mappings; `V158` records fresh/existing initialization, adds an auditable review lifecycle, and validates mapping and snapshot reconciliation. `V160` snapshots users affected by removal of shared financial permissions and separates policy controls from transaction approvals. `V161` fails closed if any non-PLAYER legacy `user_roles` rows remain, then constrains that table to the player role without deleting migration evidence. `V164` adds immutable singleton evidence for the initial admin and initial dual-control setup, plus independently approved audit entries for expired initial invitations. `V165` consolidates standard finance roles; its three standalone ledger roles are retained only as historical migration state. `V166` retires both generations of standalone ledger role keys, transfers only previously held exceptional permissions to direct grants when the user already has the corresponding Finance role, preserves user-created roles and their non-exceptional permissions, records immutable per-user impact/audit evidence, stales affected pending access requests, and increments affected token versions. It does not auto-assign Finance roles or expand access.
 
 Before rollout:
 
@@ -93,9 +99,11 @@ Before rollout:
 ## Validation evidence
 
 - Current backend compile and focused bootstrap/RBAC tests — **passed**; `DeploymentAdminBootstrapServiceTest`, `DeploymentAdminBootstrapRunnerTest`, `StaffRoleServiceAuthorizationTest`, `StaffRbacInitializationValidationRunnerTest`, and `StaffRbacMigrationSafetyCallbackTest` ran 29 tests with 0 failures/errors/skips. Maven also compiled all 173 backend test sources.
+- Latest targeted RBAC verification — **passed**; six backend test classes ran 27 tests with 0 failures/errors/skips, covering the exact role catalog, migration callback safety, role and permission authorization, transactional permission refresh, and legacy authorization architecture.
+- Admin verification — **passed**; `npm run build` completed and `StaffRolesPage.test.tsx` passed all 5 tests.
 - Deployment workflow/configuration tests — **30 passed, 0 failures, 3 skipped** using `python deployment/aws/tests/test_selective_deployment.py`.
 - `git diff --check` — **passed**.
-- Current `StaffRbacMigrationIntegrationTest` and `DeploymentAdminBootstrapIntegrationTest` — **not run** in this task. These guarded destructive rehearsals require an explicitly approved disposable MySQL schema; no database was accessed. The migration test now also checks that initial dual-control recovery evidence cannot be replayed or changed.
+- Current `StaffRbacMigrationIntegrationTest`, `DeploymentAdminBootstrapIntegrationTest`, and `FinancialLedgerBackfillParityIntegrationTest` — **not run** in this task. These tests require the configured isolated MySQL environment; it was not configured, so no database was accessed. The migration test now also checks that initial dual-control recovery evidence cannot be replayed or changed.
 - An earlier pre-V164 migration rehearsal passed on an isolated local MySQL 8.0.36 instance. It exercised V156/V158 partial-DDL guard and retry, migration mapping, identity and financial/audit preservation, token invalidation, login, and dashboard access. It does not verify the current V164 bootstrap/recovery behavior.
 - The earlier integration fixture's sanitized reconciliation was synthetic test data, not a count of deployed accounts.
 - The real account `kirshipay+admin@gmail.com` and any existing support accounts have not been queried or verified. No production or QA database was accessed.

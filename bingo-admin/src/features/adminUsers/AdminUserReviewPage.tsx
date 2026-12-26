@@ -22,6 +22,8 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   adminUserDetail,
   assignAdminUserStaffRoles,
+  requestStaffLedgerPermissions,
+  revokeStaffLedgerPermission,
   resendAdminUserActivation,
   resetAdminUserPassword,
   staffPermissions,
@@ -41,6 +43,12 @@ import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
+const exceptionalLedgerPermissions = [
+  { key: "FINANCE_LEDGER_BACKFILL_PREVIEW", roleKey: "FINANCE_OFFICER" },
+  { key: "FINANCE_LEDGER_BACKFILL_PREPARE", roleKey: "FINANCE_OFFICER" },
+  { key: "FINANCE_LEDGER_BACKFILL_EXECUTE", roleKey: "FINANCE_OFFICER" },
+  { key: "FINANCE_LEDGER_BACKFILL_APPROVE", roleKey: "FINANCE_MANAGER" },
+] as const;
 
 function getStatusTransitions(status: string) {
   if (status === "ACTIVE") return ["SUSPENDED"] as const;
@@ -97,6 +105,8 @@ export function AdminUserReviewPage() {
   const [activitySuccess, setActivitySuccess] = useState<string | null>(null);
   const [selectedStaffRoles, setSelectedStaffRoles] = useState<string[]>([]);
   const [staffRoleReason, setStaffRoleReason] = useState("");
+  const [selectedLedgerPermissions, setSelectedLedgerPermissions] = useState<string[]>([]);
+  const [ledgerAccessReason, setLedgerAccessReason] = useState("");
   const userQuery = useQuery({
     queryKey: ["admin-user", userId],
     queryFn: () => adminUserDetail(userId),
@@ -133,6 +143,8 @@ export function AdminUserReviewPage() {
     setSelectedStaffRoles(userQuery.data.staffRoles ?? []);
     setStaffRoleReason("");
     setStaffRolesEditing(false);
+    setSelectedLedgerPermissions([]);
+    setLedgerAccessReason("");
   }, [userQuery.data]);
   const staffRoleAssignmentMutation = useMutation({
     mutationFn: () =>
@@ -148,6 +160,35 @@ export function AdminUserReviewPage() {
       ]);
       setStaffRoleReason("");
       setStaffRolesEditing(false);
+    },
+  });
+  const ledgerPermissionRequestMutation = useMutation({
+    mutationFn: () => requestStaffLedgerPermissions(userId, {
+      expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
+      permissions: selectedLedgerPermissions,
+      reason: ledgerAccessReason.trim(),
+    }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] }),
+      ]);
+      setSelectedLedgerPermissions([]);
+      setLedgerAccessReason("");
+    },
+  });
+  const ledgerPermissionRevokeMutation = useMutation({
+    mutationFn: (permissionKey: string) => revokeStaffLedgerPermission(userId, permissionKey, {
+      expectedSecurityTokenVersion: userQuery.data!.securityTokenVersion,
+      reason: ledgerAccessReason.trim(),
+    }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-user", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
+      ]);
+      setLedgerAccessReason("");
     },
   });
   useEffect(() => {
@@ -292,6 +333,12 @@ export function AdminUserReviewPage() {
     (staffPermissionsQuery.data ?? [])
       .filter((permission) => permission.delegable)
       .map((permission) => permission.key),
+  );
+  const directStaffPermissions = new Set(user.directStaffPermissions ?? []);
+  const eligibleLedgerPermissions = exceptionalLedgerPermissions.filter(({ key, roleKey }) =>
+    (user.staffRoles ?? []).includes(roleKey)
+      && !directStaffPermissions.has(key)
+      && delegablePermissions.has(key),
   );
   const canGrantRole = (roleKey: string) => {
     const role = staffRolesQuery.data?.find((item) => item.roleKey === roleKey);
@@ -602,7 +649,7 @@ export function AdminUserReviewPage() {
               <Box>
                 <Typography component="h2" variant="h6">{t("Staff roles and permissions")}</Typography>
                 <Typography color="text.secondary" variant="body2">
-                  {t("Effective permissions are calculated from active staff roles.")}
+                  {t("Effective permissions are calculated from active roles and direct ledger grants.")}
                 </Typography>
               </Box>
               <Box
@@ -752,6 +799,118 @@ export function AdminUserReviewPage() {
                   ) : null}
                 </Stack>
 
+                <Stack component="section" aria-label={t("Direct ledger permissions")} spacing={0.75}>
+                  <Typography component="h3" variant="subtitle1" fontWeight={600}>
+                    {t("Direct ledger permissions")}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("Exceptional backfill permissions are separately approved, audited, and revocable; they are not standard role assignments.")}
+                  </Typography>
+                  {(user.directStaffPermissions ?? []).length > 0 ? (
+                    <Stack spacing={0.5}>
+                      {(user.directStaffPermissions ?? []).map((permission) => (
+                        <Stack
+                          key={permission}
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          gap={1}
+                        >
+                          <Typography variant="body2">{permission}</Typography>
+                          {hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE")
+                            && !isEditingOwnAccount
+                            && (isActive || isPending) ? (
+                              <Button
+                                size="small"
+                                color="error"
+                                disabled={!ledgerAccessReason.trim() || ledgerPermissionRevokeMutation.isPending}
+                                onClick={() => ledgerPermissionRevokeMutation.mutate(permission)}
+                              >
+                                {t("Revoke")}
+                              </Button>
+                            ) : null}
+                        </Stack>
+                      ))}
+                    </Stack>
+                  ) : (
+                    <Typography color="text.secondary" variant="body2">
+                      {t("No direct ledger permissions")}
+                    </Typography>
+                  )}
+                  {canManageStaffRoles && !isEditingOwnAccount
+                    && (isActive || isPending) && user.identityType === "STAFF" ? (
+                      <Stack spacing={1}>
+                        {eligibleLedgerPermissions.length > 0 ? (
+                          <FormGroup>
+                            {eligibleLedgerPermissions.map(({ key }) => (
+                              <FormControlLabel
+                                key={key}
+                                control={
+                                  <Checkbox
+                                    checked={selectedLedgerPermissions.includes(key)}
+                                    disabled={ledgerPermissionRequestMutation.isPending}
+                                    onChange={(event) => setSelectedLedgerPermissions((current) =>
+                                      event.target.checked
+                                        ? [...new Set([...current, key])]
+                                        : current.filter((permission) => permission !== key),
+                                    )}
+                                  />
+                                }
+                                label={key}
+                              />
+                            ))}
+                          </FormGroup>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            {t("No exceptional ledger permissions are eligible for this account or within your delegation scope.")}
+                          </Typography>
+                        )}
+                        <TextField
+                          label={t("Reason for ledger access")}
+                          value={ledgerAccessReason}
+                          onChange={(event) => setLedgerAccessReason(event.target.value)}
+                          required
+                          fullWidth
+                          multiline
+                          minRows={2}
+                          inputProps={{ maxLength: 500 }}
+                        />
+                        {ledgerPermissionRequestMutation.error || ledgerPermissionRevokeMutation.error ? (
+                          <Alert severity="error">
+                            {t(getUserFacingErrorMessage(
+                              ledgerPermissionRequestMutation.error ?? ledgerPermissionRevokeMutation.error,
+                            ) ?? "Unable to update direct ledger permissions")}
+                          </Alert>
+                        ) : null}
+                        {ledgerPermissionRequestMutation.isSuccess ? (
+                          <Alert severity="success" role="status">
+                            {t("Ledger access request submitted for independent approval. Access is not active until approved.")}
+                          </Alert>
+                        ) : null}
+                        {ledgerPermissionRevokeMutation.isSuccess ? (
+                          <Alert severity="success" role="status">
+                            {t("Direct ledger permission revoked. The account's existing tokens were revoked.")}
+                          </Alert>
+                        ) : null}
+                        <Box display="flex" justifyContent="flex-end">
+                          <Button
+                            variant="outlined"
+                            disabled={
+                              selectedLedgerPermissions.length === 0
+                              || !ledgerAccessReason.trim()
+                              || ledgerPermissionRequestMutation.isPending
+                            }
+                            onClick={() => ledgerPermissionRequestMutation.mutate()}
+                          >
+                            {ledgerPermissionRequestMutation.isPending
+                              ? t("Submitting...")
+                              : t("Request ledger access")}
+                          </Button>
+                        </Box>
+                      </Stack>
+                    ) : null}
+                </Stack>
+
                 <Stack component="section" aria-label={t("Effective permissions")} spacing={0.75}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                     <Typography component="h3" variant="subtitle1" fontWeight={600}>
@@ -760,7 +919,7 @@ export function AdminUserReviewPage() {
                     <Chip size="small" label={(user.effectivePermissions ?? []).length} />
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {t("These permissions come from the assigned active roles.")}
+                    {t("These permissions come from active roles and separately approved direct ledger grants.")}
                   </Typography>
                   {(user.effectivePermissions ?? []).length > 0 ? (
                     <Box

@@ -2,7 +2,6 @@ package com.bakaroo.bingo.backend.feature.auth.permission;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bakaroo.bingo.backend.feature.auth.permission.StaffLedgerBackfillRoleTemplate;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -57,13 +56,22 @@ class StaffRoleTemplateMigrationTest {
                                 .filter(role -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(role.name()))
                                 .flatMap(role -> role.permissions().stream()
                                         .map(permission -> role.name() + ":" + permission.name())),
-                        Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
-                                .flatMap(role -> role.permissions().stream()
-                                        .map(permission -> role.roleKey() + ":" + permission.name())))
+                        java.util.stream.Stream.of(
+                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_VIEW",
+                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_BACKFILL_PREVIEW",
+                                "LEDGER_BACKFILL_PREPARER:FINANCE_LEDGER_BACKFILL_PREPARE",
+                                "LEDGER_BACKFILL_APPROVER:FINANCE_LEDGER_VIEW",
+                                "LEDGER_BACKFILL_APPROVER:FINANCE_LEDGER_BACKFILL_APPROVE",
+                                "LEDGER_BACKFILL_EXECUTOR:FINANCE_LEDGER_VIEW",
+                                "LEDGER_BACKFILL_EXECUTOR:FINANCE_LEDGER_BACKFILL_EXECUTE"))
                 .collect(Collectors.toSet());
 
         assertThat(migrationMappings).isEqualTo(javaMappings);
         assertThat(StaffRoleTemplate.values()).hasSize(8);
+        assertThat(Arrays.stream(StaffRoleTemplate.values()).map(Enum::name).collect(Collectors.toSet()))
+                .containsExactlyInAnyOrder(
+                        "SYSTEM_ADMIN", "GAME_OPERATOR", "CUSTOMER_SUPPORT", "FINANCE_OFFICER",
+                        "FINANCE_MANAGER", "PAYMENT_GATEWAY_OPERATOR", "COMMUNICATIONS_MANAGER", "AUDITOR");
     }
 
     @Test
@@ -132,6 +140,7 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_WITHDRAWAL_POLICY_MANAGE,
                         StaffPermission.FINANCE_TRANSFER_POLICY_MANAGE,
                         StaffPermission.FINANCE_PRIZE_CREDIT_CONTROL,
+                        StaffPermission.FINANCE_LEDGER_VIEW,
                         StaffPermission.GATEWAY_RECONCILIATION_VIEW,
                         StaffPermission.REPORT_VIEW)
                 .doesNotContain(
@@ -144,25 +153,20 @@ class StaffRoleTemplateMigrationTest {
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
-
-        assertThat(StaffLedgerBackfillRoleTemplate.PREPARER.permissions())
-                .contains(
-                        StaffPermission.FINANCE_LEDGER_VIEW,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE)
+        assertThat(StaffRoleTemplate.FINANCE_OFFICER.permissions())
+                .contains(StaffPermission.FINANCE_LEDGER_VIEW)
                 .doesNotContain(
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
-        assertThat(StaffLedgerBackfillRoleTemplate.APPROVER.permissions())
-                .contains(StaffPermission.FINANCE_LEDGER_VIEW, StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE)
+        assertThat(StaffRoleTemplate.FINANCE_MANAGER.permissions())
+                .contains(StaffPermission.FINANCE_LEDGER_VIEW)
                 .doesNotContain(
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
+                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE,
                         StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE);
-        assertThat(StaffLedgerBackfillRoleTemplate.EXECUTOR.permissions())
-                .contains(StaffPermission.FINANCE_LEDGER_VIEW, StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE)
-                .doesNotContain(
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE,
-                        StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE);
     }
 
     @Test
@@ -186,6 +190,31 @@ class StaffRoleTemplateMigrationTest {
                         "'STALE'",
                         "FINANCE_ROLE_CONSOLIDATION")
                 .doesNotContain("delete from users", "update users set status", "update users set password_hash");
+    }
+
+    @Test
+    void v166RetiresLedgerRolesWithoutExpandingFinanceRolesOrAutomaticallyReplacingAssignments()
+            throws IOException {
+        String migration = readMigration("V166__consolidate_ledger_backfill_access.sql");
+
+        assertThat(migration)
+                .contains(
+                        "('LEDGER_BACKFILL_PREPARER', 'FINANCE_OFFICER')",
+                        "('LEDGER_BACKFILL_APPROVER', 'FINANCE_MANAGER')",
+                        "('LEDGER_BACKFILL_EXECUTOR', 'FINANCE_OFFICER')",
+                        "('FINANCE_LEDGER_PREPARER', 'FINANCE_OFFICER')",
+                        "('FINANCE_LEDGER_APPROVER', 'FINANCE_MANAGER')",
+                        "('FINANCE_LEDGER_EXECUTOR', 'FINANCE_OFFICER')",
+                        "user_staff_permission_grants",
+                        "requested_direct_permissions",
+                        "'STALE'",
+                        "LEDGER_ROLE_CONSOLIDATION",
+                        "security_token_version = account.security_token_version + 1",
+                        "system_protected = false",
+                        "active = false")
+                .doesNotContain("insert into user_staff_roles", "update users set status",
+                        "update users set password_hash", "delete from users");
+        assertThat(StaffRoleTemplate.values()).hasSize(8);
     }
 
     @Test

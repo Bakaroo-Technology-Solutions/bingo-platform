@@ -3,6 +3,8 @@ package com.bakaroo.bingo.backend.feature.auth.controller;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffPermissionResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRevokeRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessDecisionRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAccessRequestResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
@@ -89,6 +91,25 @@ public class StaffRoleController {
             @Valid @RequestBody StaffRoleAssignmentRequest request,
             @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
         return staffRoleService.assignRoles(userId, actor, request, correlationId);
+    }
+
+    @PostMapping("/users/{userId}/ledger-permissions")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN')")
+    public StaffRoleAccessRequestResponse requestLedgerPermissions(@PathVariable Long userId,
+            @AuthenticationPrincipal BingoUserPrincipal actor,
+            @Valid @RequestBody StaffLedgerPermissionRequest request,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
+        return staffRoleService.requestLedgerPermissions(userId, actor, request, correlationId);
+    }
+
+    @PostMapping("/users/{userId}/ledger-permissions/{permissionKey}/revoke")
+    @PreAuthorize("hasAuthority('ADMIN_ROLE_ASSIGN') and hasAuthority('ADMIN_ROLE_ASSIGN_SENSITIVE')")
+    public StaffRoleAssignmentResponse revokeLedgerPermission(@PathVariable Long userId,
+            @PathVariable String permissionKey,
+            @AuthenticationPrincipal BingoUserPrincipal actor,
+            @Valid @RequestBody StaffLedgerPermissionRevokeRequest request,
+            @RequestHeader(value = "X-Correlation-Id", required = false) String correlationId) {
+        return staffRoleService.revokeLedgerPermission(userId, permissionKey, actor, request, correlationId);
     }
 
     @GetMapping("/access-requests")

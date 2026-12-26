@@ -74,6 +74,40 @@ public class StaffRoleAccessRequestService {
             Map<String, Long> roleVersions,
             String reason,
             String correlationId) {
+        return submitRequest(requester, target, previousRoleKeys, expectedRoleKeys, proposedRoleKeys,
+                previousPermissions, expectedPermissions, proposedPermissions, roleVersions,
+                "ROLE_ASSIGNMENT", List.of(), reason, correlationId);
+    }
+
+    public StaffRoleAccessRequestResponse submitDirectPermissionRequest(
+            User requester,
+            User target,
+            Collection<String> currentRoleKeys,
+            Collection<String> currentPermissions,
+            Collection<String> proposedPermissions,
+            Map<String, Long> roleVersions,
+            Collection<String> requestedPermissions,
+            String reason,
+            String correlationId) {
+        return submitRequest(requester, target, currentRoleKeys, currentRoleKeys, currentRoleKeys,
+                currentPermissions, currentPermissions, proposedPermissions, roleVersions,
+                "DIRECT_PERMISSION", requestedPermissions, reason, correlationId);
+    }
+
+    private StaffRoleAccessRequestResponse submitRequest(
+            User requester,
+            User target,
+            Collection<String> previousRoleKeys,
+            Collection<String> expectedRoleKeys,
+            Collection<String> proposedRoleKeys,
+            Collection<String> previousPermissions,
+            Collection<String> expectedPermissions,
+            Collection<String> proposedPermissions,
+            Map<String, Long> roleVersions,
+            String requestType,
+            Collection<String> requestedDirectPermissions,
+            String reason,
+            String correlationId) {
         stalePendingRequests(target, requester, expectedRoleKeys, expectedPermissions,
                 "Superseded by a newer role assignment request", correlationId);
         Instant now = Instant.now();
@@ -84,8 +118,9 @@ public class StaffRoleAccessRequestService {
                         (target_user_id, requester_user_id, status, request_version,
                          expected_security_token_version, previous_role_keys, expected_role_keys,
                          proposed_role_keys, previous_permissions, expected_permissions,
-                         proposed_permissions, role_versions, reason, submitted_at)
-                    values (?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         proposed_permissions, role_versions, reason, submitted_at,
+                         request_type, requested_direct_permissions)
+                    values (?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, target.getId());
             statement.setLong(2, requester.getId());
@@ -99,6 +134,8 @@ public class StaffRoleAccessRequestService {
             statement.setString(10, json(new TreeMap<>(roleVersions)));
             statement.setString(11, reason);
             statement.setTimestamp(12, Timestamp.from(now));
+            statement.setString(13, requestType);
+            statement.setString(14, json(sorted(requestedDirectPermissions)));
             return statement;
         }, keyHolder);
         Number generatedId = keyHolder.getKey();
@@ -114,7 +151,9 @@ public class StaffRoleAccessRequestService {
                         "previousRoleKeys", sorted(previousRoleKeys),
                         "expectedRoleKeys", sorted(expectedRoleKeys),
                         "proposedRoleKeys", sorted(proposedRoleKeys),
-                        "proposedPermissions", sorted(proposedPermissions)));
+                        "proposedPermissions", sorted(proposedPermissions),
+                        "requestType", requestType,
+                        "requestedDirectPermissions", sorted(requestedDirectPermissions)));
         return findResponse(requestId);
     }
 
@@ -177,7 +216,17 @@ public class StaffRoleAccessRequestService {
             onboardingService.issueActivationIfReady(target);
             return findResponse(requestId);
         }
-        target.replaceStaffRoles(Set.copyOf(matchingRoles));
+        if ("DIRECT_PERMISSION".equals(request.requestType())) {
+            Set<StaffPermission> requestedPermissions = request.requestedDirectPermissions().stream()
+                    .map(StaffPermission::valueOf)
+                    .collect(Collectors.toSet());
+            if (!target.grantSensitiveLedgerPermissions(requestedPermissions)) {
+                throw new ConflictException("STAFF_LEDGER_PERMISSION_ALREADY_GRANTED",
+                        "The requested ledger permission is already active");
+            }
+        } else {
+            target.replaceStaffRoles(Set.copyOf(matchingRoles));
+        }
         User saved = users.saveAndFlush(target);
         List<String> finalRoleKeys = List.copyOf(sorted(saved.getStaffRoleKeys()));
         List<String> finalPermissions = List.copyOf(sorted(saved.getEffectiveStaffPermissions()));
@@ -212,6 +261,17 @@ public class StaffRoleAccessRequestService {
                         "finalRoleKeys", finalRoleKeys,
                         "finalPermissions", finalPermissions,
                         "securityTokenVersion", saved.getSecurityTokenVersion()));
+        if ("DIRECT_PERMISSION".equals(request.requestType())) {
+            audit.record(approver, "STAFF_LEDGER_PERMISSIONS_GRANTED", "USER", saved.getId(),
+                    decisionReason.trim(), correlationId, Map.of(
+                            "schemaVersion", 1,
+                            "accessRequestId", requestId,
+                            "requesterUserId", requester.getId(),
+                            "approverUserId", approver.getId(),
+                            "targetUserId", saved.getId(),
+                            "permissions", request.requestedDirectPermissions(),
+                            "securityTokenVersion", saved.getSecurityTokenVersion()));
+        }
         onboardingService.issueActivationIfReady(saved);
         return findResponse(requestId);
     }
@@ -310,7 +370,8 @@ public class StaffRoleAccessRequestService {
         List<RequestSnapshot> pending = jdbc.query("""
                 select id, target_user_id, requester_user_id, status, request_version,
                        approver_user_id, expected_security_token_version, previous_role_keys, expected_role_keys,
-                       proposed_role_keys, previous_permissions, expected_permissions, proposed_permissions,
+                       proposed_role_keys, request_type, requested_direct_permissions,
+                       previous_permissions, expected_permissions, proposed_permissions,
                        role_versions, reason, submitted_at, decided_at, decision_reason, final_role_keys,
                        final_permissions, outcome
                 from staff_role_access_requests
@@ -379,8 +440,25 @@ public class StaffRoleAccessRequestService {
                 .flatMap(role -> role.getPermissions().stream())
                 .map(Enum::name)
                 .collect(Collectors.toSet());
+        currentProposedPermissions.addAll(target.getDirectStaffPermissionKeys());
+        if ("DIRECT_PERMISSION".equals(request.requestType())) {
+            if (request.requestedDirectPermissions().isEmpty()
+                    || request.requestedDirectPermissions().stream()
+                            .anyMatch(permission -> !isSensitiveLedgerPermission(permission))
+                    || !isLedgerPermissionEligible(request.proposedRoleKeys(),
+                            request.requestedDirectPermissions())) {
+                return "REQUESTED_DIRECT_PERMISSION_NOT_ELIGIBLE";
+            }
+            if (request.requestedDirectPermissions().stream()
+                    .anyMatch(target.getDirectStaffPermissionKeys()::contains)) {
+                return "REQUESTED_DIRECT_PERMISSION_ALREADY_ACTIVE";
+            }
+            currentProposedPermissions.addAll(request.requestedDirectPermissions());
+        } else if (!request.requestedDirectPermissions().isEmpty()) {
+            return "INVALID_DIRECT_PERMISSION_REQUEST";
+        }
         if (!currentProposedPermissions.equals(Set.copyOf(request.proposedPermissions()))) {
-            return "REQUESTED_ROLE_PERMISSIONS_CHANGED";
+            return "REQUESTED_AUTHORIZATION_CHANGED";
         }
         return null;
     }
@@ -482,7 +560,8 @@ public class StaffRoleAccessRequestService {
         String sql = """
                 select id, target_user_id, requester_user_id, approver_user_id, status, request_version,
                        expected_security_token_version, previous_role_keys, expected_role_keys,
-                       proposed_role_keys, previous_permissions, expected_permissions, proposed_permissions,
+                       proposed_role_keys, request_type, requested_direct_permissions,
+                       previous_permissions, expected_permissions, proposed_permissions,
                        role_versions, reason, submitted_at, decided_at, decision_reason, final_role_keys,
                        final_permissions, outcome
                 from staff_role_access_requests
@@ -505,6 +584,8 @@ public class StaffRoleAccessRequestService {
                 parseStringList(row.getString("previous_role_keys")),
                 parseStringList(row.getString("expected_role_keys")),
                 parseStringList(row.getString("proposed_role_keys")),
+                row.getString("request_type"),
+                parseStringList(row.getString("requested_direct_permissions")),
                 parseStringList(row.getString("previous_permissions")),
                 parseStringList(row.getString("expected_permissions")),
                 parseStringList(row.getString("proposed_permissions")),
@@ -528,6 +609,8 @@ public class StaffRoleAccessRequestService {
                 parseStringList(row.getString("previous_role_keys")),
                 parseStringList(row.getString("expected_role_keys")),
                 parseStringList(row.getString("proposed_role_keys")),
+                row.getString("request_type"),
+                parseStringList(row.getString("requested_direct_permissions")),
                 parseStringList(row.getString("previous_permissions")),
                 parseStringList(row.getString("proposed_permissions")),
                 row.getLong("requester_user_id"),
@@ -549,6 +632,7 @@ public class StaffRoleAccessRequestService {
                 select request.id, request.request_version, request.target_user_id,
                        target.display_name target_display_name, target.email target_email,
                        request.previous_role_keys, request.expected_role_keys, request.proposed_role_keys,
+                       request.request_type, request.requested_direct_permissions,
                        request.previous_permissions, request.proposed_permissions,
                        request.requester_user_id, requester.display_name requester_display_name,
                        request.approver_user_id, approver.display_name approver_display_name,
@@ -571,8 +655,12 @@ public class StaffRoleAccessRequestService {
     }
 
     private List<String> parseStringList(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
         try {
-            return objectMapper.readValue(json, STRING_LIST);
+            List<String> values = objectMapper.readValue(json, STRING_LIST);
+            return values == null ? List.of() : values;
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to read stored staff role access request data", exception);
         }
@@ -600,6 +688,27 @@ public class StaffRoleAccessRequestService {
         return result;
     }
 
+    private static boolean isSensitiveLedgerPermission(String permission) {
+        return Set.of(
+                StaffPermission.FINANCE_LEDGER_BACKFILL_PREVIEW.name(),
+                StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE.name(),
+                StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE.name(),
+                StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE.name()).contains(permission);
+    }
+
+    private static boolean isLedgerPermissionEligible(
+            Collection<String> roleKeys, Collection<String> permissions) {
+        boolean hasFinanceOfficer = roleKeys.contains("FINANCE_OFFICER");
+        boolean hasFinanceManager = roleKeys.contains("FINANCE_MANAGER");
+        return permissions.stream().allMatch(permission -> switch (permission) {
+            case "FINANCE_LEDGER_BACKFILL_APPROVE" -> hasFinanceManager;
+            case "FINANCE_LEDGER_BACKFILL_PREVIEW",
+                    "FINANCE_LEDGER_BACKFILL_PREPARE",
+                    "FINANCE_LEDGER_BACKFILL_EXECUTE" -> hasFinanceOfficer;
+            default -> false;
+        });
+    }
+
     private static Long nullableLong(ResultSet row, String column) throws SQLException {
         long value = row.getLong(column);
         return row.wasNull() ? null : value;
@@ -621,6 +730,8 @@ public class StaffRoleAccessRequestService {
             List<String> previousRoleKeys,
             List<String> expectedRoleKeys,
             List<String> proposedRoleKeys,
+            String requestType,
+            List<String> requestedDirectPermissions,
             List<String> previousPermissions,
             List<String> expectedPermissions,
             List<String> proposedPermissions,

@@ -1,7 +1,6 @@
 package com.bakaroo.bingo.backend.feature.auth.security;
 
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
-import com.bakaroo.bingo.backend.feature.auth.permission.StaffLedgerBackfillRoleTemplate;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -82,6 +81,16 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
     private static final Set<String> V165_IMMUTABILITY_TRIGGERS = Set.of(
             "trg_staff_finance_role_consolidation_no_update",
             "trg_staff_finance_role_consolidation_no_delete");
+    private static final Map<String, Set<String>> V165_LEDGER_ROLE_MAPPINGS = Map.of(
+            "LEDGER_BACKFILL_PREPARER", Set.of(
+                    "FINANCE_LEDGER_VIEW", "FINANCE_LEDGER_BACKFILL_PREVIEW", "FINANCE_LEDGER_BACKFILL_PREPARE"),
+            "LEDGER_BACKFILL_APPROVER", Set.of(
+                    "FINANCE_LEDGER_VIEW", "FINANCE_LEDGER_BACKFILL_APPROVE"),
+            "LEDGER_BACKFILL_EXECUTOR", Set.of(
+                    "FINANCE_LEDGER_VIEW", "FINANCE_LEDGER_BACKFILL_EXECUTE"));
+    private static final Set<String> V166_RETIRED_LEDGER_ROLES = Set.of(
+            "LEDGER_BACKFILL_PREPARER", "LEDGER_BACKFILL_APPROVER", "LEDGER_BACKFILL_EXECUTOR",
+            "FINANCE_LEDGER_PREPARER", "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
     private static final Set<String> RETIRED_FINANCE_ROLE_KEYS = Set.of(
             "FINANCE_APPROVER", "FINANCE_POLICY_MANAGER", "FINANCE_LEDGER_PREPARER",
             "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
@@ -100,10 +109,11 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         String version = migration.getVersion().getVersion();
         return (event == Event.BEFORE_EACH_MIGRATE
                 && ("156".equals(version) || "158".equals(version) || "160".equals(version)
-                        || "162".equals(version) || "164".equals(version) || "165".equals(version)))
+                        || "162".equals(version) || "164".equals(version) || "165".equals(version)
+                        || "166".equals(version)))
                 || (event == Event.AFTER_EACH_MIGRATE
                         && ("158".equals(version) || "160".equals(version) || "162".equals(version)
-                                || "164".equals(version) || "165".equals(version)));
+                                || "164".equals(version) || "165".equals(version) || "166".equals(version)));
     }
 
     @Override
@@ -123,6 +133,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                     case "162" -> preflightV162(context.getConnection());
                     case "164" -> preflightV164(context.getConnection());
                     case "165" -> preflightV165(context.getConnection());
+                    case "166" -> preflightV166(context.getConnection());
                     default -> throw new IllegalStateException("Unsupported staff RBAC preflight version " + version);
                 }
             } else {
@@ -154,6 +165,9 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         List<String> blockers = new ArrayList<>();
         validateCurrentCatalog(connection, blockers);
         validateCurrentAuthorizationState(connection, blockers);
+        if (tableExists(connection, "staff_ledger_role_consolidation_impact")) {
+            validateV166AuthorizationState(connection, blockers);
+        }
         String mode = initializationMode(connection);
         if (mode == null) {
             blockers.add("initialization mode is missing or ambiguous");
@@ -364,6 +378,41 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
     }
 
+    private static void preflightV166(Connection connection) throws SQLException {
+        List<String> blockers = new ArrayList<>();
+        for (String table : List.of(
+                "users", "staff_permissions", "staff_roles", "staff_role_permissions",
+                "staff_role_delegation_permissions", "user_staff_roles", "staff_role_access_requests",
+                "audit_log_entries", "flyway_schema_history")) {
+            if (!tableExists(connection, table)) {
+                blockers.add("required V166 RBAC table `" + table + "` is missing");
+            }
+        }
+        if (count(connection, """
+                select count(*) from flyway_schema_history
+                where version = '165' and success = true
+                """) != 1) {
+            blockers.add("successful V165 migration history is missing or ambiguous");
+        }
+        if (tableExists(connection, "user_staff_permission_grants")
+                || tableExists(connection, "staff_ledger_role_consolidation_impact")
+                || columnExists(connection, "staff_role_access_requests", "request_type")
+                || columnExists(connection, "staff_role_access_requests", "requested_direct_permissions")
+                || triggerExists(connection, "trg_staff_ledger_role_consolidation_no_update")
+                || triggerExists(connection, "trg_staff_ledger_role_consolidation_no_delete")) {
+            blockers.add("partial V166 DDL exists; inspect and reconcile it before retrying");
+        }
+
+        validateCurrentAuthorizationState(connection, blockers);
+        validateV165Schema(connection, blockers);
+        validateV165RetiredRoles(connection, blockers);
+        validateV165ImpactEvidence(connection, blockers);
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC V166 preflight blocked migration: "
+                    + String.join("; ", blockers));
+        }
+    }
+
     private static void preflightV162(Connection connection) throws SQLException {
         List<String> blockers = new ArrayList<>();
         for (String table : List.of(
@@ -433,6 +482,13 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             validateV165Schema(connection, blockers);
             validateV165RetiredRoles(connection, blockers);
             validateV165ImpactEvidence(connection, blockers);
+        } else if ("166".equals(version)) {
+            validateCurrentCatalog(connection, blockers);
+            validateHistoricalReviewSnapshot(connection, blockers);
+            validateHistoricalEvidence(connection, blockers);
+            validateV164Schema(connection, blockers);
+            validateV165ImpactEvidence(connection, blockers);
+            validateV166AuthorizationState(connection, blockers);
         } else {
             blockers.add("unsupported post-migration validation version " + version);
         }
@@ -493,9 +549,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 blockers.add("V165 immutable finance role impact trigger `" + trigger + "` is missing");
                 }
         }
-        Set<String> expectedOperationalRoles = Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
-                .map(StaffLedgerBackfillRoleTemplate::roleKey)
-                .collect(Collectors.toCollection(TreeSet::new));
+        Set<String> expectedOperationalRoles = new TreeSet<>(V165_LEDGER_ROLE_MAPPINGS.keySet());
         Set<String> actualOperationalRoles = readColumn(connection, """
                 select role_key from staff_roles
                 where role_key in (
@@ -508,9 +562,9 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             blockers.add("V165 ledger operational role catalog differs from its migration templates "
                     + differenceSummary(expectedOperationalRoles, actualOperationalRoles));
         }
-        Set<String> expectedOperationalMappings = Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
-                .flatMap(role -> role.permissions().stream()
-                        .map(permission -> role.roleKey() + ":" + permission.name()))
+        Set<String> expectedOperationalMappings = V165_LEDGER_ROLE_MAPPINGS.entrySet().stream()
+                .flatMap(role -> role.getValue().stream()
+                        .map(permission -> role.getKey() + ":" + permission))
                 .collect(Collectors.toCollection(TreeSet::new));
         Set<String> actualOperationalMappings = readRoleMappingsForKeys(connection, expectedOperationalRoles);
         if (!expectedOperationalMappings.equals(actualOperationalMappings)) {
@@ -613,6 +667,217 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                                     where migration_version = '165' and review_status_at_capture = 'OPEN'
                                     """));
                 }
+    }
+
+    private static void validateV166AuthorizationState(Connection connection, List<String> blockers)
+                    throws SQLException {
+                validateV166Schema(connection, blockers);
+                validateV166RetiredRoles(connection, blockers);
+                validateV166ImpactEvidence(connection, blockers);
+    }
+
+    private static void validateV166Schema(Connection connection, List<String> blockers) throws SQLException {
+                if (!tableExists(connection, "user_staff_permission_grants")) {
+                    blockers.add("V166 direct staff permission grant table is missing");
+                } else {
+                    for (String column : List.of("user_id", "permission_key", "granted_at")) {
+                        if (!columnExists(connection, "user_staff_permission_grants", column)) {
+                            blockers.add("V166 direct staff permission grants are missing column `" + column + "`");
+                        }
+                    }
+                    if (!hasPrimaryKeyColumns(connection, "user_staff_permission_grants",
+                            List.of("user_id", "permission_key"))) {
+                        blockers.add("V166 direct staff permission grants have an unexpected primary key");
+                    }
+                }
+                if (tableExists(connection, "staff_role_access_requests")) {
+                    for (String column : List.of("request_type", "requested_direct_permissions")) {
+                        if (!columnExists(connection, "staff_role_access_requests", column)) {
+                            blockers.add("V166 access requests are missing column `" + column + "`");
+                        }
+                    }
+                } else {
+                    blockers.add("V166 staff role access request table is missing");
+                }
+                if (!tableExists(connection, "staff_ledger_role_consolidation_impact")) {
+                    blockers.add("V166 ledger role consolidation impact table is missing");
+                } else {
+                    for (String column : List.of(
+                            "migration_version", "user_id", "source_role_keys", "recommended_finance_roles",
+                            "applied_role_keys", "previous_permissions", "applied_permissions",
+                            "retained_permissions", "removed_permissions", "additional_permissions",
+                            "migrated_direct_permissions", "migration_outcome", "review_status_at_capture",
+                            "previous_security_token_version", "resulting_security_token_version",
+                            "audit_operation_id", "completed_at")) {
+                        if (!columnExists(connection, "staff_ledger_role_consolidation_impact", column)) {
+                            blockers.add("V166 impact evidence is missing column `" + column + "`");
+                        }
+                    }
+                    if (!hasPrimaryKeyColumns(
+                            connection, "staff_ledger_role_consolidation_impact", List.of("migration_version", "user_id"))) {
+                        blockers.add("V166 impact evidence has an unexpected primary key");
+                    }
+                }
+                for (String trigger : Set.of(
+                        "trg_staff_ledger_role_consolidation_no_update",
+                        "trg_staff_ledger_role_consolidation_no_delete")) {
+                    if (!triggerExists(connection, trigger)) {
+                        blockers.add("V166 immutable ledger impact trigger `" + trigger + "` is missing");
+                    }
+                }
+    }
+
+    private static void validateV166RetiredRoles(Connection connection, List<String> blockers) throws SQLException {
+        String retiredRoleKeys = V166_RETIRED_LEDGER_ROLES.stream()
+                .map(role -> "'" + role + "'")
+                .collect(Collectors.joining(", "));
+        long invalidRoles = count(connection, "select count(*) from staff_roles where role_key in ("
+                + retiredRoleKeys + ") and (system_protected = true or active = true)");
+        long remainingAssignments = count(connection,
+                "select count(*) from user_staff_roles where role_key in (" + retiredRoleKeys + ")");
+        long activeRoleBackfillPermissions = count(connection, """
+                select count(*) from staff_role_permissions
+                where permission_key in (
+                    'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                    'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                )
+                """);
+        long invalidGrantPermissions = count(connection, """
+                select count(*)
+                from user_staff_permission_grants direct_grant
+                join users account on account.id = direct_grant.user_id
+                where account.identity_type <> 'STAFF'
+                   or direct_grant.permission_key not in (
+                       'FINANCE_LEDGER_VIEW', 'FINANCE_LEDGER_BACKFILL_PREVIEW',
+                       'FINANCE_LEDGER_BACKFILL_PREPARE', 'FINANCE_LEDGER_BACKFILL_APPROVE',
+                       'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                   )
+                """);
+        long ineligibleGrants = count(connection, """
+                select count(*)
+                from user_staff_permission_grants direct_grant
+                where (
+                    direct_grant.permission_key in (
+                        'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                        'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                    )
+                    and not exists (
+                        select 1 from user_staff_roles assignment
+                        join staff_roles role on role.role_key = assignment.role_key and role.active = true
+                        where assignment.user_id = direct_grant.user_id
+                          and assignment.role_key = 'FINANCE_OFFICER'
+                    )
+                ) or (
+                    direct_grant.permission_key = 'FINANCE_LEDGER_BACKFILL_APPROVE'
+                    and not exists (
+                        select 1 from user_staff_roles assignment
+                        join staff_roles role on role.role_key = assignment.role_key and role.active = true
+                        where assignment.user_id = direct_grant.user_id
+                          and assignment.role_key = 'FINANCE_MANAGER'
+                    )
+                )
+                """);
+        long nonAdminDelegations = count(connection, """
+                select count(*)
+                from staff_role_delegation_permissions
+                where permission_key in (
+                    'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                    'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                )
+                  and role_key <> 'SYSTEM_ADMIN'
+                """);
+        long missingAdminDelegations = count(connection, """
+                select count(*)
+                from staff_permissions permission
+                where permission.permission_key in (
+                    'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                    'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                )
+                  and not exists (
+                      select 1 from staff_role_delegation_permissions delegation
+                      where delegation.role_key = 'SYSTEM_ADMIN'
+                        and delegation.permission_key = permission.permission_key
+                  )
+                """);
+        long pendingRetiredRequests = count(connection, """
+                select count(*) from staff_role_access_requests
+                where status = 'PENDING'
+                  and (
+                    json_overlaps(proposed_role_keys, json_array(
+                        'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER', 'LEDGER_BACKFILL_EXECUTOR',
+                        'FINANCE_LEDGER_PREPARER', 'FINANCE_LEDGER_APPROVER', 'FINANCE_LEDGER_EXECUTOR'
+                    ))
+                    or json_overlaps(proposed_permissions, json_array(
+                        'FINANCE_LEDGER_BACKFILL_PREVIEW', 'FINANCE_LEDGER_BACKFILL_PREPARE',
+                        'FINANCE_LEDGER_BACKFILL_APPROVE', 'FINANCE_LEDGER_BACKFILL_EXECUTE'
+                    ))
+                  )
+                """);
+        if (invalidRoles > 0 || remainingAssignments > 0 || activeRoleBackfillPermissions > 0
+                || invalidGrantPermissions > 0 || ineligibleGrants > 0 || nonAdminDelegations > 0
+                || missingAdminDelegations > 0 || pendingRetiredRequests > 0) {
+            blockers.add("V166 retired ledger role state is invalid (active/protected=" + invalidRoles
+                    + ", assigned=" + remainingAssignments + ", rolePermissions=" + activeRoleBackfillPermissions
+                    + ", invalidGrants=" + invalidGrantPermissions + ", ineligibleGrants=" + ineligibleGrants
+                    + ", nonAdminDelegations=" + nonAdminDelegations
+                    + ", missingAdminDelegations=" + missingAdminDelegations
+                    + ", pendingRetiredRequests=" + pendingRetiredRequests + ")");
+        }
+    }
+
+    private static void validateV166ImpactEvidence(Connection connection, List<String> blockers)
+            throws SQLException {
+        long invalidRows = count(connection, """
+                select count(*) from staff_ledger_role_consolidation_impact
+                where migration_version <> '166'
+                   or resulting_security_token_version <> previous_security_token_version + 1
+                   or (migration_outcome = 'MIGRATED' and review_status_at_capture <> 'NOT_REQUIRED')
+                   or (migration_outcome = 'APPROVAL_REQUIRED' and review_status_at_capture <> 'OPEN')
+                """);
+        long permissionExpansions = count(connection, """
+                select count(*)
+                from staff_ledger_role_consolidation_impact impact
+                cross join json_table(
+                    impact.applied_permissions, '$[*]'
+                    columns(permission_key varchar(80) path '$')
+                ) applied_permission
+                left join json_table(
+                    impact.previous_permissions, '$[*]'
+                    columns(permission_key varchar(80) path '$')
+                ) previous_permission
+                  on previous_permission.permission_key = applied_permission.permission_key
+                where previous_permission.permission_key is null
+                """);
+        long unreviewedAdditionalPermissions = count(connection, """
+                select count(*)
+                from staff_ledger_role_consolidation_impact impact
+                cross join json_table(
+                    impact.additional_permissions, '$[*]'
+                    columns(permission_key varchar(80) path '$')
+                ) additional_permission
+                join json_table(
+                    impact.applied_permissions, '$[*]'
+                    columns(permission_key varchar(80) path '$')
+                ) applied_permission
+                  on applied_permission.permission_key = additional_permission.permission_key
+                """);
+        long missingAuditRows = count(connection, """
+                select count(*)
+                from staff_ledger_role_consolidation_impact impact
+                left join audit_log_entries audit
+                  on audit.operation_id = impact.audit_operation_id
+                 and audit.action = 'LEDGER_ROLE_CONSOLIDATION'
+                 and audit.target_type = 'USER'
+                 and audit.target_id = impact.user_id
+                where audit.id is null
+                """);
+        if (invalidRows > 0 || permissionExpansions > 0 || unreviewedAdditionalPermissions > 0
+                || missingAuditRows > 0) {
+            blockers.add("V166 impact evidence has " + invalidRows + " invalid rows, "
+                    + permissionExpansions + " automatic permission expansion(s), "
+                    + unreviewedAdditionalPermissions + " applied unreviewed permission(s), and "
+                    + missingAuditRows + " missing audit row(s)");
+        }
     }
 
     private static void validateCurrentCatalog(Connection connection, List<String> blockers) throws SQLException {

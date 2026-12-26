@@ -614,7 +614,7 @@ function StaffRoleAccessRequestsPanel() {
                 {t("Sensitive access requests")}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {t("Review sensitive role grants independently.")}
+                {t("Review role and exceptional ledger access requests independently.")}
               </Typography>
             </Box>
             <Chip size="small" label={t("{{count}} requests", { count: requests.length })} />
@@ -660,11 +660,17 @@ function StaffRoleAccessRequestsPanel() {
                     {t("Requested by")}: {request.requesterDisplayName}
                     {request.approverDisplayName ? ` · ${t("Reviewed by")}: ${request.approverDisplayName}` : ""}
                   </Typography>
-                  <Typography variant="body2">
-                    {t("Roles")}: {request.expectedRoleKeys.join(", ") || t("None")}
-                    {" → "}
-                    {request.proposedRoleKeys.join(", ") || t("None")}
-                  </Typography>
+                  {request.requestType === "DIRECT_PERMISSION" ? (
+                    <Typography variant="body2">
+                      {t("Exceptional ledger permissions")}: {request.requestedDirectPermissions.join(", ")}
+                    </Typography>
+                  ) : (
+                    <Typography variant="body2">
+                      {t("Roles")}: {request.expectedRoleKeys.join(", ") || t("None")}
+                      {" → "}
+                      {request.proposedRoleKeys.join(", ") || t("None")}
+                    </Typography>
+                  )}
                   <Typography variant="body2">{t("Reason")}: {request.reason}</Typography>
                   {!pending ? (
                     <Typography variant="caption" color="text.secondary">

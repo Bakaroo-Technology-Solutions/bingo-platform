@@ -12,6 +12,8 @@ public record StaffRoleAccessRequestResponse(
         List<String> previousRoleKeys,
         List<String> expectedRoleKeys,
         List<String> proposedRoleKeys,
+        String requestType,
+        List<String> requestedDirectPermissions,
         List<String> previousPermissions,
         List<String> proposedPermissions,
         Long requesterUserId,
