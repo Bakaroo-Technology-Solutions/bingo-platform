@@ -5,6 +5,9 @@ type TestUser = {
   displayName: string;
   phoneNumber: string;
   roles: string[];
+  identityType: "STAFF";
+  staffRoles: string[];
+  effectivePermissions: string[];
   status: string;
   preferredLanguage: string;
   createdAt: string;
@@ -15,7 +18,27 @@ const adminUser: TestUser = {
   id: 9201,
   displayName: "Gateway Sidebar QA",
   phoneNumber: "251900000201",
-  roles: ["ADMIN"],
+  roles: [],
+  identityType: "STAFF",
+  staffRoles: ["SYSTEM_ADMIN"],
+  effectivePermissions: [
+    "DASHBOARD_VIEW",
+    "GAME_SESSION_VIEW",
+    "GAME_TICKET_VIEW",
+    "SUPPORT_TICKET_VIEW",
+    "REWARD_GRANT_VIEW",
+    "FINANCE_DEPOSIT_VIEW",
+    "GATEWAY_PAYMENT_VIEW",
+    "GATEWAY_PROVIDER_VIEW",
+    "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+    "GATEWAY_DEVICE_VIEW",
+    "GATEWAY_DEVICE_ENROLL",
+    "GATEWAY_EXCEPTION_REVIEW",
+    "GATEWAY_RECONCILIATION_VIEW",
+    "NOTIFICATION_VIEW",
+    "REPORT_VIEW",
+    "ADMIN_ROLE_VIEW",
+  ],
   status: "ACTIVE",
   preferredLanguage: "am",
   createdAt: "2026-11-01T00:00:00Z",
@@ -25,12 +48,15 @@ const adminUser: TestUser = {
 const supportUser: TestUser = {
   ...adminUser,
   id: 9202,
-  roles: ["SUPPORT"],
+  staffRoles: ["CUSTOMER_SUPPORT"],
+  effectivePermissions: ["DASHBOARD_VIEW", "SUPPORT_TICKET_VIEW", "REWARD_GRANT_VIEW"],
   preferredLanguage: "en",
 };
 
 const gatewaySections = [
   { path: "/payment-gateways/overview", label: "አጠቃላይ እይታ" },
+  { path: "/payment-gateways/providers", label: "የክፍያ አቅራቢዎች" },
+  { path: "/payment-gateways/receiving-accounts", label: "የመቀበያ ሂሳቦች" },
   { path: "/payment-gateways/devices", label: "የጌትዌይ መሳሪያዎች" },
   { path: "/payment-gateways/payments", label: "የተቀበሉ ክፍያዎች" },
   { path: "/payment-gateways/unmatched", label: "ያልተዛመዱ ክፍያዎች" },
@@ -38,6 +64,18 @@ const gatewaySections = [
   { path: "/payment-gateways/reconciliation", label: "ማስታረቅ" },
   { path: "/payment-gateways/settings", label: "ቅንብሮች" },
 ] as const;
+const devicesSection = gatewaySections[3];
+const paymentsSection = gatewaySections[4];
+const settingsSection = gatewaySections[8];
+const navigationGroups = [
+  "Game Operations",
+  "Players & Support",
+  "Finance",
+  "Payment Gateways",
+  "Notifications",
+  "Reports & Analytics",
+  "Administration",
+];
 
 const workflowDevice = {
   deviceIdentifier: "gateway-qa-01",
@@ -67,20 +105,35 @@ async function captureScreenshot(page: Page, testInfo: TestInfo, name: string) {
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
+async function captureNavigationScreenshot(page: Page, testInfo: TestInfo, name: string) {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.locator("#admin-primary-navigation").screenshot({ path });
+  await testInfo.attach(name, { path, contentType: "image/png" });
+}
+
 async function prepareIsolatedAdmin(page: Page, user: TestUser, gatewayWorkflow = false) {
   await page.route("**/api/v1/**", async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/v1/auth/me") {
       await route.fulfill({ json: { user } });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/providers") {
+      await route.fulfill({ json: [{
+        providerCode: "TELEBIRR",
+        displayName: "Telebirr",
+        gatewayEnrollmentSupported: true,
+        selectableForGatewayEnrollment: true,
+      }] });
     } else if (gatewayWorkflow && pathname === "/api/v1/admin/deposit-bank-accounts") {
       await route.fulfill({ json: [{
         id: 31,
         bankName: "TELEBIRR",
+        paymentProviderCode: "TELEBIRR",
         maskedAccountNumber: "****0031",
         accountHolderName: "Sunset Bingo",
         currency: "ETB",
         active: true,
         playerDepositsEnabled: true,
+        gatewayAssignmentEnabled: true,
       }] });
     } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/enrollments"
       && route.request().method() === "POST") {
@@ -166,15 +219,70 @@ async function prepareIsolatedAdmin(page: Page, user: TestUser, gatewayWorkflow 
 }
 
 test.describe("Admin Payment Gateways sidebar", () => {
-  test("supports direct routes, search, history, refresh, and responsive navigation", async ({ page }, testInfo) => {
+  test("captures system administrator expanded and collapsed navigation", async ({ page }, testInfo) => {
+    const adminEnglish = { ...adminUser, preferredLanguage: "en" };
+    await prepareIsolatedAdmin(page, adminEnglish);
+    await page.setViewportSize({ width: 1440, height: 3200 });
+    await page.goto("/dashboard");
+    const adminSidebar = page.locator("#admin-primary-navigation");
+    await expect(adminSidebar.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    for (const group of navigationGroups) {
+      const groupButton = adminSidebar.getByRole("button", { name: group });
+      if (await groupButton.getAttribute("aria-expanded") !== "true") {
+        await groupButton.click();
+      }
+    }
+    await expect(adminSidebar.locator('a[href="/payment-gateways/providers"]')).toBeVisible();
+    await expect(adminSidebar.locator('a[href="/notifications"]')).toBeVisible();
+    await adminSidebar.evaluate((element) => { element.scrollTop = 0; });
+    await captureNavigationScreenshot(page, testInfo, "admin-navigation-expanded");
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "Collapse navigation" }).click();
+    await expect(page.getByRole("button", { name: "Expand navigation" })).toHaveAttribute("aria-pressed", "true");
+    await captureNavigationScreenshot(page, testInfo, "admin-navigation-collapsed");
+  });
+
+  test("captures customer support navigation and enforces role visibility", async ({ page }, testInfo) => {
+    await prepareIsolatedAdmin(page, supportUser);
+    await page.setViewportSize({ width: 1440, height: 1200 });
+    await page.goto("/dashboard");
+    const supportSidebar = page.locator("#admin-primary-navigation");
+    const supportGroup = supportSidebar.getByRole("button", { name: "Players & Support" });
+    if (await supportGroup.getAttribute("aria-expanded") !== "true") {
+      await supportGroup.click();
+    }
+    await expect(supportSidebar.locator('a[href="/payment-gateways/providers"]')).toHaveCount(0);
+    await expect(supportSidebar.locator('a[href="/notifications"]')).toHaveCount(0);
+    await expect(supportSidebar.locator('a[href="/admin-users"]')).toHaveCount(0);
+    await expect(supportSidebar.locator('a[href="/wallet/promotional-reward/grants"]')).toBeVisible();
+    await captureNavigationScreenshot(page, testInfo, "support-navigation-expanded");
+  });
+
+  test("captures the system administrator mobile navigation drawer", async ({ page }, testInfo) => {
+    await prepareIsolatedAdmin(page, { ...adminUser, preferredLanguage: "en" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const mobileSidebar = page.locator("#admin-primary-navigation");
+    await expect(mobileSidebar).toBeVisible();
+    await expect(mobileSidebar.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    await mobileSidebar.getByRole("button", { name: "Game Operations" }).click();
+    await mobileSidebar.getByRole("button", { name: "Players & Support" }).click();
+    await expect(mobileSidebar.locator('a[href="/session-tickets"]')).toBeVisible();
+    await mobileSidebar.evaluate((element) => { element.scrollTop = 0; });
+    await captureNavigationScreenshot(page, testInfo, "admin-navigation-mobile");
+  });
+
+  test("supports route search, isolated filters, history, refresh, and responsive navigation", async ({ page }, testInfo) => {
     await prepareIsolatedAdmin(page, adminUser);
 
-    const paymentsUrl = `${gatewaySections[2].path}?query=bank&page=2&size=50`;
-    const devicesUrl = `${gatewaySections[1].path}?query=bank&page=2&size=50`;
+    const paymentsUrl = `${paymentsSection.path}?query=bank&page=2&size=50`;
+    const devicesUrl = devicesSection.path;
     await page.goto(paymentsUrl);
     await expect(page).toHaveURL(paymentsUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[2].label, exact: true })).toBeVisible();
-    await expect(page).toHaveTitle(`${gatewaySections[2].label} | የSunset Bingo አስተዳደር`);
+    await expect(page.getByRole("heading", { name: paymentsSection.label, exact: true })).toBeVisible();
+    await expect(page).toHaveTitle(`${paymentsSection.label} | የSunset Bingo አስተዳደር`);
     await expect(page.getByText("nav.paymentGateways")).toHaveCount(0);
     await expect(page.getByRole("tab")).toHaveCount(0);
 
@@ -187,54 +295,56 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await expect(sidebar.locator('a[href^="/payment-gateways/"]')).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(gatewayGroup).toHaveAttribute("aria-expanded", "true");
-    await expect(sidebar.locator('a[href^="/payment-gateways/"]')).toHaveCount(7);
+    await expect(sidebar.locator('a[href^="/payment-gateways/"]')).toHaveCount(9);
 
     for (const section of gatewaySections) {
-      await expect(sidebar.locator(`a[href="${section.path}?query=bank&page=2&size=50"]`))
-        .toHaveText(section.label);
+      const expectedHref = section.path === paymentsSection.path
+        ? `${section.path}?query=bank&page=2&size=50`
+        : section.path;
+      await expect(sidebar.locator(`a[href="${expectedHref}"]`)).toHaveText(section.label);
     }
 
     await page.getByRole("button", { name: "ገጾችን ፈልግ" }).click();
     const searchDialog = page.getByRole("dialog");
-    await searchDialog.getByLabel("ገጾችን ፈልግ").fill(gatewaySections[1].label);
-    const deviceResult = searchDialog.getByRole("link", { name: new RegExp(gatewaySections[1].label) });
+    await searchDialog.getByLabel("ገጾችን ፈልግ").fill(devicesSection.label);
+    const deviceResult = searchDialog.getByRole("link", { name: new RegExp(devicesSection.label) });
     await expect(deviceResult).toBeVisible();
     await deviceResult.click();
     await expect(page).toHaveURL(devicesUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[1].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: devicesSection.label, exact: true })).toBeVisible();
     await expect(sidebar.locator(`a[href="${devicesUrl}"]`)).toHaveAttribute("aria-current", "page");
 
     await page.reload();
     await expect(page).toHaveURL(devicesUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[1].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: devicesSection.label, exact: true })).toBeVisible();
     await expect(sidebar.locator(`a[href="${devicesUrl}"]`)).toHaveAttribute("aria-current", "page");
 
     await page.goBack();
     await expect(page).toHaveURL(paymentsUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[2].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: paymentsSection.label, exact: true })).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(devicesUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[1].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: devicesSection.label, exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "የአሰሳ ምናሌን አጠብብ" }).click();
     await expect(page.getByRole("button", { name: "የአሰሳ ምናሌን ዘርጋ" })).toHaveAttribute("aria-pressed", "true");
     const collapsedDeviceLink = sidebar.locator(`a[href="${devicesUrl}"]`);
     await expect(collapsedDeviceLink).toHaveAttribute("aria-current", "page");
     await collapsedDeviceLink.hover();
-    await expect(page.getByRole("tooltip", { name: gatewaySections[1].label })).toBeVisible();
+    await expect(page.getByRole("tooltip", { name: devicesSection.label })).toBeVisible();
     await captureScreenshot(page, testInfo, "payment-gateways-desktop-collapsed");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await expect(page.getByRole("heading", { name: gatewaySections[1].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: devicesSection.label, exact: true })).toBeVisible();
     await page.getByRole("button", { name: "የአሰሳ ምናሌን ክፈት" }).click();
     const mobileSidebar = page.getByRole("navigation", { name: "ዋና የአሰሳ ምናሌ" });
     await expect(mobileSidebar).toBeVisible();
-    const settingsUrl = `${gatewaySections[6].path}?query=bank&page=2&size=50`;
+    const settingsUrl = settingsSection.path;
     await expect(mobileSidebar.locator(`a[href="${devicesUrl}"]`)).toHaveAttribute("aria-current", "page");
     await mobileSidebar.locator(`a[href="${settingsUrl}"]`).click();
     await expect(page).toHaveURL(settingsUrl);
-    await expect(page.getByRole("heading", { name: gatewaySections[6].label, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: settingsSection.label, exact: true })).toBeVisible();
     await expect(mobileSidebar).not.toBeVisible();
 
     await page.getByRole("button", { name: "የአሰሳ ምናሌን ክፈት" }).click();
@@ -274,7 +384,7 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await expect(page.getByText("Invitation created. The device is awaiting enrollment.")).toBeVisible();
     expect(await page.evaluate(() => sessionStorage.getItem("bingo-admin:gateway-invitation-request-key"))).toBeNull();
 
-    await page.getByRole("link", { name: "Return to Gateway Devices" }).click();
+    await page.getByRole("button", { name: /Back to Gateway Devices/ }).click();
     await page.getByRole("link", { name: "QA Front Desk" }).click();
     await expect(page.getByRole("heading", { name: "QA Front Desk" })).toBeVisible();
     await expect(page.getByText("Payment activity")).toBeVisible();

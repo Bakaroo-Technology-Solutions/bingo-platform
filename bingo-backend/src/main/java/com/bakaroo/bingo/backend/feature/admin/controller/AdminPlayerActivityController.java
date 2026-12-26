@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/players/{playerId}")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminPlayerActivityController {
 
     private final WalletService walletService;
@@ -37,6 +37,7 @@ public class AdminPlayerActivityController {
     }
 
     @GetMapping("/wallet-transactions")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public PageResponse<WalletTransactionResponse> walletTransactions(@PathVariable Long playerId,
             @PageableDefault(size = 20, sort = { "createdAt",
                     "id" }, direction = Sort.Direction.DESC) Pageable pageable) {
@@ -44,6 +45,7 @@ public class AdminPlayerActivityController {
     }
 
     @GetMapping("/deposits")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_VIEW')")
     public PageResponse<DepositClaimResponse> deposits(@PathVariable Long playerId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PageableDefault(size = 20, sort = { "submittedAt",
@@ -52,6 +54,7 @@ public class AdminPlayerActivityController {
     }
 
     @GetMapping("/support-tickets")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public PageResponse<SupportTicketSummaryResponse> supportTickets(@PathVariable Long playerId,
             @PageableDefault(size = 20, sort = { "createdAt",
                     "id" }, direction = Sort.Direction.DESC) Pageable pageable) {
@@ -59,6 +62,7 @@ public class AdminPlayerActivityController {
     }
 
     @GetMapping("/tickets")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public PageResponse<TicketResponse> tickets(@PathVariable Long playerId,
             @PageableDefault(size = 20, sort = { "purchasedAt",
                     "id" }, direction = Sort.Direction.DESC) Pageable pageable) {
@@ -66,7 +70,7 @@ public class AdminPlayerActivityController {
     }
 
     @GetMapping("/win-claims")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public PageResponse<WinClaimResponse> winClaims(@PathVariable Long playerId,
             @PageableDefault(size = 20, sort = { "createdAt",
                     "id" }, direction = Sort.Direction.DESC) Pageable pageable) {

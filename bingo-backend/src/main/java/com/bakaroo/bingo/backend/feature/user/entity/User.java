@@ -11,6 +11,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -20,6 +22,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 
 @Entity
 @Table(name = "users", uniqueConstraints = {
@@ -119,11 +124,21 @@ public class User {
     @Column(name = "status", nullable = false, length = 20)
     private AccountStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "identity_type", nullable = false, length = 20)
+    private UserIdentityType identityType = UserIdentityType.MIGRATION_HOLD;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
     private Set<UserRole> roles = new LinkedHashSet<>();
+
+    @ManyToMany(fetch = FetchType.EAGER)
+    @JoinTable(name = "user_staff_roles",
+            joinColumns = @JoinColumn(name = "user_id"),
+            inverseJoinColumns = @JoinColumn(name = "role_key"))
+    private Set<StaffRole> staffRoles = new LinkedHashSet<>();
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -145,11 +160,26 @@ public class User {
 
     public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
             Set<UserRole> roles, Instant now) {
+        if (!Set.of(UserRole.PLAYER).equals(roles)) {
+            throw new IllegalArgumentException("Staff identities require an explicit identity type and RBAC assignments.");
+        }
+        return create(normalizedPhone, displayName, passwordHash, status, UserIdentityType.PLAYER, roles, now);
+    }
+
+    public static User create(String normalizedPhone, String displayName, String passwordHash, AccountStatus status,
+            UserIdentityType identityType, Set<UserRole> roles, Instant now) {
+        if (identityType == null || roles == null) {
+            throw new IllegalArgumentException("User identity type and player roles are required.");
+        }
+        if (identityType == UserIdentityType.STAFF && !roles.isEmpty()) {
+            throw new IllegalArgumentException("Staff identities use staff-role assignments, not player roles.");
+        }
         User user = new User();
         user.normalizedPhone = normalizedPhone;
         user.displayName = displayName;
         user.passwordHash = passwordHash;
         user.status = status;
+        user.identityType = identityType;
         user.roles = new LinkedHashSet<>(roles);
         user.createdAt = now;
         user.updatedAt = now;
@@ -292,8 +322,13 @@ public class User {
     }
 
     public void requirePasswordChangeUntil(Instant expiresAt) {
-        mustChangePassword = true;
+        requirePasswordChange();
         temporaryPasswordExpiresAt = expiresAt;
+    }
+
+    public void requirePasswordChange() {
+        mustChangePassword = true;
+        temporaryPasswordExpiresAt = null;
         accountActivationTokenHash = null;
         accountActivationExpiresAt = null;
     }
@@ -390,6 +425,25 @@ public class User {
         return status;
     }
 
+    public UserIdentityType getIdentityType() {
+        return identityType;
+    }
+
+    public boolean isPlayerIdentity() {
+        return identityType == UserIdentityType.PLAYER;
+    }
+
+    public boolean isStaffIdentity() {
+        return identityType == UserIdentityType.STAFF;
+    }
+
+    public void setIdentityType(UserIdentityType identityType) {
+        if (identityType == UserIdentityType.STAFF && !roles.isEmpty()) {
+            throw new IllegalArgumentException("A player identity with player roles cannot become a staff identity.");
+        }
+        this.identityType = identityType;
+    }
+
     public void setStatus(AccountStatus status) {
         this.status = status;
     }
@@ -399,7 +453,42 @@ public class User {
     }
 
     public void setRoles(Set<UserRole> roles) {
+        if (roles == null || (isStaffIdentity() && !roles.isEmpty())) {
+            throw new IllegalArgumentException("Staff identities use staff-role assignments, not player roles.");
+        }
         this.roles = roles;
+    }
+
+    public Set<StaffRole> getStaffRoles() {
+        return staffRoles;
+    }
+
+    public Set<String> getStaffRoleKeys() {
+        return staffRoles.stream().map(StaffRole::getRoleKey).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public Set<String> getEffectiveStaffPermissions() {
+        Set<String> permissions = staffRoles.stream()
+                .filter(StaffRole::isActive)
+                .flatMap(role -> role.getPermissions().stream())
+                .map(StaffPermission::name)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return Set.copyOf(permissions);
+    }
+
+    public boolean hasStaffPermission(StaffPermission permission) {
+        return isStaffIdentity() && getEffectiveStaffPermissions().contains(permission.name());
+    }
+
+    public void replaceStaffRoles(Set<StaffRole> staffRoles) {
+        Set<String> currentKeys = getStaffRoleKeys();
+        Set<String> requestedKeys = staffRoles.stream()
+                .map(StaffRole::getRoleKey)
+                .collect(Collectors.toUnmodifiableSet());
+        if (!currentKeys.equals(requestedKeys)) {
+            this.staffRoles = new LinkedHashSet<>(staffRoles);
+            revokeSecurityTokens();
+        }
     }
 
     public Instant getCreatedAt() {
@@ -432,10 +521,6 @@ public class User {
 
     public void setUpdatedByDisplayName(String updatedByDisplayName) {
         this.updatedByDisplayName = updatedByDisplayName;
-    }
-
-    public boolean hasRole(UserRole role) {
-        return roles.contains(role);
     }
 
     public boolean isActive() {

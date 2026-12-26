@@ -7,13 +7,13 @@ public record AdminDashboardMetricsResponse(
         Instant generatedAt,
         String businessTimezone,
         long activePlayers,
-        long openDepositReviews,
-        long pendingDepositReviews,
-        long depositsAwaitingConfirmation,
-        long openWinClaims,
+        Long openDepositReviews,
+        Long pendingDepositReviews,
+        Long depositsAwaitingConfirmation,
+        Long openWinClaims,
         long activeSessions,
         BigDecimal playerWalletBalanceTotal,
-        long pendingWithdrawals,
-        long withdrawalsAwaitingConfirmation,
-        long supportTicketsNeedingResponse) {
+        Long pendingWithdrawals,
+        Long withdrawalsAwaitingConfirmation,
+        Long supportTicketsNeedingResponse) {
 }

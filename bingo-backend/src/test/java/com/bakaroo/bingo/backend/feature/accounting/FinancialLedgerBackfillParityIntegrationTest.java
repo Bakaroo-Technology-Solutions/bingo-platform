@@ -58,6 +58,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.clearContext();
         fixtureTag = UUID.randomUUID().toString().substring(0, 8);
         Instant now = Instant.now();
         Timestamp timestamp = Timestamp.from(now);
@@ -68,10 +69,10 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                 values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
                 """, "+2519" + phoneSuffix, "Ledger parity player " + fixtureTag, referralCode(),
                 timestamp, timestamp);
-        financeActorIds.add(addFinanceActor("preview", false));
-        financeActorIds.add(addFinanceActor("approver", true));
-        financeActorIds.add(addFinanceActor("executor", true));
-        financeActorIds.add(addFinanceActor("executor2", true));
+        financeActorIds.add(addFinanceActor("preparer", "FINANCE_OFFICER"));
+        financeActorIds.add(addFinanceActor("approver", "FINANCE_MANAGER"));
+        financeActorIds.add(addFinanceActor("executor", "FINANCE_OFFICER"));
+        financeActorIds.add(addFinanceActor("executor2", "FINANCE_OFFICER"));
         walletId = insertId("""
                 insert into wallets (owner_id, currency, available_balance, promotional_balance, version, created_at, updated_at)
                 values (?, 'ETB', 70.00, 0.00, 0, ?, ?)
@@ -139,7 +140,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         jdbc.update("delete from audit_log_entries where actor_user_id in (" + actorPlaceholders + ")",
                 actorIds.toArray());
         for (Long financeActorId : financeActorIds) {
-            jdbc.update("delete from user_roles where user_id=?", financeActorId);
+            jdbc.update("delete from user_staff_roles where user_id=?", financeActorId);
             jdbc.update("delete from users where id=?", financeActorId);
         }
         jdbc.update("delete from users where id=?", playerId);
@@ -150,6 +151,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
 
     @Test
     void previewAndApplyClassifySameSourcesAndConflictPreventsEveryWrite() {
+        SecurityContextHolder.getContext().setAuthentication(authentication(0));
         var preview = backfill.dryRun();
         assertEquals(1, preview.journalsPlanned());
         assertEquals(1, preview.journalsMatched());
@@ -170,6 +172,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         ConflictException stale = assertThrows(ConflictException.class, () -> applyPlan(planId, 2));
         assertEquals("LEDGER_BACKFILL_PLAN_STALE", stale.getCode());
 
+        SecurityContextHolder.getContext().setAuthentication(authentication(0));
         var cleanPreview = backfill.dryRun();
         assertEquals(2, cleanPreview.journalsPlanned());
         assertEquals(1, cleanPreview.journalsMatched());
@@ -243,6 +246,39 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                 () -> backfill.applyApprovedPlan(planId, user(0)));
     }
 
+    @Test
+    void combinedFinanceRolesStillCannotBypassThreePersonSeparation() {
+        long preparerId = financeActorIds.get(0);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'FINANCE_MANAGER')", preparerId);
+
+        String selfApprovalPlan = createPlan();
+        SecurityContextHolder.getContext().setAuthentication(authentication(0));
+        ConflictException selfApproval = assertThrows(ConflictException.class,
+                () -> backfill.approvePlan(selfApprovalPlan, user(0), "reconciliation-" + fixtureTag));
+        assertEquals("LEDGER_BACKFILL_SEPARATION_OF_DUTIES_REQUIRED", selfApproval.getCode());
+
+        String approvedPlan = createApprovedPlan();
+        long journalCountBefore = countFixtureJournals();
+        SecurityContextHolder.getContext().setAuthentication(authentication(0));
+        ConflictException selfExecution = assertThrows(ConflictException.class,
+                () -> backfill.applyApprovedPlan(approvedPlan, user(0)));
+        assertEquals("LEDGER_BACKFILL_SEPARATION_OF_DUTIES_REQUIRED", selfExecution.getCode());
+        assertEquals(journalCountBefore, countFixtureJournals(),
+                "multi-role self-execution must not post journals");
+    }
+
+    @Test
+    void approverCannotExecuteTheBackfillTheyApproved() {
+        String approvedPlan = createApprovedPlan();
+        long approverId = financeActorIds.get(1);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, 'FINANCE_OFFICER')", approverId);
+
+        SecurityContextHolder.getContext().setAuthentication(authentication(1));
+        ConflictException failure = assertThrows(ConflictException.class,
+                () -> backfill.applyApprovedPlan(approvedPlan, user(1)));
+        assertEquals("LEDGER_BACKFILL_SEPARATION_OF_DUTIES_REQUIRED", failure.getCode());
+    }
+
     private String createApprovedPlan() {
         String planId = createPlan();
         SecurityContextHolder.clearContext();
@@ -252,6 +288,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
     }
 
     private String createPlan() {
+        SecurityContextHolder.getContext().setAuthentication(authentication(0));
         String planId = backfill.createPlan(user(0)).planId();
         backfillPlanIds.add(planId);
         return planId;
@@ -282,16 +319,16 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         return users.findById(financeActorIds.get(actorIndex)).orElseThrow();
     }
 
-    private long addFinanceActor(String label, boolean applyPermission) {
+    private long addFinanceActor(String label, String roleKey) {
         long suffix = Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 1_000_000_000L);
         Timestamp now = Timestamp.from(Instant.now());
         long id = insertId("""
-                insert into users (normalized_phone, display_name, password_hash, status, referral_code,
+                insert into users (normalized_phone, display_name, password_hash, status, identity_type, referral_code,
                     created_at, updated_at)
-                values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
+                values (?, ?, 'integration-test-hash', 'ACTIVE', 'STAFF', ?, ?, ?)
                 """, "+2518" + suffix, "Ledger " + label + " " + fixtureTag, referralCode(), now, now);
-        jdbc.update("insert into user_roles (user_id, role) values (?, 'ADMIN')", id);
-        if (applyPermission) jdbc.update("insert into user_roles (user_id, role) values (?, 'LEDGER_APPLY')", id);
+        jdbc.update("insert into user_staff_roles (user_id, role_key) values (?, ?)",
+                id, roleKey);
         return id;
     }
 

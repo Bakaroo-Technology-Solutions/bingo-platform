@@ -4,7 +4,7 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunResponse;
 import java.sql.Timestamp;
@@ -62,7 +62,8 @@ public class PaymentGatewayReconciliationService {
     }
 
     public PaymentGatewayProcessingRunResponse runManualMatching(User actor) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_RECONCILIATION_MANAGE)) {
             throw new ConflictException("PAYMENT_GATEWAY_RECONCILIATION_AUTHORIZATION_REQUIRED",
                     "An active administrator is required to run reconciliation");
         }
@@ -156,7 +157,8 @@ public class PaymentGatewayReconciliationService {
     }
 
     public PaymentGatewayProcessingRunResponse runManualDailyReport(User actor, LocalDate businessDate) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_RECONCILIATION_MANAGE)) {
             throw new ConflictException("PAYMENT_GATEWAY_RECONCILIATION_AUTHORIZATION_REQUIRED",
                     "An active administrator is required to run reconciliation");
         }

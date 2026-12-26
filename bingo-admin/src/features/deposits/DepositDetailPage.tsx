@@ -19,7 +19,7 @@ import {
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { approveDeposit, confirmDeposit, deposit, depositPaymentEvidence, rejectDeposit } from "../../api/admin";
 import type {
   DepositApprovalReason,
@@ -164,15 +164,14 @@ export function DepositDetailPage() {
   const requestApproval = status === "PENDING" || status === "REJECTED";
   const actionType = decision === "REJECT" ? "reject" : status === "COMPLETION_PENDING" ? "confirm" : "submit";
   const idempotency = useIdempotencyKey(validId ? `deposit-review:${id}:${actionType}` : undefined);
-  const isAdmin = session?.user.roles.includes("ADMIN") ?? false;
-  const isSupport = session?.user.roles.includes("SUPPORT") ?? false;
-  const isStaff = isAdmin || isSupport;
   const isApprovalMaker = detail.data?.approvalMakerUserId === session?.user.id;
   const isOpen = status === "PENDING" || status === "COMPLETION_PENDING";
-  const canSubmitApproval = requestApproval && isStaff && (status !== "REJECTED" || isAdmin);
-  const canConfirmApproval = status === "COMPLETION_PENDING" && isAdmin && !isApprovalMaker
+  const canSubmitApproval = requestApproval &&
+    hasPermission(session?.user, "FINANCE_DEPOSIT_APPROVAL_PREPARE");
+  const canConfirmApproval = status === "COMPLETION_PENDING" &&
+    hasPermission(session?.user, "FINANCE_DEPOSIT_CONFIRM") && !isApprovalMaker
     && detail.data?.sufficientVerificationEvidence === true;
-  const canReject = isOpen && isStaff;
+  const canReject = isOpen && hasPermission(session?.user, "FINANCE_DEPOSIT_REJECT");
   const canAct = canSubmitApproval || canConfirmApproval || canReject;
   const refresh = async () => {
     await Promise.all([
@@ -190,7 +189,7 @@ export function DepositDetailPage() {
         return rejectDeposit(id, { rejectionReason, idempotencyKey: key });
       }
       if (detail.data.status === "COMPLETION_PENDING") {
-        if (!canConfirmApproval) throw new Error("An independent administrator must confirm this deposit.");
+        if (!canConfirmApproval) throw new Error("An authorized finance approver must confirm this deposit.");
         return confirmDeposit(id, key);
       }
       if (!paymentReference.trim() || !approvalReason) {
@@ -319,7 +318,7 @@ export function DepositDetailPage() {
     [t("Settlement status"), t(evidence.settlementStatus)],
   ];
   const actionIncomplete = decision === "REJECT"
-    ? !rejectionReason || reviewMutation.isPending
+    ? !canReject || !rejectionReason || reviewMutation.isPending
     : depositClaim.status === "COMPLETION_PENDING"
       ? !canConfirmApproval || reviewMutation.isPending
       : !canSubmitApproval || !paymentReference.trim() || !approvalReason || reviewMutation.isPending;
@@ -407,7 +406,7 @@ export function DepositDetailPage() {
                     <MenuItem value="APPROVE" disabled={depositClaim.status === "COMPLETION_PENDING" && !canConfirmApproval}>
                       {depositClaim.status === "COMPLETION_PENDING" ? t("Confirm approval") : t("Approve")}
                     </MenuItem>
-                    <MenuItem value="REJECT">{t("Reject")}</MenuItem>
+                    <MenuItem value="REJECT" disabled={!canReject}>{t("Reject")}</MenuItem>
                   </TextField>
                   {decision === "APPROVE" && depositClaim.status === "COMPLETION_PENDING" ? (
                     <Alert severity="info">

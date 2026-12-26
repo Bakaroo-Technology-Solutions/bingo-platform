@@ -23,7 +23,7 @@ import com.bakaroo.bingo.backend.feature.support.entity.SupportLinkedEntityType;
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositClaimStatus;
 import com.bakaroo.bingo.backend.feature.wallet.entity.WithdrawalStatus;
@@ -39,6 +39,7 @@ import java.util.TreeMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -102,25 +103,32 @@ public class AdminReadService {
                 this.prizeCreditControl = prizeCreditControl;
         }
 
-        public AdminDashboardMetricsResponse dashboardMetrics(boolean includeFinancialBalance) {
-                BigDecimal playerBalance = includeFinancialBalance
+        public AdminDashboardMetricsResponse dashboardMetrics(Set<String> permissions) {
+                boolean canViewDeposits = permissions.contains("FINANCE_DEPOSIT_VIEW");
+                boolean canViewWithdrawals = permissions.contains("FINANCE_WITHDRAWAL_VIEW");
+                boolean canReviewClaims = permissions.contains("GAME_CLAIM_REVIEW");
+                boolean canViewSupportTickets = permissions.contains("SUPPORT_TICKET_VIEW");
+                BigDecimal playerBalance = permissions.contains("FINANCE_LEDGER_VIEW")
                                 ? walletRepository.sumPlayerBalanceByCurrency("ETB")
                                 : null;
-                long pendingDepositReviews = depositClaimRepository.countByStatus(DepositClaimStatus.PENDING);
-                long depositsAwaitingConfirmation = depositClaimRepository.countByStatus(
-                                DepositClaimStatus.COMPLETION_PENDING);
-                long pendingWithdrawals = withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING);
-                long withdrawalsAwaitingConfirmation = withdrawalRequestRepository.countByStatus(
-                                WithdrawalStatus.COMPLETION_PENDING);
-                long supportTicketsNeedingResponse = supportTicketRepository.countByStatusIn(List.of(
-                                SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS));
+                Long pendingDepositReviews = canViewDeposits
+                                ? depositClaimRepository.countByStatus(DepositClaimStatus.PENDING) : null;
+                Long depositsAwaitingConfirmation = canViewDeposits
+                                ? depositClaimRepository.countByStatus(DepositClaimStatus.COMPLETION_PENDING) : null;
+                Long pendingWithdrawals = canViewWithdrawals
+                                ? withdrawalRequestRepository.countByStatus(WithdrawalStatus.PENDING) : null;
+                Long withdrawalsAwaitingConfirmation = canViewWithdrawals
+                                ? withdrawalRequestRepository.countByStatus(WithdrawalStatus.COMPLETION_PENDING) : null;
+                Long supportTicketsNeedingResponse = canViewSupportTickets
+                                ? supportTicketRepository.countByStatusIn(List.of(
+                                                SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS)) : null;
                 return new AdminDashboardMetricsResponse(Instant.now(), businessProperties.zoneId().getId(),
-                                userRepository.countPlayersByRoleAndStatus(UserRole.PLAYER, AccountStatus.ACTIVE),
-                                pendingDepositReviews + depositsAwaitingConfirmation,
+                                userRepository.countByIdentityTypeAndStatus(UserIdentityType.PLAYER, AccountStatus.ACTIVE),
+                                canViewDeposits ? pendingDepositReviews + depositsAwaitingConfirmation : null,
                                 pendingDepositReviews,
                                 depositsAwaitingConfirmation,
-                                winClaimRepository.countByStatus(
-                                                com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW),
+                                canReviewClaims ? winClaimRepository.countByStatus(
+                                                com.bakaroo.bingo.backend.feature.game.entity.WinClaimStatus.PENDING_REVIEW) : null,
                                 gameSessionRepository.countByStateInAndStartedAtIsNotNullAndEndedAtIsNull(
                                                 List.of(GameSessionState.STARTED, GameSessionState.DRAWING)),
                                 playerBalance,
@@ -142,7 +150,7 @@ public class AdminReadService {
                 Instant startAt = start.atStartOfDay(zone).toInstant();
                 Instant endExclusive = end.plusDays(1).atStartOfDay(zone).toInstant();
                 userRepository.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(startAt, endExclusive).stream()
-                                .filter(user -> user.hasRole(UserRole.PLAYER))
+                                .filter(User::isPlayerIdentity)
                                 .map(user -> user.getCreatedAt().atZone(zone).toLocalDate())
                                 .filter(date -> !date.isBefore(start) && !date.isAfter(end))
                                 .forEach(date -> registrations.computeIfPresent(date, (key, count) -> count + 1));
@@ -162,7 +170,7 @@ public class AdminReadService {
 
         public Page<AdminPlayerSummaryResponse> searchPlayers(String query, AccountStatus status, Pageable pageable) {
                 String search = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
-                return userRepository.findAdminUsers(List.of(UserRole.PLAYER), search, status, pageable)
+                return userRepository.findUsersByIdentityType(UserIdentityType.PLAYER, search, status, pageable)
                                 .map(user -> new AdminPlayerSummaryResponse(user.getId(),
                                 user.getDisplayName(), user.getNormalizedPhone(), user.getRoles(), user.getStatus(),
                                 user.getCreatedAt(),
@@ -173,6 +181,7 @@ public class AdminReadService {
 
         public AdminPlayerDetailResponse playerDetail(Long playerId) {
                 User user = userRepository.findById(playerId)
+                                .filter(User::isPlayerIdentity)
                                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND",
                                                 "Player account not found"));
                 var wallet = walletRepository.findByOwnerId(user.getId()).orElse(null);

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -24,8 +28,8 @@ class AuthServiceTokenRevocationTest {
     @Test
     void logoutRevokesAnAdminTokenEvenWithoutAPlayerSession() {
         UserRepository users = mock(UserRepository.class);
-        User admin = User.create("251911000007", "Admin", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN), Instant.now());
+        User admin = User.create("251911000007", "Admin", "hash", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), Instant.now());
         ReflectionTestUtils.setField(admin, "id", 7L);
         when(users.findByIdForUpdate(7L)).thenReturn(java.util.Optional.of(admin));
         JwtService jwt = new JwtService(new JwtProperties("01234567890123456789012345678901", 3600L));
@@ -42,8 +46,8 @@ class AuthServiceTokenRevocationTest {
     @Test
     void playerLogoutRevokesTokensAndClearsTheActivePlayerSession() {
         UserRepository users = mock(UserRepository.class);
-        User player = User.create("251911000007", "Player", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        User player = User.create("251911000007", "Player", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         ReflectionTestUtils.setField(player, "id", 7L);
         player.startPlayerSession("session-7", Instant.now().plusSeconds(600));
         when(users.findByIdForUpdate(7L)).thenReturn(java.util.Optional.of(player));

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
-import { clearSession, hasRequiredRole, readSession, writeSession } from './session';
+import { queryClient } from './queryClient';
+import { clearSession, readSession, writeSession } from './session';
 
 function buildSession(overrides: { accessToken?: string; preferredLanguage?: string; id?: number } = {}) {
   return {
@@ -10,7 +11,10 @@ function buildSession(overrides: { accessToken?: string; preferredLanguage?: str
       id: overrides.id ?? 1,
       displayName: 'Admin',
       phoneNumber: '251911000001',
-      roles: ['ADMIN'],
+      roles: [],
+      identityType: 'STAFF' as const,
+      staffRoles: ['SYSTEM_ADMIN'],
+      effectivePermissions: ['DASHBOARD_VIEW'],
       status: 'ACTIVE',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
@@ -22,6 +26,8 @@ function buildSession(overrides: { accessToken?: string; preferredLanguage?: str
 describe('session helpers', () => {
   afterEach(async () => {
     window.sessionStorage.clear();
+    window.localStorage.removeItem('bingo-admin-session-sync');
+    queryClient.clear();
     vi.restoreAllMocks();
     await i18n.changeLanguage('en');
   });
@@ -46,7 +52,7 @@ describe('session helpers', () => {
     window.sessionStorage.setItem('bingo-admin-session', JSON.stringify({
       accessToken: 'stolen-shape',
       tokenType: 'Bearer',
-      user: { id: 1, roles: 'ADMIN' },
+      user: { id: 1, roles: [] },
     }));
 
     expect(readSession()).toBeNull();
@@ -68,6 +74,38 @@ describe('session helpers', () => {
     clearSession();
     expect(window.sessionStorage.getItem('admin-list-search:players')).toBeNull();
     expect(window.sessionStorage.getItem('admin-list-state:deposits:page')).toBeNull();
+  });
+
+  it('clears sensitive query data when the session is invalidated', () => {
+    queryClient.setQueryData(['sensitive-report'], { rows: ['private'] });
+
+    clearSession({ expired: true });
+
+    expect(queryClient.getQueryData(['sensitive-report'])).toBeUndefined();
+  });
+
+  it('clears sensitive query data when refreshed permissions change', () => {
+    const session = buildSession();
+    writeSession(session);
+    queryClient.setQueryData(['sensitive-report'], { rows: ['private'] });
+
+    writeSession({
+      ...session,
+      user: { ...session.user, effectivePermissions: [] },
+    });
+
+    expect(queryClient.getQueryData(['sensitive-report'])).toBeUndefined();
+    expect(readSession()?.user.effectivePermissions).toEqual([]);
+  });
+
+  it('clears a session when another browser tab broadcasts invalidation', () => {
+    writeSession(buildSession());
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: 'bingo-admin-session-sync',
+      newValue: 'clear:1:123:1',
+    }));
+
+    expect(readSession()).toBeNull();
   });
 
   it('applies the saved account language on sign-in and returns to English on sign-out', () => {
@@ -102,11 +140,5 @@ describe('session helpers', () => {
   it('defaults unsupported saved values to English', () => {
     writeSession(buildSession({ preferredLanguage: 'fr' }));
     expect(i18n.language).toBe('en');
-  });
-
-  it('matches roles using any allowed role', () => {
-    expect(hasRequiredRole(['SUPPORT', 'AUDITOR'], ['ADMIN', 'AUDITOR'])).toBe(true);
-    expect(hasRequiredRole(['PLAYER'], ['ADMIN'])).toBe(false);
-    expect(hasRequiredRole(['PLAYER'], [])).toBe(true);
   });
 });

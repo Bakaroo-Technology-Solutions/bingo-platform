@@ -19,6 +19,15 @@ vi.mock("../../api/admin", () => ({
 const awardPromotionalRewardMock = vi.mocked(awardPromotionalReward);
 const promotionalRewardCampaignsMock = vi.mocked(promotionalRewardCampaigns);
 const promotionalRewardGrantsMock = vi.mocked(promotionalRewardGrants);
+const { useSessionMock } = vi.hoisted(() => ({
+  useSessionMock: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  useSession: () => useSessionMock(),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+}));
 
 function createPage<T>(content: T[], totalElements = content.length) {
   return {
@@ -54,6 +63,11 @@ describe("SignupRewardGrantsPage", () => {
   });
 
   beforeEach(() => {
+    useSessionMock.mockReturnValue({
+      user: {
+        effectivePermissions: ["REWARD_CAMPAIGN_MANAGE", "REWARD_GRANT_VIEW"],
+      },
+    });
     awardPromotionalRewardMock.mockReset();
     promotionalRewardCampaignsMock.mockReset().mockResolvedValue(
       createPage([
@@ -200,6 +214,18 @@ describe("SignupRewardGrantsPage", () => {
         "Player",
       ),
     );
+  });
+
+  it("does not load campaigns or show awarding controls with grant-view permission only", async () => {
+    useSessionMock.mockReturnValue({
+      user: { effectivePermissions: ["REWARD_GRANT_VIEW"] },
+    });
+
+    render(<SignupRewardGrantsPage />, { wrapper: createWrapper() });
+
+    await waitFor(() => expect(promotionalRewardGrantsMock).toHaveBeenCalled());
+    expect(promotionalRewardCampaignsMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("Award promotional reward")).not.toBeInTheDocument();
   });
 
   it("shows a grants load error and retries the request", async () => {

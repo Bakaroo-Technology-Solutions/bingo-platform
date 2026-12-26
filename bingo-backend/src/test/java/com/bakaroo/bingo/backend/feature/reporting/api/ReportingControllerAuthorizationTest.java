@@ -32,20 +32,31 @@ class ReportingControllerAuthorizationTest {
     }
 
     @Test
-    void directApiCallRejectsPlayerAndAllowsSupport() {
+    void directApiCallRequiresReportingPermissionForStaff() {
         ReportingController controller = context.getBean(ReportingController.class);
         var player = authentication("ROLE_PLAYER");
         SecurityContextHolder.getContext().setAuthentication(player);
         assertThrows(AccessDeniedException.class, () -> controller.categories(player));
 
-        var support = authentication("ROLE_SUPPORT");
-        SecurityContextHolder.getContext().setAuthentication(support);
-        assertEquals(4, controller.catalog(support).size());
+        var staffWithoutPermission = authentication("STAFF_IDENTITY");
+        SecurityContextHolder.getContext().setAuthentication(staffWithoutPermission);
+        assertThrows(AccessDeniedException.class,
+                () -> controller.categories(staffWithoutPermission));
+
+        var staffWithReportPermissions = authentication("STAFF_IDENTITY", "REPORT_VIEW", "SUPPORT_TICKET_VIEW", "GAME_SESSION_VIEW",
+                "PLAYER_VIEW");
+        SecurityContextHolder.getContext().setAuthentication(staffWithReportPermissions);
+        assertEquals(3, controller.catalog(staffWithReportPermissions).size());
     }
 
-    private static UsernamePasswordAuthenticationToken authentication(String role) {
+    private static UsernamePasswordAuthenticationToken authentication(String role, String... permissions) {
+        var authorities = new java.util.ArrayList<SimpleGrantedAuthority>();
+        authorities.add(new SimpleGrantedAuthority(role));
+        for (String permission : permissions) {
+            authorities.add(new SimpleGrantedAuthority(permission));
+        }
         return new UsernamePasswordAuthenticationToken("test", "ignored",
-                List.of(new SimpleGrantedAuthority(role)));
+                authorities);
     }
 
     @Configuration

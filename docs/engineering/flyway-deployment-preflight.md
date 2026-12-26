@@ -21,11 +21,11 @@
 - **V66:** creates database-backed deposit maximum policies. Effective selection and fallback behavior remain application responsibilities.
 - **V67:** disables AGENT-only users and removes all AGENT role links present during migration. It is a one-time cleanup and does not prevent later direct SQL or import from reintroducing the retired role.
 
-## Forward controls proposed by the Dec 6 source review
+## Forward controls and current identity constraint
 
-No control migration is included in this review. V65 policy overlap validation reads enabled rows before insert/update without a serialization lock; two concurrent writes can each pass and leave overlapping policies. Runtime selection then picks the row with the latest effective date and ID, so the overlap can change the limits players receive. A candidate V68 could add a singleton coordination row (or equivalent per-policy lock) that every create/enable operation locks before checking the existing intervals. Before rollout, a read-only preflight must report overlaps and pause deployment for owner resolution; do not pick a winner or alter existing policy dates automatically.
+V65 policy overlap validation reads enabled rows before insert/update without a serialization lock; two concurrent writes can each pass and leave overlapping policies. Runtime selection then picks the row with the latest effective date and ID, so the overlap can change the limits players receive. This remains a separate unresolved control; do not pick a winner or alter existing policy dates automatically.
 
-V67 prevents legacy AGENT access only for the rows present during that migration. The supported API accepts only PLAYER, ADMIN, and SUPPORT roles, but `user_roles.role` has no database allow-list constraint; manual imports or direct writes can reintroduce AGENT. A candidate V68 could add a check constraint allowing only the three supported roles after a read-only preflight confirms zero unsupported rows. The migration should fail closed on any residual role and must not silently delete or translate user-role data. Keep the V59 AGENT_CASH callback guard separate: those are financial records and require financial-owner disposition, unlike V67's role-link cleanup.
+V67 prevents legacy AGENT access only for the rows present during that migration. V161 now constrains `user_roles` to PLAYER and fails closed if residual non-player role links remain; it does not delete or translate unexpected rows. `ADMIN`, `SUPPORT`, and `LEDGER_APPLY` values in V153/V156-era snapshots and compatibility callbacks are historical migration evidence, not supported runtime roles. Keep the V59 AGENT_CASH callback guard separate: those are financial records and require financial-owner disposition, unlike role-link cleanup.
 
 ## Read-only preflight
 

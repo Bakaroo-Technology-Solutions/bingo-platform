@@ -9,6 +9,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.support.dto.*;
 import com.bakaroo.bingo.backend.feature.support.entity.*;
 import com.bakaroo.bingo.backend.feature.support.repository.InternalNoteRepository;
@@ -17,8 +18,9 @@ import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketReposit
 import com.bakaroo.bingo.backend.feature.game.repository.TicketRepository;
 import com.bakaroo.bingo.backend.feature.game.repository.PrizeEntitlementRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -29,6 +31,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -54,6 +57,7 @@ public class SupportService {
     private final IdempotencyService idempotencyService;
     private final RequestHashService requestHashService;
     private final ApplicationEventPublisher eventPublisher;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private PlayerNotificationWriter playerNotifications;
 
     @Autowired
@@ -72,7 +76,8 @@ public class SupportService {
             ObjectMapper objectMapper,
             IdempotencyService idempotencyService,
             RequestHashService requestHashService,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.supportTicketRepository = supportTicketRepository;
         this.supportMessageRepository = supportMessageRepository;
         this.internalNoteRepository = internalNoteRepository;
@@ -85,6 +90,7 @@ public class SupportService {
         this.idempotencyService = idempotencyService;
         this.requestHashService = requestHashService;
         this.eventPublisher = eventPublisher;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -120,6 +126,9 @@ public class SupportService {
 
     @Transactional(readOnly = true)
     public Page<SupportTicketSummaryResponse> getAdminPlayerTickets(Long playerId, Pageable pageable) {
+        userRepository.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
         return supportTicketRepository.findByRequesterIdOrderByCreatedAtDesc(playerId, pageable)
                 .map(this::toSummaryResponse);
     }
@@ -190,10 +199,10 @@ public class SupportService {
 
     @Transactional(readOnly = true)
     public List<SupportAssigneeResponse> listAssignees() {
-        return userRepository.findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), null,
-                        AccountStatus.ACTIVE, Pageable.unpaged())
-                .map(user -> new SupportAssigneeResponse(user.getId(), user.getDisplayName(), user.getRoles()))
-                .getContent();
+        return userRepository.findActiveStaffWithPermission(UserIdentityType.STAFF, AccountStatus.ACTIVE,
+                        StaffPermission.SUPPORT_TICKET_VIEW).stream()
+                .map(user -> new SupportAssigneeResponse(user.getId(), user.getDisplayName(), user.getStaffRoleKeys()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -206,16 +215,16 @@ public class SupportService {
     @Transactional
     public IdempotentResult<SupportTicketResponse> assignTicket(Long ticketId, BingoUserPrincipal principal,
             SupportTicketAssignmentRequest request, String idempotencyKey) {
-        User admin = requireAdminOrSupport(principal.getUser());
+        User admin = requireCurrentSupportPermission(principal, StaffPermission.SUPPORT_TICKET_RESPOND);
         String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/assign", request);
         String operationId = UUID.randomUUID().toString();
         return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
                 HttpStatus.OK.value(), SupportTicketResponse.class, () -> {
                     SupportTicket ticket = supportTicketRepository.findByIdForUpdate(ticketId)
                             .orElseThrow(() -> new NotFoundException("SUPPORT_TICKET_NOT_FOUND", "Support ticket not found"));
-                    User assignee = userRepository.findById(request.assignedToUserId())
+                    User assignee = userRepository.findByIdForUpdate(request.assignedToUserId())
                             .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "Assignee not found"));
-                    if (!assignee.isActive() || (!assignee.hasRole(UserRole.ADMIN) && !assignee.hasRole(UserRole.SUPPORT))) {
+                    if (!assignee.isActive() || !assignee.hasStaffPermission(StaffPermission.SUPPORT_TICKET_VIEW)) {
                         throw new BadRequestException("SUPPORT_ASSIGNEE_REQUIRED",
                                 "Tickets can only be assigned to active admin or support accounts");
                     }
@@ -234,7 +243,7 @@ public class SupportService {
     @Transactional
     public IdempotentResult<SupportTicketResponse> addAdminReply(Long ticketId, BingoUserPrincipal principal,
             SupportTicketMessageRequest request, String idempotencyKey) {
-        User admin = requireAdminOrSupport(principal.getUser());
+        User admin = requireCurrentSupportPermission(principal, StaffPermission.SUPPORT_TICKET_RESPOND);
         String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/messages", request);
         String operationId = UUID.randomUUID().toString();
         return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
@@ -255,7 +264,7 @@ public class SupportService {
     @Transactional
     public IdempotentResult<SupportTicketResponse> addInternalNote(Long ticketId, BingoUserPrincipal principal,
             SupportTicketMessageRequest request, String idempotencyKey) {
-        User admin = requireAdminOrSupport(principal.getUser());
+        User admin = requireCurrentSupportPermission(principal, StaffPermission.SUPPORT_TICKET_RESPOND);
         String hash = requestHashService.hash("POST", "/api/v1/admin/support/tickets/" + ticketId + "/notes", request);
         String operationId = UUID.randomUUID().toString();
         return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
@@ -271,7 +280,17 @@ public class SupportService {
     @Transactional
     public IdempotentResult<SupportTicketResponse> updateStatus(Long ticketId, BingoUserPrincipal principal,
             SupportTicketStatusUpdateRequest request, String idempotencyKey) {
-        User admin = requireAdminOrSupport(principal.getUser());
+        Set<String> permissions = staffAuthorization.lockCurrentPermissions(principal);
+        Set<String> authenticatedPermissions = principal.getEffectivePermissions();
+        if (!authenticatedPermissions.contains(StaffPermission.SUPPORT_TICKET_RESPOND.name())
+                && !authenticatedPermissions.contains(StaffPermission.SUPPORT_TICKET_RESOLVE.name())) {
+            throw new AccessDeniedException("Current support ticket permission is required");
+        }
+        if (!permissions.contains(StaffPermission.SUPPORT_TICKET_RESPOND.name())
+                && !permissions.contains(StaffPermission.SUPPORT_TICKET_RESOLVE.name())) {
+            throw new AccessDeniedException("Current support ticket permission is required");
+        }
+        User admin = principal.getUser();
         String hash = requestHashService.hash("PUT", "/api/v1/admin/support/tickets/" + ticketId + "/status", request);
         String operationId = UUID.randomUUID().toString();
         return idempotencyService.execute(admin.getId(), idempotencyKey, hash, operationId,
@@ -324,7 +343,7 @@ public class SupportService {
     }
 
     private void notifyPlayer(SupportTicket ticket, String eventType, String operationId) {
-        if (playerNotifications != null && ticket.getRequester().hasRole(UserRole.PLAYER)) {
+        if (playerNotifications != null && ticket.getRequester().isPlayerIdentity()) {
             playerNotifications.send("support:" + ticket.getId() + ":" + operationId + ":" + eventType,
                     eventType, NotificationCategory.SUPPORT, ticket.getRequester().getId(),
                     "/support/tickets/" + ticket.getId(),
@@ -333,9 +352,9 @@ public class SupportService {
     }
 
     private void publishStaffReplyNotifications(SupportTicket ticket, String detail) {
-        userRepository.findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), null, AccountStatus.ACTIVE,
-                        Pageable.unpaged())
-                .getContent().stream().filter(staff -> staff.getEmail() != null && !staff.getEmail().isBlank())
+        userRepository.findActiveStaffWithPermission(UserIdentityType.STAFF, AccountStatus.ACTIVE,
+                        StaffPermission.SUPPORT_TICKET_VIEW).stream()
+                .filter(staff -> staff.getEmail() != null && !staff.getEmail().isBlank())
                 .forEach(staff -> eventPublisher.publishEvent(new SupportTicketNotificationEvent(staff.getEmail(),
                         ticket.getTicketNumber(), ticket.getSubject(), "A player replied to a support ticket.", detail,
                         ticket.getId())));
@@ -374,17 +393,16 @@ public class SupportService {
     }
 
     private void ensureRequesterRole(User user) {
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("SUPPORT_ROLE_REQUIRED",
                     "Only player accounts can create support tickets");
         }
     }
 
-    private User requireAdminOrSupport(User user) {
-        if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("SUPPORT_ROLE_REQUIRED", "This endpoint is available to support staff only");
-        }
-        return user;
+    private User requireCurrentSupportPermission(BingoUserPrincipal principal, StaffPermission permission) {
+        principal.requirePermission(permission.name());
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
+        return principal.getUser();
     }
 
     private void requireNotClosed(SupportTicket ticket) {

@@ -183,8 +183,8 @@ class V59MigrationSafetyIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, jdbc.queryForObject("""
                 select count(*) from user_roles where user_id=? and role='AGENT'
                 """, Integer.class, userId));
-        assertEquals(3, jdbc.queryForObject("""
-                select count(*) from user_roles where user_id=? and role in ('ADMIN', 'PLAYER', 'SUPPORT')
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from user_roles where user_id=? and role='PLAYER'
                 """, Integer.class, userId));
         assertEquals(safeSnapshot,
                 jdbc.queryForObject("select configured_prizes_json from bingo_rooms where id=?", String.class, roomId));

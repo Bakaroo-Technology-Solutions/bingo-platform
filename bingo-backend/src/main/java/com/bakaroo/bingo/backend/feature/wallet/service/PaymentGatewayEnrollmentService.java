@@ -4,8 +4,9 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDeviceResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayAssignmentRequest;
@@ -45,14 +46,17 @@ public class PaymentGatewayEnrollmentService {
     private final PaymentGatewayHealthSettingsService healthSettings;
     private final PaymentGatewayHealthPolicy healthPolicy;
     private final PaymentGatewayProviderCatalogService providerCatalog;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public PaymentGatewayEnrollmentService(JdbcTemplate jdbc, PaymentGatewayHealthSettingsService healthSettings,
-            PaymentGatewayHealthPolicy healthPolicy, PaymentGatewayProviderCatalogService providerCatalog) {
+            PaymentGatewayHealthPolicy healthPolicy, PaymentGatewayProviderCatalogService providerCatalog,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.healthSettings = healthSettings;
         this.healthPolicy = healthPolicy;
         this.providerCatalog = providerCatalog;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional
@@ -60,7 +64,7 @@ public class PaymentGatewayEnrollmentService {
             BingoUserPrincipal principal,
             PaymentGatewayInvitationRequest request,
             String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, StaffPermission.GATEWAY_DEVICE_ENROLL);
         String key = normalizeIdempotencyKey(idempotencyKey);
         String requestKeyHash = sha256(key.getBytes(StandardCharsets.UTF_8));
         String requestFingerprint = invitationFingerprint(request);
@@ -135,10 +139,11 @@ public class PaymentGatewayEnrollmentService {
                 request.receivingSubscriptionId(), request.singleSimAuthorized());
     }
 
-    @Transactional(readOnly = true)
+    // Permission checks lock the current user row, so this transaction cannot be read-only.
+    @Transactional
     public PaymentGatewayInvitationRecoveryResponse recoverInvitation(
             BingoUserPrincipal principal, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, StaffPermission.GATEWAY_DEVICE_ENROLL);
         String keyHash = sha256(normalizeIdempotencyKey(idempotencyKey).getBytes(StandardCharsets.UTF_8));
         List<PaymentGatewayInvitationRecoveryResponse> invitations = jdbc.query("""
                 select i.invitation_identifier, i.display_name, i.receiving_bank_account_id,
@@ -162,7 +167,7 @@ public class PaymentGatewayEnrollmentService {
     @Transactional
     public PaymentGatewayInvitationResponse replaceInvitation(
             BingoUserPrincipal principal, String invitationIdentifier, String idempotencyKey) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, StaffPermission.GATEWAY_DEVICE_ENROLL);
         String key = normalizeIdempotencyKey(idempotencyKey);
         List<ReplaceableInvitation> invitations = jdbc.query("""
                 select id, display_name, payment_provider, receiving_bank_account_id,
@@ -463,7 +468,7 @@ public class PaymentGatewayEnrollmentService {
             BingoUserPrincipal principal,
             String deviceIdentifier,
             PaymentGatewayAssignmentRequest request) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, StaffPermission.GATEWAY_DEVICE_MANAGE);
         requireSimAssignment(request.receivingSubscriptionId(), request.singleSimAuthorized());
         AssignmentForUpdate assignment = jdbc.query("""
                 select id, payment_provider, receiving_bank_account_id, assignment_version, status
@@ -557,7 +562,8 @@ public class PaymentGatewayEnrollmentService {
             String deviceIdentifier,
             String requestedStatus,
             String reason) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, "REVOKED".equals(requestedStatus)
+                ? StaffPermission.GATEWAY_DEVICE_REVOKE : StaffPermission.GATEWAY_DEVICE_MANAGE);
         if (reason == null || reason.isBlank() || reason.length() > 500) {
             throw new BadRequestException("GATEWAY_STATUS_REASON_REQUIRED",
                     "A status change reason is required and must be at most 500 characters");
@@ -674,12 +680,13 @@ public class PaymentGatewayEnrollmentService {
         return newKeyId;
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
+    private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
         User actor = principal == null ? null : principal.getUser();
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
-                    "An active Admin is required to manage payment gateway devices");
+        if (actor == null || !actor.isActive() || !actor.hasStaffPermission(permission)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "An active staff account with the required payment gateway permission is required");
         }
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
         return actor;
     }
 

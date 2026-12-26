@@ -12,7 +12,10 @@ import com.bakaroo.bingo.backend.feature.admin.repository.PlayerVerificationRevi
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationReason;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
 import com.bakaroo.bingo.backend.feature.notification.service.PlayerNotificationWriter;
@@ -31,6 +34,7 @@ public class AdminPlayerVerificationService {
 
     private final UserRepository userRepository;
     private final PlayerVerificationReviewRepository reviewRepository;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private PlayerNotificationWriter notifications;
 
     @Autowired
@@ -38,9 +42,11 @@ public class AdminPlayerVerificationService {
 
     public AdminPlayerVerificationService(
             UserRepository userRepository,
-            PlayerVerificationReviewRepository reviewRepository) {
+            PlayerVerificationReviewRepository reviewRepository,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.userRepository = userRepository;
         this.reviewRepository = reviewRepository;
+        this.staffAuthorization = staffAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -52,7 +58,7 @@ public class AdminPlayerVerificationService {
                 ? null
                 : search.trim().toLowerCase(Locale.ROOT);
         return userRepository.findPlayerVerificationQueue(
-                        UserRole.PLAYER,
+                        UserIdentityType.PLAYER,
                         status,
                         normalizedSearch,
                         pageable)
@@ -81,7 +87,7 @@ public class AdminPlayerVerificationService {
             }
         }
         return reviewRepository
-                .searchReport(from, to, normalizedQuery, numericQuery, status,
+                .searchReport(from, to, normalizedQuery, numericQuery, UserIdentityType.PLAYER, status,
                         StableReportPageable.withDefault(pageable, "reviewedAt"))
                 .map(PlayerVerificationReviewResponse::from);
     }
@@ -89,15 +95,15 @@ public class AdminPlayerVerificationService {
     @Transactional
     public PlayerVerificationReviewResponse recordPlayerVerification(
             Long playerId,
-            Long reviewerUserId,
+            BingoUserPrincipal principal,
             PlayerVerificationUpdateRequest request) {
+        staffAuthorization.requireCurrentPermission(principal, StaffPermission.PLAYER_VERIFY.name());
         validateReason(request.status(), request.reason());
         User player = userRepository.findByIdForUpdate(playerId)
-                .filter(user -> user.getRoles().equals(Set.of(UserRole.PLAYER)))
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
-        User reviewer = userRepository.findById(reviewerUserId)
-                .filter(user -> user.isActive()
-                        && (user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT)))
+        User reviewer = userRepository.findById(principal.getUser().getId())
+                .filter(user -> user.isActive() && user.hasStaffPermission(StaffPermission.PLAYER_VERIFY))
                 .orElseThrow(() -> new NotFoundException("ADMIN_REVIEWER_NOT_FOUND",
                         "An active admin or support reviewer is required"));
 
@@ -151,7 +157,7 @@ public class AdminPlayerVerificationService {
 
     private User requirePlayer(Long playerId) {
         return userRepository.findById(playerId)
-                .filter(user -> user.getRoles().equals(Set.of(UserRole.PLAYER)))
+                .filter(User::isPlayerIdentity)
                 .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 

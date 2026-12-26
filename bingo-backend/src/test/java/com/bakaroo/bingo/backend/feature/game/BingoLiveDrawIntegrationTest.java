@@ -1,8 +1,13 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
@@ -127,6 +132,9 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         UserRepository userRepository;
 
         @Autowired
+        StaffRoleRepository staffRoleRepository;
+
+        @Autowired
         JwtService jwtService;
 
         @Autowired
@@ -233,41 +241,41 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                 userRepository.deleteAll();
 
                 Instant now = Instant.now();
-                adminUser = userRepository.save(User.create(
+                adminUser = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000201"),
                                 "Admin User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
-                                now));
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
+                                now), Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"));
                 playerUser = userRepository.save(User.create(
                                 phoneNormalizer.normalize("0911000202"),
                                 "Player User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
-                supportUser = userRepository.save(User.create(
+                supportUser = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000206"),
                                 "Support User",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
-                                now));
-                financeMaker = userRepository.save(User.create(
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
+                                now), Set.of("CUSTOMER_SUPPORT"));
+                financeMaker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000203"),
                                 "Finance Verifier",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
-                                now));
-                financeChecker = userRepository.save(User.create(
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
+                                now), Set.of("FINANCE_OFFICER"));
+                financeChecker = saveWithStaffRoles(User.create(
                                 phoneNormalizer.normalize("0911000204"),
                                 "Finance Approver",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN, UserRole.SUPPORT),
-                                now));
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
+                                now), Set.of("FINANCE_MANAGER"));
                 walletService.createWalletIfMissing(playerUser);
                 var adjustment = walletAdjustmentService.submit(playerUser.getId(),
                                 new BingoUserPrincipal(financeMaker),
@@ -275,6 +283,18 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                                 "Approved integration fixture funding", "LIVE-DRAW-PLAYER"), "fixture-live-player-funding").body();
                 walletAdjustmentService.approve(adjustment.id(), new BingoUserPrincipal(financeChecker),
                                 new WalletAdjustmentReviewRequest("Independent integration fixture approval"));
+        }
+
+        private User saveWithStaffRoles(User user, Set<String> roleKeys) {
+                user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(roleKeys)));
+                return userRepository.save(user);
+        }
+
+        private void authenticateAs(User user) {
+                BingoUserPrincipal principal = new BingoUserPrincipal(user);
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                                                principal, null, principal.getAuthorities()));
         }
 
         @Test
@@ -393,9 +413,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer " + financeApproverToken)
                                 .header("Idempotency-Key", "finance-approver-draw"))
-                                .andExpect(status().isConflict())
-                                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                                                .jsonPath("$.code").value("SESSION_NOT_DRAWING"));
+                                .andExpect(status().isForbidden());
                 mockMvc.perform(post(drawPath).header("Authorization", "Bearer invalid-token")
                                 .header("Idempotency-Key", "invalid-token-draw"))
                                 .andExpect(status().isUnauthorized());
@@ -535,6 +553,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
         @Test
         @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
         void underfundedDueSessionsStartWithHealthySessionsAndActiveDraws() {
+                authenticateAs(adminUser);
                 var room = bingoGameService.createRoom(roomRequest("Isolated Scheduler Room"));
                 var underfunded = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
                 var healthy = bingoGameService.createSession(room.id(), sessionRequest(GameSessionState.OPEN));
@@ -666,7 +685,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
 
         private String loginToken(String phoneNumber, String password) throws Exception {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phoneNumber)).orElseThrow();
-                if (!user.hasRole(UserRole.PLAYER)) {
+                if (!user.isPlayerIdentity()) {
                         return jwtService.generateToken(user);
                 }
                 String response = mockMvc.perform(post("/api/v1/auth/login")

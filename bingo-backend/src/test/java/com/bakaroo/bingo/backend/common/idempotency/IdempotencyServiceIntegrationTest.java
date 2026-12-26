@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.common.idempotency;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
@@ -176,7 +178,7 @@ class IdempotencyServiceIntegrationTest extends MySqlIntegrationTest {
                 phone,
                 "Idempotency Test Actor",
                 "encoded-test-password",
-                AccountStatus.ACTIVE,
+                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                 Set.of(UserRole.PLAYER),
                 Instant.now());
     }

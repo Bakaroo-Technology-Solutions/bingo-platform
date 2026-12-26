@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,9 +56,11 @@ class UserPreferenceIntegrationTest extends MySqlIntegrationTest {
     void setUp() {
         Instant now = Instant.now();
         userWithoutPreference = userRepository.save(User.create(
-                uniquePhone(), "Preference User", "hash", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now));
+                uniquePhone(), "Preference User", "hash", AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(), now));
         otherUser = userRepository.save(User.create(
-                uniquePhone(), "Other User", "hash", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now));
+                uniquePhone(), "Other User", "hash", AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(), now));
         token = jwtService.generateToken(userWithoutPreference);
         otherToken = jwtService.generateToken(otherUser);
     }

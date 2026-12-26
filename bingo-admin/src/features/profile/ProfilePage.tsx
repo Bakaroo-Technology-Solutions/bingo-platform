@@ -27,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import {
   applyLanguage,
   resolvePreferredLanguage,
+  translateAdminRole,
   type SupportedLanguage,
 } from "../../i18n";
 
@@ -160,10 +161,10 @@ export function ProfilePage() {
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} flexWrap="wrap">
-            {session?.user.roles.map((role) => (
+            {session?.user.staffRoles?.map((role) => (
               <Chip
                 key={role}
-                label={role}
+                label={translateAdminRole(role, t)}
                 sx={{
                   color: "primary.dark",
                   borderColor: "primary.light",
@@ -264,8 +265,8 @@ export function ProfilePage() {
                     label={t("profile.roles")}
                     value={
                       <Stack direction="row" spacing={1} flexWrap="wrap">
-                        {session?.user.roles.map((role) => (
-                          <Chip key={role} label={role} size="small" />
+                        {session?.user.staffRoles?.map((role) => (
+                          <Chip key={role} label={translateAdminRole(role, t)} size="small" />
                         ))}
                       </Stack>
                     }

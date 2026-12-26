@@ -396,6 +396,13 @@ public class AuditLogAspect {
         }
         snapshot.put("userId", actor.getId());
         snapshot.put("roles", actor.getRoles().stream().map(role -> role.name()).sorted().toList());
+        if (actor.getIdentityType() != null) {
+            snapshot.put("identityType", actor.getIdentityType().name());
+        }
+        if (actor.isStaffIdentity()) {
+            snapshot.put("staffRoles", actor.getStaffRoles().stream()
+                    .map(role -> role.getRoleKey()).sorted().toList());
+        }
         return snapshot;
     }
 

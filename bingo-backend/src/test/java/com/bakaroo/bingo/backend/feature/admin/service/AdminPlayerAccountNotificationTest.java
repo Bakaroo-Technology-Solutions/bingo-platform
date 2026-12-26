@@ -12,6 +12,8 @@ import com.bakaroo.bingo.backend.feature.notification.service.NotificationDevice
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.Optional;
@@ -37,11 +39,11 @@ class AdminPlayerAccountNotificationTest {
         service = new AdminPlayerAccountService(users);
         ReflectionTestUtils.setField(service, "notifications", notifications);
         ReflectionTestUtils.setField(service, "deviceTokens", deviceTokens);
-        player = User.create("251911000025", "Player", "hash", AccountStatus.SUSPENDED,
-                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        player = User.create("251911000025", "Player", "hash", AccountStatus.SUSPENDED, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
         ReflectionTestUtils.setField(player, "id", 25L);
-        when(users.findById(25L)).thenReturn(Optional.of(player));
-        when(users.save(player)).thenReturn(player);
+        org.mockito.Mockito.lenient().when(users.findByIdForUpdate(25L)).thenReturn(Optional.of(player));
+        org.mockito.Mockito.lenient().when(users.save(player)).thenReturn(player);
     }
 
     @Test
@@ -63,5 +65,21 @@ class AdminPlayerAccountNotificationTest {
         verify(notifications, org.mockito.Mockito.times(1)).send(any(), eq("ACCOUNT_REACTIVATED"), any(),
                 eq(25L), eq("/profile"), any());
         verify(notifications, never()).send(any(), eq("ACCOUNT_SUSPENDED"), any(), any(), any(), any());
+    }
+
+    @Test
+    void statusManagementCannotTargetAStaffIdentityWithLegacyPlayerRole() {
+        User staff = User.create("251911000026", "Staff", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+        ReflectionTestUtils.setField(staff, "identityType", UserIdentityType.STAFF);
+        ReflectionTestUtils.setField(staff, "id", 26L);
+        when(users.findByIdForUpdate(26L)).thenReturn(Optional.of(staff));
+
+        org.junit.jupiter.api.Assertions.assertThrows(NotFoundException.class, () -> service.updatePlayerStatus(
+                26L, new PlayerStatusUpdateRequest(AccountStatus.SUSPENDED, "review")));
+
+        org.assertj.core.api.Assertions.assertThat(staff.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+        verify(users, never()).save(any(User.class));
+        org.mockito.Mockito.verifyNoInteractions(deviceTokens, notifications);
     }
 }

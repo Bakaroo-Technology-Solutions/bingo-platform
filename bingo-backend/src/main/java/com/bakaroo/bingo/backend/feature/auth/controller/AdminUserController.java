@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/users")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminUserController {
 
     private final AdminUserService adminUserService;
@@ -31,6 +31,7 @@ public class AdminUserController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ADMIN_USER_VIEW')")
     public PageResponse<UserSummaryResponse> listUsers(
             @PageableDefault(size = 20) Pageable pageable,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String search,
@@ -39,17 +40,20 @@ public class AdminUserController {
     }
 
     @GetMapping("/{userId}")
+    @PreAuthorize("hasAuthority('ADMIN_USER_VIEW')")
     public UserSummaryResponse getUser(@PathVariable Long userId) {
         return adminUserService.getAdminUser(userId);
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('ADMIN_USER_CREATE')")
     public UserSummaryResponse createUser(@Valid @RequestBody AdminUserCreateRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return adminUserService.createUser(request, principal.getUser().getDisplayName());
     }
 
     @PostMapping("/{userId}/resend-activation")
+    @PreAuthorize("hasAuthority('ADMIN_USER_STATUS_MANAGE')")
     public void resendActivation(@PathVariable Long userId,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         adminUserService.resendActivation(userId, principal.getUser().getId(),
@@ -57,6 +61,7 @@ public class AdminUserController {
     }
 
     @PostMapping("/{userId}/reset-password")
+    @PreAuthorize("hasAuthority('ADMIN_USER_STATUS_MANAGE')")
     public void resetPassword(@PathVariable Long userId,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         adminUserService.resetPassword(userId, principal.getUser().getId(),
@@ -64,6 +69,7 @@ public class AdminUserController {
     }
 
     @PutMapping("/{userId}")
+    @PreAuthorize("hasAuthority('ADMIN_USER_STATUS_MANAGE')")
     public UserSummaryResponse updateUser(@PathVariable Long userId,
             @Valid @RequestBody AdminUserUpdateRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {

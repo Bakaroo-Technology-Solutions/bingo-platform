@@ -23,10 +23,10 @@ import {
   searchAuditLogs,
   updateScheduledSessionStartPolicy,
 } from "../../api/admin";
-import { useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import { hasPermission, useSession } from "../../api/session";
 
 const scheduledStartAuditFilters = {
   action: "UPDATE_SCHEDULED_SESSION_START_POLICY",
@@ -80,7 +80,7 @@ export function ScheduledSessionStartPolicyPage() {
   const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const canManagePolicy = hasPermission(session?.user, "GAME_POLICY_MANAGE");
   const key = useIdempotencyKey(`scheduled-start-policy-${session?.user.id ?? "unknown"}`);
   const status = useQuery({
     queryKey: ["game-policies", "scheduled-start"],
@@ -89,7 +89,7 @@ export function ScheduledSessionStartPolicyPage() {
   const history = useQuery({
     queryKey: ["audit-logs", "scheduled-start-policy"],
     queryFn: () => searchAuditLogs(0, 10, scheduledStartAuditFilters),
-    enabled: isAdmin,
+    enabled: canManagePolicy,
   });
   const [gracePeriod, setGracePeriod] = useState("");
   const [minimumTicketSalesPercentage, setMinimumTicketSalesPercentage] = useState("");
@@ -200,7 +200,7 @@ export function ScheduledSessionStartPolicyPage() {
             </TextField>
             <Button
               variant="contained"
-              disabled={!isAdmin || update.isPending || !canSave}
+              disabled={!canManagePolicy || update.isPending || !canSave}
               onClick={() => update.mutate()}
             >
               {update.isPending ? t("Saving...") : t("Save policy")}
@@ -227,7 +227,7 @@ export function ScheduledSessionStartPolicyPage() {
                 {t("Recent changes to scheduled-start settings")}
               </Typography>
             </Box>
-            {!isAdmin ? (
+            {!canManagePolicy ? (
               <Alert severity="info">{t("Only admins can view policy change history.")}</Alert>
             ) : null}
             {history.isLoading ? (

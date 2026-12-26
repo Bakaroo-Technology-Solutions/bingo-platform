@@ -15,7 +15,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { prizeCreditControl, updatePrizeCreditControl } from "../../api/admin";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
@@ -24,7 +24,7 @@ export function PrizeCreditControlPage() {
   const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const canManageControl = hasPermission(session?.user, "FINANCE_PRIZE_CREDIT_CONTROL");
   const control = useQuery({
     queryKey: ["game-policies", "prize-credit-control"],
     queryFn: prizeCreditControl,
@@ -43,7 +43,7 @@ export function PrizeCreditControlPage() {
       void client.invalidateQueries({ queryKey: ["audit-logs"] });
     },
   });
-  const canUpdate = isAdmin && reason.trim().length > 0 && !update.isPending;
+  const canUpdate = canManageControl && reason.trim().length > 0 && !update.isPending;
   const enabling = control.data?.creditingEnabled === false;
 
   return (
@@ -107,7 +107,7 @@ export function PrizeCreditControlPage() {
                   ? t("Suspend prize credits")
                   : t("Resume prize credits")}
               </Button>
-              {!isAdmin ? (
+              {!canManageControl ? (
                 <Alert severity="info">{t("Only Admins can change prize credit control.")}</Alert>
               ) : null}
               {update.error ? (

@@ -2,19 +2,17 @@ package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
-import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.UserSummaryResponse;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
-import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -35,57 +33,53 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class AdminUserService {
 
     private static final Logger log = LoggerFactory.getLogger(AdminUserService.class);
+    private static final String SYSTEM_ADMIN = "SYSTEM_ADMIN";
 
     private final UserRepository userRepository;
+    private final StaffRoleRepository staffRoleRepository;
     private final PasswordEncoder passwordEncoder;
     private final EthiopianPhoneNormalizer phoneNormalizer;
     private final AdminPasswordGenerator passwordGenerator;
     private final AdminAccountNotificationService notificationService;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
-    private final String activationUrl;
+    private final StaffAccountOnboardingService onboardingService;
     private final String resetPasswordUrl;
 
     @Autowired
     public AdminUserService(UserRepository userRepository,
+            StaffRoleRepository staffRoleRepository,
             PasswordEncoder passwordEncoder,
             EthiopianPhoneNormalizer phoneNormalizer,
             AdminPasswordGenerator passwordGenerator,
             AdminAccountNotificationService notificationService,
             AdminAccountActivationTokenGenerator activationTokenGenerator,
-            @Value("${app.admin-account-email.activation-url}") String activationUrl,
+            StaffAccountOnboardingService onboardingService,
+            @Value("${app.admin-account-email.activation-url:http://localhost:5173/activate-account}") String activationUrl,
             @Value("${app.admin-account-email.reset-password-url:}") String resetPasswordUrl) {
         this.userRepository = userRepository;
+        this.staffRoleRepository = staffRoleRepository;
         this.passwordEncoder = passwordEncoder;
         this.phoneNormalizer = phoneNormalizer;
         this.passwordGenerator = passwordGenerator;
         this.notificationService = notificationService;
         this.activationTokenGenerator = activationTokenGenerator;
-        this.activationUrl = activationUrl;
+        this.onboardingService = onboardingService;
         this.resetPasswordUrl = resolveResetPasswordUrl(resetPasswordUrl, activationUrl);
-    }
-
-    public AdminUserService(UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            EthiopianPhoneNormalizer phoneNormalizer,
-            AdminPasswordGenerator passwordGenerator,
-            AdminAccountNotificationService notificationService,
-            AdminAccountActivationTokenGenerator activationTokenGenerator,
-            String activationUrl) {
-        this(userRepository, passwordEncoder, phoneNormalizer, passwordGenerator, notificationService,
-                activationTokenGenerator, activationUrl, "");
     }
 
     @Transactional(readOnly = true)
     public Page<UserSummaryResponse> listUsers(Pageable pageable, String search, AccountStatus status) {
-        return userRepository
-                .findAdminUsers(List.of(UserRole.ADMIN, UserRole.SUPPORT), normalizeSearch(search), status, pageable)
-                .map(this::toSummary);
+        Page<User> users = userRepository.findUsersByIdentityType(
+                UserIdentityType.STAFF, normalizeSearch(search), status, pageable);
+        Set<Long> awaitingApproval = onboardingService.pendingApprovalTargets(
+                users.getContent().stream().map(User::getId).toList());
+        return users.map(user -> toSummary(user, awaitingApproval.contains(user.getId())));
     }
 
     @Transactional(readOnly = true)
     public UserSummaryResponse getAdminUser(Long userId) {
         return userRepository.findById(userId)
-                .filter(user -> user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))
+                .filter(User::isStaffIdentity)
                 .map(this::toSummary)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
     }
@@ -99,14 +93,12 @@ public class AdminUserService {
     public UserSummaryResponse createUser(AdminUserCreateRequest request, String actorDisplayName) {
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
-        validateRoles(request.roles());
         ensureEmailAvailable(normalizedEmail, null);
         if (normalizedPhone != null) {
-            ensurePhoneAvailable(normalizedPhone, request.roles(), null);
+            ensureStaffPhoneAvailable(normalizedPhone, null);
         }
 
         String unsharedPassword = passwordGenerator.generate();
-        String activationToken = activationTokenGenerator.generateToken();
         Instant createdAt = Instant.now();
 
         User user = User.create(
@@ -114,17 +106,14 @@ public class AdminUserService {
                 request.displayName().trim(),
                 passwordEncoder.encode(unsharedPassword),
                 AccountStatus.PENDING,
-                new LinkedHashSet<>(request.roles()),
+                UserIdentityType.STAFF,
+                Set.of(),
                 createdAt);
         user.setEmail(normalizedEmail);
         user.setCreatedByDisplayName(actorDisplayName);
         user.setUpdatedByDisplayName(actorDisplayName);
-        user.requireAccountActivation(
-                activationTokenGenerator.hashToken(activationToken),
-                createdAt.plus(Duration.ofHours(24)));
-        user.setActivationEmailStatus(ActivationEmailStatus.SENDING);
+        user.requirePasswordChange();
         User savedUser = userRepository.save(user);
-        queueActivationEmailAfterCommit(savedUser, buildActivationLink(activationToken));
         return toSummary(savedUser);
     }
 
@@ -146,20 +135,16 @@ public class AdminUserService {
             throw new ConflictException("SELF_ACTIVATION_RESEND_FORBIDDEN",
                     "You cannot resend an activation email to your own account");
         }
-        if (user.getStatus() != AccountStatus.PENDING || user.getAccountActivationTokenHash() == null
-                || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+        if (user.getStatus() != AccountStatus.PENDING || !user.isStaffIdentity()) {
             throw new ConflictException("ACCOUNT_NOT_PENDING_ACTIVATION",
-                    "An activation email can only be resent for a pending admin or support account");
+                    "An activation email can only be resent for a pending staff account");
         }
 
-        Instant now = Instant.now();
-        String activationToken = activationTokenGenerator.generateToken();
+        onboardingService.requireReadyForActivation(user);
         if (actorDisplayName != null) {
             user.setUpdatedByDisplayName(actorDisplayName);
         }
-        user.requireAccountActivation(activationTokenGenerator.hashToken(activationToken), now.plus(Duration.ofHours(24)));
-        user.setActivationEmailStatus(ActivationEmailStatus.SENDING);
-        queueActivationEmailAfterCommit(user, buildActivationLink(activationToken));
+        onboardingService.resendActivation(user);
     }
 
     @Transactional
@@ -176,9 +161,9 @@ public class AdminUserService {
                     "You cannot send a password reset link to your own account");
         }
         if (user.getStatus() != AccountStatus.ACTIVE
-                || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+                || !user.isStaffIdentity()) {
             throw new ConflictException("ACCOUNT_NOT_ACTIVE",
-                    "A password reset link can only be sent for an active admin or support account");
+                    "A password reset link can only be sent for an active staff account");
         }
 
         Instant now = Instant.now();
@@ -204,15 +189,17 @@ public class AdminUserService {
     @Transactional
     public UserSummaryResponse updateUser(Long userId, AdminUserUpdateRequest request, Long actorUserId,
             String actorDisplayName) {
+        var systemAdminRole = staffRoleRepository.findByRoleKeyForUpdate(SYSTEM_ADMIN)
+                .orElseThrow(() -> new IllegalStateException("SYSTEM_ADMIN role is missing from the RBAC migration"));
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        if (!user.isStaffIdentity()) {
+            throw new NotFoundException("USER_NOT_FOUND", "User account not found");
+        }
         String normalizedEmail = normalizeEmail(request.email());
         String normalizedPhone = normalizeOptionalPhone(request.phoneNumber());
         if (!normalizedEmail.equals(user.getEmail())) {
             throw new ConflictException("ADMIN_EMAIL_IMMUTABLE", "Admin account email cannot be changed");
-        }
-        if (!request.roles().equals(user.getRoles())) {
-            throw new ConflictException("ADMIN_ROLE_IMMUTABLE", "Admin account roles cannot be changed here");
         }
         if (actorUserId != null && actorUserId.equals(user.getId()) && request.status() != user.getStatus()) {
             throw new ConflictException("SELF_ACCOUNT_STATUS_CHANGE_FORBIDDEN",
@@ -228,12 +215,26 @@ public class AdminUserService {
                     "Pending status is controlled by the account activation workflow");
         }
         if (normalizedPhone != null) {
-            ensurePhoneAvailable(normalizedPhone, request.roles(), userId);
+            ensureStaffPhoneAvailable(normalizedPhone, userId);
+        }
+
+        boolean statusChanged = user.getStatus() != request.status();
+        if (statusChanged
+                && user.getStatus() == AccountStatus.ACTIVE
+                && request.status() != AccountStatus.ACTIVE
+                && user.getStaffRoleKeys().contains(SYSTEM_ADMIN)
+                && systemAdminRole.isActive()
+                && staffRoleRepository.countOtherActiveAssignees(SYSTEM_ADMIN, user.getId()) == 0) {
+            throw new ConflictException("LAST_SYSTEM_ADMIN_REQUIRED",
+                    "The last active system administrator cannot be suspended or disabled");
         }
 
         user.setDisplayName(request.displayName().trim());
         user.setNormalizedPhone(normalizedPhone);
         user.setStatus(request.status());
+        if (statusChanged) {
+            user.revokeSecurityTokens();
+        }
         if (actorDisplayName != null) {
             user.setUpdatedByDisplayName(actorDisplayName);
         }
@@ -249,25 +250,16 @@ public class AdminUserService {
         });
     }
 
-    private void ensurePhoneAvailable(String normalizedPhone, Set<UserRole> roles, Long currentUserId) {
-        if (userRepository.countByPhoneAndAnyRoleExceptUser(normalizedPhone, roles, currentUserId) > 0) {
-            throw new ConflictException("PHONE_ALREADY_REGISTERED", "That phone number is already registered for this role");
+    private void ensureStaffPhoneAvailable(String normalizedPhone, Long currentUserId) {
+        if (userRepository.countByPhoneAndIdentityTypeExceptUser(
+                normalizedPhone, UserIdentityType.STAFF, currentUserId) > 0) {
+            throw new ConflictException("PHONE_ALREADY_REGISTERED",
+                    "That phone number is already registered for a staff account");
         }
     }
 
     private String normalizeOptionalPhone(String phoneNumber) {
         return phoneNumber == null || phoneNumber.isBlank() ? null : phoneNormalizer.normalize(phoneNumber);
-    }
-
-    private void validateRoles(Set<UserRole> roles) {
-        if (roles == null || roles.isEmpty()) {
-            throw new ConflictException("USER_ROLE_REQUIRED", "At least one role is required");
-        }
-
-        boolean valid = roles.stream().allMatch(role -> role == UserRole.ADMIN || role == UserRole.SUPPORT);
-        if (!valid) {
-            throw new ConflictException("INVALID_USER_ROLE", "Only ADMIN and SUPPORT roles are allowed here");
-        }
     }
 
     private String normalizeEmail(String rawEmail) {
@@ -291,6 +283,10 @@ public class AdminUserService {
     }
 
     private UserSummaryResponse toSummary(User user) {
+        return toSummary(user, onboardingService.pendingApprovalTargets(List.of(user.getId())).contains(user.getId()));
+    }
+
+    private UserSummaryResponse toSummary(User user, boolean awaitingApproval) {
         return new UserSummaryResponse(
                 user.getId(),
                 user.getDisplayName(),
@@ -307,34 +303,12 @@ public class AdminUserService {
                 user.getActivationEmailSentAt(),
                 user.getActivationEmailStatusUpdatedAt(),
                 user.getPasswordResetEmailStatus(),
-                user.getPasswordResetEmailStatusUpdatedAt());
-    }
-
-    private void queueActivationEmail(User user, String activationLink) {
-        try {
-            notificationService.sendActivationLink(user, activationLink);
-        } catch (RuntimeException exception) {
-            log.atError()
-                    .addKeyValue("operation", "activation_email_enqueue")
-                    .addKeyValue("outcome", "failed")
-                    .addKeyValue("userId", user.getId())
-                    .addKeyValue("failureType", exception.getClass().getSimpleName())
-                    .log("Unable to queue activation email");
-            userRepository.updateActivationEmailStatus(user.getId(), ActivationEmailStatus.FAILED, Instant.now());
-        }
-    }
-
-    private void queueActivationEmailAfterCommit(User user, String activationLink) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    queueActivationEmail(user, activationLink);
-                }
-            });
-        } else {
-            queueActivationEmail(user, activationLink);
-        }
+                user.getPasswordResetEmailStatusUpdatedAt(),
+                user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(),
+                user.getSecurityTokenVersion(),
+                user.getIdentityType(),
+                onboardingService.state(user, awaitingApproval));
     }
 
     private void queuePasswordResetEmailAfterCommit(User user, String resetLink) {
@@ -369,10 +343,6 @@ public class AdminUserService {
                 .addKeyValue("userId", userId)
                 .addKeyValue("failureType", exception.getClass().getSimpleName())
                 .log("Unable to queue email notification");
-    }
-
-    private String buildActivationLink(String activationToken) {
-        return buildLink(activationUrl, activationToken);
     }
 
     private static String resolveResetPasswordUrl(String configuredUrl, String activationUrl) {

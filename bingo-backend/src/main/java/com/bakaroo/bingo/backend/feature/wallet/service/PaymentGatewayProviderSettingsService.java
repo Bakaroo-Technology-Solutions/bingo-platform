@@ -4,8 +4,8 @@ import com.bakaroo.bingo.backend.common.exception.BadRequestException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderSettingsResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -242,7 +242,8 @@ public class PaymentGatewayProviderSettingsService {
 
     private User requireAdmin(BingoUserPrincipal principal) {
         User actor = principal == null ? null : principal.getUser();
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_PROVIDER_MANAGE)) {
             throw new com.bakaroo.bingo.backend.common.exception.ConflictException(
                     "FINANCE_AUTHORIZATION_REQUIRED", "An active Admin is required to manage gateway settings");
         }

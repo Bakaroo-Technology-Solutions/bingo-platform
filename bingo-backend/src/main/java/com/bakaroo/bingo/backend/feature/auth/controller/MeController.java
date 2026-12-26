@@ -27,27 +27,27 @@ public class MeController {
 
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal BingoUserPrincipal principal) {
-        return authService.me(principal.getUser().getId());
+        return authService.me(principal);
     }
 
     @PutMapping("/me/preferences")
     public MeResponse updateMyPreferences(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody UpdateMyPreferencesRequest request) {
-        return authService.updateMyPreferences(principal.getUser().getId(), request);
+        return authService.updateMyPreferences(principal, request);
     }
 
     @PutMapping("/me/pin")
     public void changeMyPin(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody ChangePlayerPinRequest request) {
-        authService.changeMyPin(principal.getUser().getId(), request);
+        authService.changeMyPin(principal, request);
     }
 
     @PutMapping("/me/profile")
     public AuthResponse updateMyProfile(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody UpdateMyProfileRequest request) {
-        return authService.updateMyProfile(principal.getUser().getId(), request);
+        return authService.updateMyProfile(principal, request);
     }
 }

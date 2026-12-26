@@ -101,8 +101,10 @@ public class SecurityConfig {
                                                 .permitAll()
                                                 .requestMatchers(HttpMethod.HEAD, "/download-apk")
                                                 .permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
+                                                .hasAnyAuthority("ROLE_PLAYER", "STAFF_IDENTITY")
                                                 .requestMatchers("/api/v1/me", "/api/v1/me/preferences", "/api/v1/auth/me")
-                                                .hasAnyRole("PLAYER", "ADMIN", "SUPPORT")
+                                                .hasAnyAuthority("ROLE_PLAYER", "STAFF_IDENTITY")
                                                 .requestMatchers("/api/v1/auth/**", "/api/v1/admin/login",
                                                                 "/api/v1/admin/activate",
                                                                 "/api/v1/admin/activate/validate",
@@ -117,47 +119,8 @@ public class SecurityConfig {
                                                 .requestMatchers("/api/v1/payment-gateway/devices/**")
                                                 .hasRole("PAYMENT_GATEWAY")
                                                 .requestMatchers("/api/v1/payment-gateway/**").denyAll()
-                                                .requestMatchers("/api/v1/admin/payment-gateway/**")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers("/actuator/**").hasRole("ADMIN")
-                                                .requestMatchers("/api/v1/admin/me/password").hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers("/api/v1/admin/support/**")
-                                                .hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/report")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers(HttpMethod.GET, "/api/v1/admin/prize-entitlements/*")
-                                                .hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers("/api/v1/admin/prize-entitlements/**")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers(HttpMethod.POST, "/api/v1/admin/win-claims/*/reject")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers("/api/v1/admin/win-claims", "/api/v1/admin/win-claims/**")
-                                                .hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers(
-                                                                "/api/v1/admin/deposits/**",
-                                                                "/api/v1/admin/players/*/wallet-adjustments/requests",
-                                                                "/api/v1/admin/deposit-bank-accounts/**",
-                                                                "/api/v1/admin/wallet-adjustment-requests/**")
-                                                .hasAnyRole("ADMIN", "SUPPORT")
-                                                .requestMatchers(
-                                                                "/api/v1/admin/rooms", "/api/v1/admin/rooms/**",
-                                                                "/api/v1/admin/audit-logs", "/api/v1/admin/audit-logs/**",
-                                                                "/api/v1/admin/reports/audit-activity",
-                                                                "/api/v1/admin/players/*/win-claims",
-                                                                "/api/v1/admin/wallet/transfers/settings",
-                                                                "/api/v1/admin/wallet/transfers/settings/**",
-                                                                "/api/v1/admin/users", "/api/v1/admin/users/**")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers("/api/v1/admin/wallet/signup-rewards/settings",
-                                                                "/api/v1/admin/wallet/signup-rewards/settings/**")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers(HttpMethod.GET,
-                                                                "/api/v1/admin/wallet/signup-rewards/grants")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers(HttpMethod.POST,
-                                                                "/api/v1/admin/wallet/signup-rewards/campaigns")
-                                                .hasRole("ADMIN")
-                                                .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPPORT")
+                                                .requestMatchers("/actuator/**").denyAll()
+                                                .requestMatchers("/api/v1/admin/**").hasAuthority("STAFF_IDENTITY")
                                                 .anyRequest().authenticated();
                                 })
                                 .exceptionHandling(exception -> {

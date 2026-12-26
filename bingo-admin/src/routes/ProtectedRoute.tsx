@@ -1,23 +1,46 @@
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { refreshAdminUserProfile } from "../api/admin";
-import { clearSession, hasRequiredRole, readSession, useSession, writeSession } from "../api/session";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { logoutAdminSession, refreshAdminUserProfile } from "../api/admin";
+import {
+  clearSession,
+  hasPermission,
+  readSession,
+  subscribeToPermissionRefresh,
+  useSession,
+  writeSession,
+} from "../api/session";
 import { StatusState } from "../components/StatusState";
 import { getUserFacingErrorMessage, parseApiError } from "../api/types";
 
 interface ProtectedRouteProps {
-  allowedRoles?: string[];
+  requiredPermission?: string;
+  requiredPermissions?: readonly string[];
   refreshSession?: boolean;
 }
 
-export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = false }: ProtectedRouteProps) {
+export function ProtectedRoute({
+  requiredPermission,
+  requiredPermissions,
+  refreshSession = false,
+}: ProtectedRouteProps) {
   const { t } = useTranslation();
   const session = useSession();
   const location = useLocation();
+  const navigate = useNavigate();
   const [verifiedToken, setVerifiedToken] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [refreshAttempt, setRefreshAttempt] = useState(0);
+  const signOut = () => {
+    const token = session?.accessToken;
+    clearSession();
+    if (token) {
+      void logoutAdminSession(token).catch((error: unknown) => {
+        console.warn("Admin session could not be invalidated on the server.", error instanceof Error ? error.name : "Unknown error");
+      });
+    }
+    navigate("/login", { replace: true });
+  };
 
   useEffect(() => {
     if (!refreshSession || !session?.accessToken) {
@@ -39,7 +62,7 @@ export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = fals
       .catch((error: unknown) => {
         if (!active) return;
         const parsed = parseApiError(error);
-        if (parsed.status === 401) {
+        if (parsed.status === 401 || parsed.status === 403) {
           clearSession({ expired: true });
           return;
         }
@@ -48,6 +71,21 @@ export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = fals
       });
     return () => { active = false; };
   }, [refreshAttempt, refreshSession, session?.accessToken]);
+
+  useEffect(() => subscribeToPermissionRefresh(() => {
+    setRefreshAttempt((attempt) => attempt + 1);
+  }), []);
+
+  useEffect(() => {
+    if (!refreshSession || !session?.accessToken) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        setRefreshAttempt((attempt) => attempt + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => document.removeEventListener("visibilitychange", refreshWhenVisible);
+  }, [refreshSession, session?.accessToken]);
 
   if (!session) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
@@ -68,11 +106,27 @@ export function ProtectedRoute({ allowedRoles = ["ADMIN"], refreshSession = fals
     return <StatusState title={t("Checking access")} loading message={t("Refreshing your account permissions")} />;
   }
 
-  if (!hasRequiredRole(session.user.roles, allowedRoles)) {
+  if (session.user.identityType !== "STAFF") {
     return (
       <StatusState
         title={t("Access denied")}
-        message={t("Your account is authenticated but does not have a required admin role.")}
+        message={t("This area is only available to authenticated staff accounts.")}
+        actionLabel={t("Sign out")}
+        onAction={signOut}
+      />
+    );
+  }
+
+  const allowedByPermission = requiredPermission
+    ? hasPermission(session.user, requiredPermission)
+    : requiredPermissions?.some((permission) => hasPermission(session.user, permission)) ?? true;
+  if (!allowedByPermission) {
+    return (
+      <StatusState
+        title={t("Access denied")}
+        message={t("Your account does not have the permission required for this page.")}
+        actionLabel={t("Sign out")}
+        onAction={signOut}
       />
     );
   }

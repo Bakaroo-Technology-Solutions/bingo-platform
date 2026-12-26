@@ -22,6 +22,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
 import java.util.Locale;
@@ -81,7 +82,8 @@ public class AuthService {
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
-        if (userRepository.countByPhoneAndAnyRoleExceptUser(normalizedPhone, Set.of(UserRole.PLAYER), null) > 0) {
+        if (userRepository.countByPhoneAndIdentityTypeExceptUser(
+                normalizedPhone, UserIdentityType.PLAYER, null) > 0) {
             throw new ConflictException("PHONE_ALREADY_REGISTERED", "That phone number is already registered");
         }
 
@@ -90,6 +92,7 @@ public class AuthService {
                 request.displayName().trim(),
                 passwordEncoder.encode(request.password()),
                 AccountStatus.ACTIVE,
+                UserIdentityType.PLAYER,
                 Set.of(UserRole.PLAYER),
                 Instant.now());
         String requestedReferralCode = request.referralCode() == null ? null
@@ -98,7 +101,7 @@ public class AuthService {
         if (requestedReferralCode != null && !requestedReferralCode.isBlank()) {
             referrer = userRepository.findByReferralCodeIgnoreCase(requestedReferralCode)
                     .orElseThrow(() -> new BadRequestException("INVALID_REFERRAL_CODE", "Referral code was not found"));
-            if (!referrer.hasRole(UserRole.PLAYER) || !referrer.isActive()
+            if (!referrer.isPlayerIdentity() || !referrer.isActive()
                     || normalizedPhone.equals(referrer.getNormalizedPhone())) {
                 throw new BadRequestException("INVALID_REFERRAL_CODE", "Referral code must belong to another active player");
             }
@@ -141,7 +144,8 @@ public class AuthService {
     private AuthResponse login(LoginRequest request, boolean replaceActiveSession) {
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
         throttleService.requireAccountAllowed("player", normalizedPhone);
-        var player = userRepository.findByNormalizedPhoneAndRole(normalizedPhone, UserRole.PLAYER);
+        var player = userRepository.findByNormalizedPhoneAndIdentityType(normalizedPhone, UserIdentityType.PLAYER);
+        player = player.filter(User::isPlayerIdentity);
         if (player.isEmpty()) {
             throttleService.recordAccountFailure("player", normalizedPhone);
             throw new org.springframework.security.authentication.BadCredentialsException("Invalid credentials");
@@ -167,6 +171,7 @@ public class AuthService {
         BingoUserPrincipal principal = (BingoUserPrincipal) authentication.getPrincipal();
         User user = userRepository.findByIdForUpdate(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        requirePlayerIdentity(user);
         Instant now = Instant.now();
         boolean replacing = replaceActiveSession && user.getActivePlayerSessionId() != null
                 && user.getActivePlayerSessionExpiresAt() != null
@@ -195,6 +200,7 @@ public class AuthService {
     public void logout(BingoUserPrincipal principal, String sessionId) {
         User user = userRepository.findByIdForUpdate(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        requireSupportedIdentity(user);
         user.revokeSecurityTokens();
         if (sessionId != null && sessionId.equals(user.getActivePlayerSessionId())) {
             if (deviceTokens != null) deviceTokens.disassociateSession(user.getId(), sessionId);
@@ -204,19 +210,18 @@ public class AuthService {
 
     public String sessionId(String token) { return jwtService.extractPlayerSessionId(token); }
 
-    public MeResponse me(Long userId) {
-        User user = userRepository.findById(userId)
+    public MeResponse me(BingoUserPrincipal principal) {
+        User user = userRepository.findById(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        requireSupportedIdentity(user);
         return new MeResponse(toProfile(user));
     }
 
     @Transactional
-    public void changeMyPin(Long userId, ChangePlayerPinRequest request) {
-        User user = userRepository.findByIdForUpdate(userId)
+    public void changeMyPin(BingoUserPrincipal principal, ChangePlayerPinRequest request) {
+        User user = userRepository.findByIdForUpdate(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
-        if (!user.hasRole(UserRole.PLAYER)) {
-            throw new BadRequestException("PLAYER_ACCOUNT_REQUIRED", "A player account is required to change this PIN");
-        }
+        requirePlayerIdentity(user);
         throttleService.requireAccountAllowed("player", user.getNormalizedPhone());
         if (!passwordEncoder.matches(request.currentPin(), user.getPasswordHash())) {
             throttleService.recordAccountFailure("player", user.getNormalizedPhone());
@@ -234,9 +239,10 @@ public class AuthService {
     }
 
     @Transactional
-    public MeResponse updateMyPreferences(Long userId, UpdateMyPreferencesRequest request) {
-        User user = userRepository.findById(userId)
+    public MeResponse updateMyPreferences(BingoUserPrincipal principal, UpdateMyPreferencesRequest request) {
+        User user = userRepository.findByIdForUpdate(principal.getUser().getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        requireSupportedIdentity(user);
         if (request.preferredLanguage() != null && !UserLanguages.isSupported(request.preferredLanguage())) {
             throw new BadRequestException("UNSUPPORTED_LANGUAGE",
                     "preferredLanguage must be one of: " + String.join(", ", UserLanguages.SUPPORTED_LANGUAGES));
@@ -250,24 +256,27 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthResponse updateMyProfile(Long userId, UpdateMyProfileRequest request) {
+    public AuthResponse updateMyProfile(BingoUserPrincipal principal, UpdateMyProfileRequest request) {
+        Long userId = principal.getUser().getId();
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        requireSupportedIdentity(user);
         String displayName = request.displayName().trim();
         if (displayName.isEmpty()) {
             throw new BadRequestException("INVALID_DISPLAY_NAME", "Display name is required");
         }
         String normalizedPhone = phoneNormalizer.normalize(request.phoneNumber());
         if (!normalizedPhone.equals(user.getNormalizedPhone())
-                && userRepository.countByPhoneAndAnyRoleExceptUser(
-                        normalizedPhone, user.getRoles(), userId) > 0) {
+                && userRepository.countByPhoneAndIdentityTypeExceptUser(
+                        normalizedPhone, user.getIdentityType(), userId) > 0) {
             throw new ConflictException("PHONE_ALREADY_REGISTERED", "That phone number is already registered");
         }
         user.setDisplayName(displayName);
         user.setNormalizedPhone(normalizedPhone);
-        long playerTokenTtl = jwtService.getPlayerExpirationSeconds();
-        if (user.getActivePlayerSessionId() != null) {
-            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt(playerTokenTtl));
+        boolean playerIdentity = user.isPlayerIdentity();
+        long tokenTtl = playerIdentity ? jwtService.getPlayerExpirationSeconds() : jwtService.getExpirationSeconds();
+        if (playerIdentity && user.getActivePlayerSessionId() != null) {
+            user.startPlayerSession(user.getActivePlayerSessionId(), jwtService.tokenExpiresAt(tokenTtl));
         }
         User saved;
         try {
@@ -278,9 +287,27 @@ public class AuthService {
             }
             throw exception;
         }
-        notify(saved.getId(), "PROFILE_UPDATED", "profile:" + saved.getUpdatedAt(), null);
-        return new AuthResponse(jwtService.generateToken(saved, saved.getActivePlayerSessionId(), playerTokenTtl), "Bearer", playerTokenTtl,
+        if (playerIdentity) {
+            notify(saved.getId(), "PROFILE_UPDATED", "profile:" + saved.getUpdatedAt(), null);
+        }
+        String token = playerIdentity
+                ? jwtService.generateToken(saved, saved.getActivePlayerSessionId(), tokenTtl)
+                : jwtService.generateToken(saved);
+        return new AuthResponse(token, "Bearer", tokenTtl,
                 toProfile(saved));
+    }
+
+    private void requirePlayerIdentity(User user) {
+        if (!user.isPlayerIdentity()) {
+            throw new BadRequestException("PLAYER_ACCOUNT_REQUIRED",
+                    "This operation is available to player accounts only");
+        }
+    }
+
+    private void requireSupportedIdentity(User user) {
+        if (!user.isPlayerIdentity() && !user.isStaffIdentity()) {
+            throw new NotFoundException("USER_NOT_FOUND", "User account not found");
+        }
     }
 
     private void notify(Long playerId, String type, String transition, java.util.Map<String, Object> variables) {
@@ -304,7 +331,10 @@ public class AuthService {
                 UserLanguages.resolve(user.getPreferredLanguage()),
                 user.getReferralCode(),
                 user.getPreferredCalendar() == null ? "AUTO" : user.getPreferredCalendar(),
-                user.isAutoMarkCalledNumbers());
+                user.isAutoMarkCalledNumbers(),
+                user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(),
+                user.getIdentityType());
     }
 
     private boolean isDuplicatePhoneConstraint(Throwable failure) {

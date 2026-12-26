@@ -1,8 +1,12 @@
 package com.bakaroo.bingo.backend.feature.auth.service;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,10 +16,14 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminUserUpdateRequest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Instant;
@@ -36,11 +44,15 @@ class AdminUserServiceTest {
 
         UserRepository userRepository;
 
+        StaffRoleRepository staffRoleRepository;
+
         PasswordEncoder passwordEncoder;
 
         AdminPasswordGenerator passwordGenerator;
 
         AdminAccountActivationTokenGenerator activationTokenGenerator;
+
+        StaffAccountOnboardingService onboardingService;
 
         RecordingAdminAccountNotificationService notificationService;
 
@@ -51,6 +63,9 @@ class AdminUserServiceTest {
         @BeforeEach
         void setUp() {
                 userRepository = mock(UserRepository.class);
+                staffRoleRepository = mock(StaffRoleRepository.class);
+                when(staffRoleRepository.findByRoleKeyForUpdate("SYSTEM_ADMIN"))
+                                .thenReturn(Optional.of(systemAdminRole()));
                 passwordEncoder = mock(PasswordEncoder.class);
                 passwordGenerator = new AdminPasswordGenerator() {
                         @Override
@@ -60,21 +75,35 @@ class AdminUserServiceTest {
                 };
                 activationTokenGenerator = new AdminAccountActivationTokenGenerator();
                 notificationService = new RecordingAdminAccountNotificationService();
-                service = new AdminUserService(userRepository, passwordEncoder, phoneNormalizer, passwordGenerator,
-                                notificationService, activationTokenGenerator,
-                                "https://admin.bingo.bakaroo.com/activate-account");
+                onboardingService = mock(StaffAccountOnboardingService.class);
+                when(onboardingService.pendingApprovalTargets(anyCollection())).thenReturn(Set.of());
+                when(onboardingService.state(any(User.class), anyBoolean())).thenAnswer(invocation -> {
+                        User user = invocation.getArgument(0);
+                        return switch (user.getStatus()) {
+                                case ACTIVE -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.ACTIVE;
+                                case SUSPENDED -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.SUSPENDED;
+                                case DISABLED -> com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.DISABLED;
+                                case PENDING -> user.getEffectiveStaffPermissions().isEmpty()
+                                                ? com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT
+                                                : com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.READY_FOR_ACTIVATION;
+                        };
+                });
+                service = new AdminUserService(userRepository, staffRoleRepository, passwordEncoder, phoneNormalizer, passwordGenerator,
+                                notificationService, activationTokenGenerator, onboardingService,
+                                "https://admin.bingo.bakaroo.com/activate-account", "");
         }
 
         @Test
         void listUsersNormalizesSearchAndMapsUsers() {
                 User admin = User.create("251911000001", "Admin User", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(admin, "id", 11L);
                 admin.setEmail("admin@example.com");
                 admin.setPasswordResetEmailStatus(PasswordResetEmailStatus.SENT);
 
-                when(userRepository.findAdminUsers(eq(List.of(UserRole.ADMIN, UserRole.SUPPORT)), eq("support"),
-                                eq(AccountStatus.ACTIVE), eq(PageRequest.of(1, 20))))
+                when(userRepository.findUsersByIdentityType(
+                                eq(UserIdentityType.STAFF), eq("support"), eq(AccountStatus.ACTIVE),
+                                eq(PageRequest.of(1, 20))))
                                 .thenReturn(new PageImpl<>(List.of(admin)));
 
                 var result = service.listUsers(PageRequest.of(1, 20), "  Support  ", AccountStatus.ACTIVE);
@@ -86,14 +115,15 @@ class AdminUserServiceTest {
                 assertThat(result.getContent().get(0).passwordResetEmailStatus())
                                 .isEqualTo(PasswordResetEmailStatus.SENT);
                 assertThat(result.getContent().get(0).passwordResetEmailStatusUpdatedAt()).isNotNull();
-                verify(userRepository).findAdminUsers(eq(List.of(UserRole.ADMIN, UserRole.SUPPORT)), eq("support"),
-                                eq(AccountStatus.ACTIVE), eq(PageRequest.of(1, 20)));
+                verify(userRepository).findUsersByIdentityType(
+                                eq(UserIdentityType.STAFF), eq("support"), eq(AccountStatus.ACTIVE),
+                                eq(PageRequest.of(1, 20)));
         }
 
         @Test
         void getAdminUserMapsStaffAccountDetails() {
                 User support = User.create("251911000011", "Support User", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(support, "id", 11L);
                 support.setEmail("support@example.com");
                 support.setCreatedByDisplayName("Platform Owner");
@@ -106,15 +136,16 @@ class AdminUserServiceTest {
                 assertThat(result.id()).isEqualTo(11L);
                 assertThat(result.displayName()).isEqualTo("Support User");
                 assertThat(result.email()).isEqualTo("support@example.com");
-                assertThat(result.roles()).containsExactly(UserRole.SUPPORT);
+                assertThat(result.identityType()).isEqualTo(UserIdentityType.STAFF);
+                assertThat(result.roles()).isEmpty();
                 assertThat(result.createdByDisplayName()).isEqualTo("Platform Owner");
                 assertThat(result.lastLoginAt()).isEqualTo(lastLoginAt);
         }
 
         @Test
         void getAdminUserDoesNotExposePlayersOrMissingAccounts() {
-                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                User player = User.create("251911000012", "Player User", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(player, "id", 12L);
                 when(userRepository.findById(12L)).thenReturn(Optional.of(player));
 
@@ -125,7 +156,7 @@ class AdminUserServiceTest {
         @Test
         void resetPasswordMarksEmailSendingAndQueuesResetLink() {
                 User admin = User.create("251911000009", "Admin User", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(admin, "id", 45L);
                 admin.setEmail("admin@example.com");
                 when(userRepository.findByIdForUpdate(45L)).thenReturn(Optional.of(admin));
@@ -151,8 +182,8 @@ class AdminUserServiceTest {
         void createUserNormalizesInputsAndPersistsSummary() {
                 when(passwordEncoder.encode("Secret123!")).thenReturn("encoded-password");
 
-                User saved = User.create("251911000001", "New Admin", "encoded-password", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN, UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+                User saved = User.create("251911000001", "New Admin", "encoded-password", AccountStatus.PENDING,
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(saved, "id", 21L);
                 saved.setEmail("admin@example.com");
                 saved.setCreatedByDisplayName("Platform Owner");
@@ -160,7 +191,7 @@ class AdminUserServiceTest {
                 when(userRepository.save(any(User.class))).thenReturn(saved);
 
                 var response = service.createUser(new AdminUserCreateRequest("  New Admin  ", "Admin@Example.com ",
-                                "0911000001", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN, UserRole.SUPPORT)),
+                                "0911000001", AccountStatus.ACTIVE),
                                 "Platform Owner");
 
                 assertThat(response.id()).isEqualTo(21L);
@@ -178,34 +209,21 @@ class AdminUserServiceTest {
                 assertThat(createdUser.getCreatedByDisplayName()).isEqualTo("Platform Owner");
                 assertThat(createdUser.getUpdatedByDisplayName()).isEqualTo("Platform Owner");
                 assertThat(createdUser.getPasswordHash()).isEqualTo("encoded-password");
+                assertThat(createdUser.getIdentityType()).isEqualTo(UserIdentityType.STAFF);
+                assertThat(createdUser.getRoles()).isEmpty();
                 assertThat(createdUser.isMustChangePassword()).isTrue();
-                assertThat(createdUser.getAccountActivationTokenHash()).matches("[a-f0-9]{64}");
-                Duration timeUntilExpiry = Duration.between(Instant.now(), createdUser.getAccountActivationExpiresAt());
-                assertThat(timeUntilExpiry).isBetween(Duration.ofHours(23).plusMinutes(59),
-                                Duration.ofHours(24).plusSeconds(5));
-                assertThat(notificationService.lastUser).isSameAs(saved);
-                assertThat(notificationService.lastActivationLink)
-                                .startsWith("https://admin.bingo.bakaroo.com/activate-account#token=");
-                String rawToken = org.springframework.web.util.UriComponentsBuilder
-                                .fromUriString(notificationService.lastActivationLink)
-                                .build()
-                                .getFragment()
-                                .substring("token=".length());
-                assertThat(activationTokenGenerator.hashToken(rawToken))
-                                .isEqualTo(createdUser.getAccountActivationTokenHash());
-        }
-
-        @Test
-        void createUserRejectsUnsupportedRoles() {
-                assertThrows(ConflictException.class, () -> service.createUser(new AdminUserCreateRequest(
-                                "Admin", "admin@example.com", "0911000002", AccountStatus.ACTIVE,
-                                Set.of(UserRole.PLAYER))));
+                assertThat(createdUser.getStatus()).isEqualTo(AccountStatus.PENDING);
+                assertThat(createdUser.getAccountActivationTokenHash()).isNull();
+                assertThat(response.onboardingState()).isEqualTo(
+                                com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState.PENDING_ROLE_ASSIGNMENT);
+                assertThat(notificationService.lastUser).isNull();
+                assertThat(notificationService.lastActivationLink).isNull();
         }
 
         @Test
         void updateUserUpdatesExistingRecordAndKeepsPasswordWhenBlank() {
                 User existing = User.create("251911000003", "Existing Admin", "old-password", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(existing, "id", 31L);
                 existing.setEmail("existing@example.com");
 
@@ -214,8 +232,7 @@ class AdminUserServiceTest {
 
                 var response = service.updateUser(31L,
                                 new AdminUserUpdateRequest(" Updated Admin ", "existing@example.com",
-                                                "0911000003", AccountStatus.SUSPENDED,
-                                                Set.of(UserRole.ADMIN)), 17L, "Operations Admin");
+                                                "0911000003", AccountStatus.SUSPENDED), 17L, "Operations Admin");
 
                 assertThat(response.displayName()).isEqualTo("Updated Admin");
                 assertThat(response.email()).isEqualTo("existing@example.com");
@@ -223,28 +240,44 @@ class AdminUserServiceTest {
                 assertThat(response.updatedByDisplayName()).isEqualTo("Operations Admin");
                 assertThat(existing.getPasswordHash()).isEqualTo("old-password");
                 assertThat(existing.getStatus()).isEqualTo(AccountStatus.SUSPENDED);
-                assertThat(existing.getRoles()).containsExactly(UserRole.ADMIN);
+                assertThat(existing.getSecurityTokenVersion()).isEqualTo(1);
+                assertThat(existing.getRoles()).isEmpty();
                 assertThat(existing.getUpdatedByDisplayName()).isEqualTo("Operations Admin");
         }
 
         @Test
-        void updateUserRejectsEmailAndRoleChanges() {
+        void updateUserCannotSuspendTheLastActiveSystemAdministrator() {
+                User existing = User.create(null, "System Admin", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(existing, "id", 32L);
+                existing.setEmail("system-admin@example.com");
+                existing.replaceStaffRoles(Set.of(systemAdminRole()));
+                when(userRepository.findByIdForUpdate(32L)).thenReturn(Optional.of(existing));
+                when(staffRoleRepository.countOtherActiveAssignees("SYSTEM_ADMIN", 32L)).thenReturn(0L);
+
+                assertThrows(ConflictException.class, () -> service.updateUser(32L,
+                                new AdminUserUpdateRequest("System Admin", "system-admin@example.com", "",
+                                                AccountStatus.SUSPENDED), 17L, "Operations Admin"));
+
+                assertThat(existing.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
+        }
+
+        @Test
+        void updateUserRejectsEmailChanges() {
                 User existing = User.create("251911000008", "Existing Admin", "old-password", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(existing, "id", 42L);
                 existing.setEmail("existing@example.com");
                 when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.of(existing));
 
                 assertThrows(ConflictException.class, () -> service.updateUser(42L,
                                 new AdminUserUpdateRequest("Existing Admin", "updated@example.com", "0911000008",
-                                                AccountStatus.ACTIVE, Set.of(UserRole.ADMIN))));
-                assertThrows(ConflictException.class, () -> service.updateUser(42L,
-                                new AdminUserUpdateRequest("Existing Admin", "existing@example.com", "0911000008",
-                                                AccountStatus.ACTIVE, Set.of(UserRole.ADMIN, UserRole.SUPPORT))));
+                                                AccountStatus.ACTIVE)));
 
                 verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
                 assertThat(existing.getEmail()).isEqualTo("existing@example.com");
-                assertThat(existing.getRoles()).containsExactly(UserRole.ADMIN);
+                assertThat(existing.getRoles()).isEmpty();
         }
 
         @Test
@@ -252,18 +285,40 @@ class AdminUserServiceTest {
                 when(userRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
                 assertThrows(NotFoundException.class, () -> service.updateUser(99L, new AdminUserUpdateRequest(
-                                "Admin", "admin@example.com", "0911000005", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN))));
+                                "Admin", "admin@example.com", "0911000005", AccountStatus.ACTIVE)));
+        }
+
+        @Test
+        void updateUserDoesNotModifyPlayerOrMigrationHoldIdentities() {
+                User player = User.create("251911000013", "Player", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.PLAYER, Set.of(UserRole.PLAYER), Instant.parse("2026-01-01T00:00:00Z"));
+                User held = User.create("251911000014", "Held", "hash", AccountStatus.ACTIVE,
+                                UserIdentityType.MIGRATION_HOLD, Set.of(),
+                                Instant.parse("2026-01-01T00:00:00Z"));
+                ReflectionTestUtils.setField(player, "id", 43L);
+                ReflectionTestUtils.setField(held, "id", 44L);
+                when(userRepository.findByIdForUpdate(43L)).thenReturn(Optional.of(player));
+                when(userRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(held));
+                var request = new AdminUserUpdateRequest("Changed", "staff@example.com", "", AccountStatus.DISABLED);
+
+                assertThrows(NotFoundException.class, () -> service.updateUser(43L, request));
+                assertThrows(NotFoundException.class, () -> service.updateUser(44L, request));
+
+                assertThat(player.getDisplayName()).isEqualTo("Player");
+                assertThat(player.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                assertThat(held.getDisplayName()).isEqualTo("Held");
+                assertThat(held.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                verify(userRepository, org.mockito.Mockito.never()).save(any(User.class));
         }
 
         @Test
         void updateUserRejectsDuplicateEmailForAnotherAccount() {
                 User existing = User.create("251911000006", "Existing Admin", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(existing, "id", 40L);
                 existing.setEmail("existing@example.com");
                 User other = User.create("251911000007", "Other Admin", "hash", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN), Instant.parse("2026-01-01T00:00:00Z"));
+                                UserIdentityType.STAFF, Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
                 ReflectionTestUtils.setField(other, "id", 41L);
                 other.setEmail("taken@example.com");
 
@@ -271,8 +326,7 @@ class AdminUserServiceTest {
                 when(userRepository.findByEmail("taken@example.com")).thenReturn(Optional.of(other));
 
                 assertThrows(ConflictException.class, () -> service.updateUser(40L, new AdminUserUpdateRequest(
-                                "Admin", "taken@example.com", "0911000006", AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN))));
+                                "Admin", "taken@example.com", "0911000006", AccountStatus.ACTIVE)));
         }
 
         private static final class RecordingAdminAccountNotificationService extends AdminAccountNotificationService {
@@ -286,7 +340,7 @@ class AdminUserServiceTest {
                 }
 
                 @Override
-                public void sendActivationLink(User user, String activationLink) {
+                public void sendActivationLink(User user, String activationLink, String activationTokenHash) {
                         this.lastUser = user;
                         this.lastActivationLink = activationLink;
                 }
@@ -296,5 +350,12 @@ class AdminUserServiceTest {
                         this.lastUser = user;
                         this.lastResetLink = resetLink;
                 }
+
+        }
+
+        private static StaffRole systemAdminRole() {
+                return new StaffRole("SYSTEM_ADMIN", "System administrator", "Manage platform administration",
+                                true, Set.of(StaffPermission.ADMIN_ROLE_MANAGE, StaffPermission.ADMIN_ROLE_ASSIGN),
+                                Instant.parse("2026-01-01T00:00:00Z"));
         }
 }

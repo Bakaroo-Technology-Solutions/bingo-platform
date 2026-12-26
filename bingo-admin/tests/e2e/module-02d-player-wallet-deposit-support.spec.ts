@@ -612,8 +612,8 @@ test('player, maker-checker wallet, verified deposits, and support workflows pre
   });
   expect(adminUsersResponse.ok()).toBeTruthy();
   const adminUsersPage = await adminUsersResponse.json();
-  const qaAdmin = adminUsersPage.content.find((user: { id: number; roles: string[]; status: string }) =>
-    user.id === 1 && user.roles.includes('ADMIN') && user.status === 'ACTIVE');
+  const qaAdmin = adminUsersPage.content.find((user: { id: number; staffRoles: string[]; status: string }) =>
+    user.id === 1 && user.staffRoles.includes('SYSTEM_ADMIN') && user.status === 'ACTIVE');
   expect(qaAdmin).toBeTruthy();
 
   const invalidAssignee = await page.request.post(`${api}/api/v1/admin/support/tickets/${ticket.id}/assign`, {

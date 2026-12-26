@@ -15,6 +15,21 @@ vi.mock("../../api/notifications", () => ({
   retryNotificationDelivery: vi.fn(), setNotificationTemplateActive: vi.fn(), updateNotificationEventDefault: vi.fn(),
   updateNotificationRule: vi.fn(),
 }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({
+    user: {
+      effectivePermissions: [
+        "NOTIFICATION_VIEW",
+        "NOTIFICATION_TEMPLATE_MANAGE",
+        "NOTIFICATION_RULE_MANAGE",
+        "NOTIFICATION_RETRY",
+        "ADMIN_PLAYER_APP_MANAGE",
+      ],
+    },
+  }),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+}));
 
 function renderPage(path = "/notifications") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.game;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -13,6 +17,7 @@ import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoPrizeConfigRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.BingoRoomRequest;
 import com.bakaroo.bingo.backend.feature.game.dto.DrawEventResponse;
@@ -99,6 +104,9 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
     JwtService jwtService;
+
+    @Autowired
+    StaffRoleRepository staffRoleRepository;
 
     @Autowired
     BingoGameService bingoGameService;
@@ -224,13 +232,16 @@ class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
                 + UUID.randomUUID().toString().substring(0, 8);
         String phone = uniqueSyntheticPhone();
         Instant createdAt = Instant.now();
-        User admin = userRepository.save(User.create(
+        User admin = User.create(
                 phoneNormalizer.normalize(phone),
                 "QA " + runId,
                 passwordEncoder.encode("246810"),
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
-                createdAt));
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
+                createdAt);
+        admin.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
+                Set.of("SYSTEM_ADMIN", "GAME_OPERATOR"))));
+        admin = userRepository.save(admin);
 
         var room = bingoGameService.createRoom(new BingoRoomRequest(
                 "QA " + runId,

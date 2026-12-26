@@ -27,7 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/admin/player-app")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminPlayerAppController {
     private final PlayerAppContentService service;
     private final PlayerSessionDurationService sessionDurationService;
@@ -39,22 +39,26 @@ public class AdminPlayerAppController {
     }
 
     @GetMapping("/content")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public PlayerAppSettingsResponse content() {
         return service.getSettings();
     }
 
     @PutMapping("/content")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public PlayerAppSettingsResponse updateContent(@Valid @RequestBody PlayerAppSettingsRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return service.updateSettings(request, principal);
     }
 
     @GetMapping("/session-duration")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public PlayerSessionDurationResponse sessionDuration() {
         return sessionDurationService.get();
     }
 
     @PutMapping("/session-duration")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public PlayerSessionDurationResponse updateSessionDuration(
             @Valid @RequestBody PlayerSessionDurationRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
@@ -62,16 +66,23 @@ public class AdminPlayerAppController {
     }
 
     @GetMapping("/messages")
-    public List<PlayerAnnouncementResponse> messages() {
-        return service.listAnnouncements(true, null);
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
+    public List<PlayerAnnouncementResponse> messages(@AuthenticationPrincipal BingoUserPrincipal principal) {
+        List<PlayerAnnouncementResponse> announcements = service.listAnnouncements(true, null);
+        if (principal.hasPermission("ADMIN_PLAYER_APP_MANAGE")) {
+            return announcements;
+        }
+        return announcements.stream().filter(message -> !message.showInCarousel()).toList();
     }
 
     @GetMapping("/banners")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public List<PlayerAnnouncementResponse> banners() {
         return service.listBannerSlides(true);
     }
 
     @PostMapping(value = "/messages/{id}/image", consumes = "multipart/form-data")
+    @PreAuthorize("hasAuthority('ADMIN_PLAYER_APP_MANAGE')")
     public PlayerAnnouncementResponse uploadBannerImage(@PathVariable Long id,
             @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal BingoUserPrincipal principal) throws java.io.IOException {
@@ -79,12 +90,14 @@ public class AdminPlayerAppController {
     }
 
     @PostMapping("/messages")
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
     public PlayerAnnouncementResponse createMessage(@Valid @RequestBody PlayerAnnouncementRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return service.createAnnouncement(request, principal);
     }
 
     @PutMapping("/messages/{id}")
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
     public PlayerAnnouncementResponse updateMessage(@PathVariable Long id,
             @Valid @RequestBody PlayerAnnouncementRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {
@@ -92,7 +105,8 @@ public class AdminPlayerAppController {
     }
 
     @DeleteMapping("/messages/{id}")
-    public void deleteMessage(@PathVariable Long id) {
-        service.deleteAnnouncement(id);
+    @PreAuthorize("hasAnyAuthority('ADMIN_PLAYER_APP_MANAGE', 'NOTIFICATION_BROADCAST_MANAGE')")
+    public void deleteMessage(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal) {
+        service.deleteAnnouncement(id, principal);
     }
 }

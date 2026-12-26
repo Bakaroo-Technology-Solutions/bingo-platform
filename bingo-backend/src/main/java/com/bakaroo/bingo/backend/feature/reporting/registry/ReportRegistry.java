@@ -51,7 +51,7 @@ public class ReportRegistry {
         Set<String> authorities = authentication.getAuthorities().stream()
                 .map(authority -> authority.getAuthority())
                 .collect(Collectors.toSet());
-        return definition.requiredRoles().stream().anyMatch(role ->
-                authorities.contains(role.startsWith("ROLE_") ? role : "ROLE_" + role));
+        return definition.requiredPermissions().stream()
+                .allMatch(permission -> authorities.contains(permission.name()));
     }
 }

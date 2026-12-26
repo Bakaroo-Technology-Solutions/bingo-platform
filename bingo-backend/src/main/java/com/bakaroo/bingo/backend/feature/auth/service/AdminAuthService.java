@@ -2,14 +2,15 @@ package com.bakaroo.bingo.backend.feature.auth.service;
 
 import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
+import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationValidationResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.ChangePasswordRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffOnboardingState;
 import com.bakaroo.bingo.backend.feature.user.entity.UserLanguages;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.util.Locale;
 import java.time.Instant;
@@ -26,18 +27,21 @@ public class AdminAuthService {
     private final JwtService jwtService;
     private final AuthenticationAttemptThrottleService throttleService;
     private final AdminAccountActivationTokenGenerator activationTokenGenerator;
+    private final StaffAccountOnboardingService onboardingService;
 
     public AdminAuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             AuthenticationAttemptThrottleService throttleService,
-            AdminAccountActivationTokenGenerator activationTokenGenerator) {
+            AdminAccountActivationTokenGenerator activationTokenGenerator,
+            StaffAccountOnboardingService onboardingService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.throttleService = throttleService;
         this.activationTokenGenerator = activationTokenGenerator;
+        this.onboardingService = onboardingService;
     }
 
     @Transactional
@@ -48,7 +52,7 @@ public class AdminAuthService {
             User user = userRepository.findByEmail(email)
                     .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
-            if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+            if (!user.isStaffIdentity()) {
                 throw new BadCredentialsException("Invalid credentials");
             }
 
@@ -84,9 +88,10 @@ public class AdminAuthService {
         User user = userRepository.findByAccountActivationTokenHashForUpdate(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid or expired"));
 
+        onboardingService.requireReadyForActivation(user);
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         user.revokeSecurityTokens();
         user.setStatus(AccountStatus.ACTIVE);
@@ -96,14 +101,16 @@ public class AdminAuthService {
     }
 
     @Transactional(readOnly = true)
-    public void validateAccountActivationToken(String token) {
+    public AdminAccountActivationValidationResponse validateAccountActivationToken(String token) {
         String tokenHash = activationTokenGenerator.hashToken(token);
         Instant now = Instant.now();
-        userRepository.findByAccountActivationTokenHash(tokenHash)
+        User user = userRepository.findByAccountActivationTokenHash(tokenHash)
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.PENDING
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Activation link is invalid, expired or already used"));
+        StaffOnboardingState state = onboardingService.state(user);
+        return new AdminAccountActivationValidationResponse(state);
     }
 
     @Transactional
@@ -114,7 +121,7 @@ public class AdminAuthService {
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE
                         && candidate.isMustChangePassword()
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Password reset link is invalid or expired"));
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -132,19 +139,23 @@ public class AdminAuthService {
                 .filter(candidate -> !candidate.isAccountActivationExpired(now))
                 .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE
                         && candidate.isMustChangePassword()
-                        && (candidate.hasRole(UserRole.ADMIN) || candidate.hasRole(UserRole.SUPPORT)))
+                        && candidate.isStaffIdentity())
                 .orElseThrow(() -> new BadCredentialsException("Password reset link is invalid or expired"));
     }
 
     @Transactional
     public void changePassword(BingoUserPrincipal principal, ChangePasswordRequest request) {
         User actor = principal.getUser();
-        if (!actor.isActive() || !(actor.hasRole(UserRole.ADMIN) || actor.hasRole(UserRole.SUPPORT))) {
+        if (!actor.isActive() || !actor.isStaffIdentity()) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "An active admin or support account is required to change this password");
+                    "An active staff account is required to change this password");
         }
         User user = userRepository.findByIdForUpdate(actor.getId())
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User account not found"));
+        if (!user.isActive() || !user.isStaffIdentity()) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "An active staff account is required to change this password");
+        }
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new BadCredentialsException("Current password is incorrect");
@@ -181,6 +192,7 @@ public class AdminAuthService {
                 user.isMustChangePassword(),
                 UserLanguages.resolve(user.getPreferredLanguage()), user.getReferralCode(),
                 user.getPreferredCalendar() == null ? "AUTO" : user.getPreferredCalendar(),
-                user.isAutoMarkCalledNumbers());
+                user.isAutoMarkCalledNumbers(), user.getStaffRoleKeys(),
+                user.getEffectiveStaffPermissions(), user.getIdentityType());
     }
 }

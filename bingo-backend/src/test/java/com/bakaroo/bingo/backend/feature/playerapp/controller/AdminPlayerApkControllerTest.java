@@ -39,8 +39,13 @@ class AdminPlayerApkControllerTest {
     }
 
     @Test
-    void restrictsApkManagementToAdministrators() {
-        assertEquals("hasRole('ADMIN')",
-                AdminPlayerApkController.class.getAnnotation(PreAuthorize.class).value());
+    void restrictsApkManagementToItsExplicitPermission() throws NoSuchMethodException {
+        assertEquals("denyAll()", AdminPlayerApkController.class.getAnnotation(PreAuthorize.class).value());
+        assertEquals("hasAuthority('ADMIN_APK_MANAGE')",
+                AdminPlayerApkController.class.getMethod("currentRelease")
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("hasAuthority('ADMIN_APK_MANAGE')",
+                AdminPlayerApkController.class.getMethod("upload", org.springframework.web.multipart.MultipartFile.class)
+                        .getAnnotation(PreAuthorize.class).value());
     }
 }

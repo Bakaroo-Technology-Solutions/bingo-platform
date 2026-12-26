@@ -24,6 +24,7 @@ import {
   uploadPlayerApk,
 } from "../../api/admin";
 import i18n from "../../i18n";
+import { clearSession, writeSession } from "../../api/session";
 import { PlayerAppPage } from "./PlayerAppPage";
 
 vi.mock("../../api/admin", () => ({
@@ -63,6 +64,22 @@ function renderPage(path = "/player-app") {
 
 describe("PlayerAppPage", () => {
   beforeEach(() => {
+    writeSession({
+      accessToken: "player-app-test-token",
+      tokenType: "Bearer",
+      user: {
+        id: 8,
+        displayName: "Player App Manager",
+        email: null,
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["ADMIN_PLAYER_APP_MANAGE", "ADMIN_APK_MANAGE"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    });
     vi.mocked(playerSessionDuration).mockResolvedValue({ durationHours: 72, updatedAt: "2026-12-06T12:00:00Z" });
     vi.mocked(savePlayerSessionDuration).mockResolvedValue({ durationHours: 48, updatedAt: "2026-12-06T12:00:00Z" });
     vi.mocked(playerAppSettings).mockResolvedValue({
@@ -85,8 +102,37 @@ describe("PlayerAppPage", () => {
 
   afterEach(async () => {
     cleanup();
+    clearSession({ broadcast: false });
     vi.resetAllMocks();
     await i18n.changeLanguage("en");
+  });
+
+  it("loads only APK data for an APK-only staff session", async () => {
+    writeSession({
+      accessToken: "apk-manager-token",
+      tokenType: "Bearer",
+      user: {
+        id: 9,
+        displayName: "APK Manager",
+        email: null,
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["ADMIN_APK_MANAGE"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    });
+
+    renderPage("/player-app/apk");
+
+    expect(await screen.findByRole("tab", { name: "Android APK" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(playerApkRelease).toHaveBeenCalledOnce());
+    expect(playerAppSettings).not.toHaveBeenCalled();
+    expect(playerSessionDuration).not.toHaveBeenCalled();
+    expect(playerAnnouncements).not.toHaveBeenCalled();
+    expect(playerBannerSlides).not.toHaveBeenCalled();
   });
 
   it("shows one content section at a time using tabs within the Player app page", async () => {

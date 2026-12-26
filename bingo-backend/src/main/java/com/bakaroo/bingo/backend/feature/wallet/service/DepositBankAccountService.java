@@ -14,8 +14,9 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.ReceivingAccountUpdateReques
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.TelebirrDepositAccountResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -46,15 +47,18 @@ public class DepositBankAccountService {
     private final byte[] encryptionKey;
     private final AuditLogService audit;
     private final PaymentGatewayProviderCatalogService providerCatalog;
+    private final TransactionalStaffAuthorizationService staffAuthorization;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public DepositBankAccountService(JdbcTemplate jdbc,
             @Value("${app.wallet.bank-account-encryption-key:}") String encodedKey,
             AuditLogService audit,
-            PaymentGatewayProviderCatalogService providerCatalog) {
+            PaymentGatewayProviderCatalogService providerCatalog,
+            TransactionalStaffAuthorizationService staffAuthorization) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.providerCatalog = providerCatalog;
+        this.staffAuthorization = staffAuthorization;
         byte[] parsed = new byte[0];
         if (encodedKey != null && !encodedKey.isBlank()) {
             try {
@@ -71,7 +75,8 @@ public class DepositBankAccountService {
 
     @Transactional
     public DepositBankAccountResponse create(BingoUserPrincipal principal, DepositBankAccountRequest request) {
-        requireAuthorizedStaff(principal.getUser());
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         if (!"ETB".equals(request.currency())) {
             throw new BadRequestException("UNSUPPORTED_CURRENCY", "Deposit receiving accounts must use ETB");
         }
@@ -98,7 +103,8 @@ public class DepositBankAccountService {
     @Transactional
     public TelebirrDepositAccountResponse createTelebirrRecipient(
             BingoUserPrincipal principal, TelebirrDepositAccountRequest request) {
-        requireAuthorizedStaff(principal.getUser());
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         String phoneNumber = normalizeTelebirrPhone(request.phoneNumber());
         var provider = providerCatalog.get("TELEBIRR");
         validateProviderCurrency(provider, "ETB");
@@ -159,7 +165,10 @@ public class DepositBankAccountService {
     @Transactional
     public ReceivingAccountManagementResponse createManaged(
             BingoUserPrincipal principal, ReceivingAccountCreateRequest request) {
-        User actor = requireAdmin(principal);
+        User actor = requirePermission(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        if (request.active() || request.playerDepositsEnabled() || request.gatewayAssignmentEnabled()) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         String providerCode = request.paymentProviderCode().trim().toUpperCase(java.util.Locale.ROOT);
         var provider = providerCatalog.get(providerCode);
         String currency = request.currency().trim().toUpperCase(java.util.Locale.ROOT);
@@ -208,12 +217,24 @@ public class DepositBankAccountService {
     @Transactional
     public ReceivingAccountManagementResponse updateManaged(
             BingoUserPrincipal principal, Long id, ReceivingAccountUpdateRequest request) {
-        User actor = requireAdmin(principal);
+        return updateManaged(principal, id, request, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+    }
+
+    private ReceivingAccountManagementResponse updateManaged(
+            BingoUserPrincipal principal, Long id, ReceivingAccountUpdateRequest request,
+            StaffPermission permission) {
+        User actor = requirePermission(principal, permission);
         DepositBankAccountResponse current = jdbc.query(
                 "select " + SELECT_COLUMNS + " from deposit_receiving_bank_accounts where id=? for update",
                 this::map, id).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException(
                         "DEPOSIT_BANK_ACCOUNT_NOT_FOUND", "Receiving account not found"));
+        boolean enablesOperationalFlag = request.active() && !current.active()
+                || request.playerDepositsEnabled() && !current.playerDepositsEnabled()
+                || request.gatewayAssignmentEnabled() && !current.gatewayAssignmentEnabled();
+        if (enablesOperationalFlag && permission != StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         if (request.expectedConfigurationVersion() != current.configurationVersion()) {
             throw new ConflictException("RECEIVING_ACCOUNT_CONFIGURATION_CHANGED",
                     "Receiving account settings changed; refresh before saving");
@@ -273,20 +294,22 @@ public class DepositBankAccountService {
         updateManaged(principal, id, new ReceivingAccountUpdateRequest(
                 current.configurationVersion(), managed.internalDescription(), enabled, enabled,
                 enabled && current.gatewayAssignmentEnabled(),
-                "Updated through legacy Telebirr account endpoint"));
+                "Updated through legacy Telebirr account endpoint"),
+                StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         return findTelebirrRecipient(id);
     }
 
     @Transactional
     public DepositBankAccountResponse updateActiveStatus(BingoUserPrincipal principal, Long id, boolean active) {
-        requireAuthorizedStaff(principal.getUser());
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
         DepositBankAccountResponse current = findForUpdate(id);
         if (current.paymentProviderCode() != null) {
             ReceivingAccountManagementResponse managed = managedAccount(id);
             updateManaged(principal, id, new ReceivingAccountUpdateRequest(
                     current.configurationVersion(), managed.internalDescription(), active,
                     active && current.playerDepositsEnabled(), active && current.gatewayAssignmentEnabled(),
-                    "Updated through legacy receiving account endpoint"));
+                    "Updated through legacy receiving account endpoint"),
+                    StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
             return find(id);
         }
         updateLegacyStatus(principal, current, active, current.playerDepositsEnabled());
@@ -296,7 +319,10 @@ public class DepositBankAccountService {
     @Transactional
     public DepositBankAccountResponse updatePlayerDepositEligibility(BingoUserPrincipal principal, Long id,
             boolean enabled) {
-        requireAuthorizedStaff(principal.getUser());
+        requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_MANAGE);
+        if (enabled) {
+            requireAuthorizedStaff(principal, StaffPermission.GATEWAY_RECEIVING_ACCOUNT_ACTIVATE);
+        }
         DepositBankAccountResponse account = findForUpdate(id);
         if (enabled && !account.active()) {
             throw new ConflictException("DEPOSIT_BANK_ACCOUNT_INACTIVE",
@@ -698,12 +724,13 @@ public class DepositBankAccountService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
+    private User requirePermission(BingoUserPrincipal principal, StaffPermission permission) {
         User actor = principal == null ? null : principal.getUser();
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED",
-                    "An active Admin is required to manage receiving accounts");
+        if (actor == null || !actor.isActive() || !actor.hasStaffPermission(permission)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "An active staff account with the required receiving-account permission is required");
         }
+        staffAuthorization.requireCurrentPermission(principal, permission.name());
         return actor;
     }
 
@@ -711,9 +738,7 @@ public class DepositBankAccountService {
         return rs.getTimestamp(column).toInstant();
     }
 
-    private void requireAuthorizedStaff(User user) {
-        if ((!user.hasRole(UserRole.ADMIN) && !user.hasRole(UserRole.SUPPORT)) || !user.isActive()) {
-            throw new ConflictException("FINANCE_AUTHORIZATION_REQUIRED", "An active authorized user is required");
-        }
+    private void requireAuthorizedStaff(BingoUserPrincipal principal, StaffPermission permission) {
+        requirePermission(principal, permission);
     }
 }

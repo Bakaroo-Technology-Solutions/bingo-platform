@@ -1,5 +1,6 @@
 package com.bakaroo.bingo.backend.feature.reporting.model;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -19,7 +20,7 @@ public record ReportDefinition(
         Set<String> sortableColumns,
         Set<String> groupableColumns,
         Set<String> exportFormats,
-        Set<String> requiredRoles,
+        Set<StaffPermission> requiredPermissions,
         Set<String> sensitiveFields,
         String drillDownTemplate,
         String legacyEndpoint,
@@ -37,7 +38,9 @@ public record ReportDefinition(
         sortableColumns = orderedSet(sortableColumns);
         groupableColumns = orderedSet(groupableColumns);
         exportFormats = orderedSet(exportFormats);
-        requiredRoles = orderedSet(requiredRoles);
+        requiredPermissions = requiredPermissions.isEmpty()
+                ? Set.of()
+                : Collections.unmodifiableSet(new LinkedHashSet<>(requiredPermissions));
         sensitiveFields = orderedSet(sensitiveFields);
     }
 

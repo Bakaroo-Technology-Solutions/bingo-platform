@@ -1,7 +1,10 @@
 package com.bakaroo.bingo.backend.feature.admin.controller;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.TestUserTokens;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -24,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EthiopianPhoneNormalizer phoneNormalizer;
     @Autowired JwtService jwtService;
@@ -32,7 +36,7 @@ class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService);
+        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService, staffRoleRepository);
     }
 
     @AfterEach
@@ -43,7 +47,7 @@ class DashboardGameOperationsIntegrationTest extends MySqlIntegrationTest {
     @Test
     void supportCanReadAggregatedOperations() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/game-operations")
-                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .header("Authorization", tokens.bearerForStaffRole("CUSTOMER_SUPPORT")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.businessTimezone").value("Africa/Addis_Ababa"))
                 .andExpect(jsonPath("$.activeSessions").isNumber())

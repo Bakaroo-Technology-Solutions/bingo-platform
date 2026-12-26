@@ -1,0 +1,262 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createStaffRole,
+  cancelStaffRoleAccessRequest,
+  decideStaffRoleAccessRequest,
+  staffPermissions,
+  staffRoleAccessRequests,
+  staffRoles,
+  type StaffPermissionResponse,
+  type StaffRoleAccessRequestResponse,
+  type StaffRoleResponse,
+} from "../../api/admin";
+import i18n from "../../i18n";
+import { StaffRolesPage } from "./StaffRolesPage";
+
+vi.mock("../../api/admin", () => ({
+  createStaffRole: vi.fn(),
+  cancelStaffRoleAccessRequest: vi.fn(),
+  decideStaffRoleAccessRequest: vi.fn(),
+  deactivateStaffRole: vi.fn(),
+  staffPermissions: vi.fn(),
+  staffRoleAccessRequests: vi.fn(),
+  staffRoles: vi.fn(),
+  updateStaffRole: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: {
+    id: 99,
+    effectivePermissions: [
+      "ADMIN_ROLE_VIEW",
+      "ADMIN_ROLE_MANAGE",
+      "ADMIN_ROLE_ASSIGN",
+      "ADMIN_ROLE_ASSIGN_SENSITIVE",
+    ],
+  } }),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+}));
+
+const staffRolesMock = vi.mocked(staffRoles);
+const staffPermissionsMock = vi.mocked(staffPermissions);
+const createStaffRoleMock = vi.mocked(createStaffRole);
+const accessRequestsMock = vi.mocked(staffRoleAccessRequests);
+const decideAccessRequestMock = vi.mocked(decideStaffRoleAccessRequest);
+const cancelAccessRequestMock = vi.mocked(cancelStaffRoleAccessRequest);
+
+const roles: StaffRoleResponse[] = [{
+  roleKey: "SYSTEM_ADMIN",
+  displayName: "System Admin",
+  description: "Protected role",
+  systemProtected: true,
+  active: true,
+  version: 0,
+  permissions: ["ADMIN_ROLE_VIEW"],
+}, {
+  roleKey: "GAME_OPERATOR",
+  displayName: "Game Operator",
+  description: "Can review game sessions",
+  systemProtected: false,
+  active: true,
+  version: 0,
+  permissions: ["GAME_SESSION_VIEW", "FINANCE_DEPOSIT_APPROVE"],
+}];
+
+const permissions: StaffPermissionResponse[] = [
+  { key: "GAME_SESSION_VIEW", domain: "Game Operations", description: "View sessions", sensitive: false, delegable: true },
+  { key: "GAME_SESSION_MANAGE", domain: "Game Operations", description: "Manage sessions", sensitive: false, delegable: false },
+  { key: "FINANCE_DEPOSIT_APPROVE", domain: "Finance", description: "Approve deposits", sensitive: true, delegable: true },
+];
+
+const accessRequest: StaffRoleAccessRequestResponse = {
+  id: 41,
+  requestVersion: 0,
+  targetUserId: 12,
+  targetDisplayName: "Target Staff",
+  targetEmail: "target@example.test",
+  previousRoleKeys: [],
+  expectedRoleKeys: [],
+  proposedRoleKeys: ["FINANCE_APPROVER"],
+  previousPermissions: [],
+  proposedPermissions: ["FINANCE_DEPOSIT_APPROVE"],
+  requesterUserId: 10,
+  requesterDisplayName: "Request Maker",
+  approverUserId: null,
+  approverDisplayName: null,
+  reason: "Finance coverage",
+  reasonCode: null,
+  reasonDetails: null,
+  status: "PENDING",
+  submittedAt: "2026-01-01T10:00:00Z",
+  decidedAt: null,
+  decisionReason: null,
+  finalRoleKeys: null,
+  finalPermissions: null,
+  outcome: null,
+};
+
+describe("StaffRolesPage", () => {
+  afterEach(cleanup);
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    vi.clearAllMocks();
+    staffRolesMock.mockResolvedValue(roles);
+    staffPermissionsMock.mockResolvedValue(permissions);
+    accessRequestsMock.mockResolvedValue([]);
+    createStaffRoleMock.mockResolvedValue({
+      roleKey: "CUSTOM_NEW",
+      displayName: "Game Viewer",
+      description: "Can view game sessions",
+      systemProtected: false,
+      active: true,
+      version: 0,
+      permissions: ["GAME_SESSION_VIEW"],
+    });
+    decideAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "APPROVED" });
+  });
+
+  it("creates a custom role with selected permissions and an audit reason", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Staff roles" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Role name" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create role" }));
+    await user.type(screen.getByRole("textbox", { name: "Role name" }), "Game Viewer");
+    await user.type(screen.getByRole("textbox", { name: "Description" }), "Can view game sessions");
+    await user.click(await screen.findByRole("checkbox", { name: /GAME_SESSION_VIEW/ }));
+    expect(screen.getByRole("checkbox", { name: /GAME_SESSION_MANAGE/ })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /FINANCE_DEPOSIT_APPROVE · Sensitive/ })).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Reason for change" }), "Separating game operations");
+    await user.click(screen.getByRole("button", { name: "Save role" }));
+
+    await waitFor(() => expect(createStaffRoleMock).toHaveBeenCalledWith({
+      displayName: "Game Viewer",
+      description: "Can view game sessions",
+      permissions: ["GAME_SESSION_VIEW"],
+      reason: "Separating game operations",
+    }));
+  });
+
+  it("shows assigned permissions in a separate panel for the selected role", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Permissions assigned to this role" })).toBeInTheDocument();
+    expect(screen.getByText("ADMIN_ROLE_VIEW")).toBeInTheDocument();
+    expect(screen.queryByText("View sessions")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Game Operator/ }));
+
+    expect(screen.getByText("View sessions")).toBeInTheDocument();
+    expect(screen.getByText("Approve deposits")).toBeInTheDocument();
+    expect(screen.getByText("FINANCE_DEPOSIT_APPROVE")).toBeInTheDocument();
+  });
+
+  it("counts the eight available system roles without exposing retired ledger roles", async () => {
+    const systemRoleKeys = [
+      "SYSTEM_ADMIN",
+      "GAME_OPERATOR",
+      "CUSTOMER_SUPPORT",
+      "FINANCE_OFFICER",
+      "FINANCE_MANAGER",
+      "PAYMENT_GATEWAY_OPERATOR",
+      "COMMUNICATIONS_MANAGER",
+      "AUDITOR",
+    ];
+    staffRolesMock.mockResolvedValue([
+      ...systemRoleKeys.map((roleKey) => ({
+        roleKey,
+        displayName: roleKey,
+        description: "",
+        systemProtected: true,
+        active: true,
+        version: 0,
+        permissions: [],
+      })),
+      {
+        roleKey: "LEDGER_BACKFILL_PREPARER",
+        displayName: "Ledger Backfill Preparer",
+        description: "Retired",
+        systemProtected: false,
+        active: false,
+        version: 0,
+        permissions: [],
+      },
+    ]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("8 roles")).toBeInTheDocument();
+    for (const roleKey of systemRoleKeys) {
+      expect(screen.getAllByText(roleKey).length).toBeGreaterThan(0);
+    }
+    expect(screen.queryByText("LEDGER_BACKFILL_PREPARER")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archived roles")).not.toBeInTheDocument();
+  });
+
+  it("requires a reason and submits an independent approval decision", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    expect(screen.queryByText(/FINANCE_APPROVER/)).not.toBeInTheDocument();
+    const approveButton = screen.getByRole("button", { name: "Approve" });
+    expect(approveButton).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Verified access request");
+    await user.click(approveButton);
+
+    await waitFor(() => expect(decideAccessRequestMock).toHaveBeenCalledWith(41, "approve", {
+      expectedRequestVersion: 0,
+      reason: "Verified access request",
+    }));
+  });
+
+  it("cancels a pending request with a required reason and request version", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    cancelAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "CANCELLED" });
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Request superseded");
+    await user.click(screen.getByRole("button", { name: "Cancel request" }));
+
+    await waitFor(() => expect(cancelAccessRequestMock).toHaveBeenCalledWith(41, {
+      expectedRequestVersion: 0,
+      reason: "Request superseded",
+    }));
+  });
+
+});

@@ -9,6 +9,8 @@ const { useSessionMock } = vi.hoisted(() => ({
 
 vi.mock("../../api/session", () => ({
   useSession: () => useSessionMock(),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
 }));
 
 vi.mock("./WalletPoliciesPage", () => ({
@@ -46,7 +48,12 @@ describe("WalletTransferManagementPage", () => {
   });
 
   it("switches between transfer history and policy for admins", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["ADMIN"] } });
+    useSessionMock.mockReturnValue({
+      user: {
+        roles: [],
+        effectivePermissions: ["FINANCE_TRANSFER_VIEW", "FINANCE_TRANSFER_POLICY_MANAGE"],
+      },
+    });
     renderPage("/wallet/transfers");
 
     expect(screen.getByRole("tab", { name: "Transfer history" })).toHaveAttribute(
@@ -65,7 +72,9 @@ describe("WalletTransferManagementPage", () => {
   });
 
   it("keeps transfer history available to support without exposing policy controls", () => {
-    useSessionMock.mockReturnValue({ user: { roles: ["SUPPORT"] } });
+    useSessionMock.mockReturnValue({
+      user: { roles: [], effectivePermissions: ["FINANCE_TRANSFER_VIEW"] },
+    });
     renderPage("/wallet/transfers");
 
     expect(screen.queryByRole("tab", { name: "Transfer policy" })).not.toBeInTheDocument();

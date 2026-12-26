@@ -1,5 +1,6 @@
 package com.bakaroo.bingo.backend.feature.reporting.registry;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.reporting.model.ReportCategory;
 import com.bakaroo.bingo.backend.feature.reporting.model.ReportColumnDefinition;
 import com.bakaroo.bingo.backend.feature.reporting.model.ReportDataType;
@@ -14,26 +15,26 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class ReportingDefinitionsConfiguration {
-    private static final Set<String> ADMIN_SUPPORT = Set.of("ADMIN", "SUPPORT");
-    private static final Set<String> ADMIN = Set.of("ADMIN");
-
     @Bean
     public List<ReportDefinition> reportDefinitions() {
         return List.of(
                 definition("support-ticket-activity", "Support ticket activity", "Support queue activity and outcomes.",
-                        ReportCategory.SUPPORT, "/api/v1/admin/support/tickets/report", ADMIN_SUPPORT, true,
+                        ReportCategory.SUPPORT, "/api/v1/admin/support/tickets/report",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.SUPPORT_TICKET_VIEW), true,
                         columns("id", "ticketNumber", "requesterUserId", "subject", "category", "priority", "status",
                                 "assignedToUserId", "linkedEntityType", "linkedEntityId", "createdAt", "updatedAt"),
                         filters("support-ticket-activity", "query", "status"), Set.of("createdAt"),
                         Set.of("createdAt", "updatedAt", "status", "priority"), Set.of()),
                 definition("admin-audit-activity", "Admin audit activity", "Recorded administrative actions.",
-                        ReportCategory.SECURITY, "/api/v1/admin/reports/audit-activity", ADMIN, true,
+                        ReportCategory.SECURITY, "/api/v1/admin/reports/audit-activity",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.ADMIN_AUDIT_VIEW), true,
                         columns("id", "actorUserId", "actorDisplayName", "action", "targetType", "targetId", "reason",
                                 "operationId", "createdAt"),
                         filters("admin-audit-activity", "query"), Set.of("createdAt"),
                         Set.of("createdAt", "action"), Set.of()),
                 definition("game-session-activity", "Game session activity", "Session lifecycle and participation.",
-                        ReportCategory.GAMES, "/api/v1/admin/reports/sessions", ADMIN_SUPPORT, true,
+                        ReportCategory.GAMES, "/api/v1/admin/reports/sessions",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.GAME_SESSION_VIEW), true,
                         columns("id", "roomId", "roomName", "sessionName", "state", "scheduledStartAt",
                                 "ticketSalesCutoffAt", "startedAt", "endedAt", "ticketPrice", "prizePercentage",
                                 "currency", "sessionCapacity", "ticketCount", "drawCount", "payoutsEnabled",
@@ -42,23 +43,27 @@ public class ReportingDefinitionsConfiguration {
                         Set.of("state", "scheduledStartAt", "id"), Set.of()),
                 definition("game-financial-performance", "Game financial performance",
                         "Operational ticket, refund, settled prize and retention-threshold summary.",
-                        ReportCategory.FINANCE, "/api/v1/admin/reports/game-performance", ADMIN, true,
+                        ReportCategory.FINANCE, "/api/v1/admin/reports/game-performance",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.FINANCE_LEDGER_VIEW), true,
                         columns("sessionId", "roomName", "sessionName", "state", "startedAt", "currency",
                                 "netTicketCount", "netTicketSales", "settledPrizes", "requiredPlatformRetention"),
                         filters("game-financial-performance", "query", "state", "currency"), Set.of("startedAt"),
                         Set.of("startedAt", "currency", "id"), Set.of()),
                 definition("player-verification-activity", "Player verification activity", "Recorded verification reviews.",
-                        ReportCategory.PLAYERS, "/api/v1/admin/player-verifications/report", ADMIN_SUPPORT, true,
+                        ReportCategory.PLAYERS, "/api/v1/admin/player-verifications/report",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.PLAYER_VIEW), true,
                         columns("playerId", "reviewerUserId", "status", "reason", "reviewedAt"),
                         filters("player-verification-activity", "query", "status"), Set.of("reviewedAt"), Set.of("status", "reviewedAt"), Set.of()),
                 definition("deposit-review-activity", "Deposit review activity", "Deposit review workflow activity.",
-                        ReportCategory.PAYMENTS, "/api/v1/admin/deposits/report", ADMIN_SUPPORT, true,
+                        ReportCategory.PAYMENTS, "/api/v1/admin/deposits/report",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.FINANCE_DEPOSIT_VIEW), true,
                         columns("id", "playerId", "status", "submittedCashAmount", "calculatedCreditAmount",
                                 "currency", "submittedAt", "verifiedAt", "reviewedAt"),
                         filters("deposit-review-activity", "query", "status"), Set.of("submittedAt"),
                         Set.of("submittedAt", "status"), Set.of()),
                 definition("prize-credit-activity", "Prize credit activity", "Prize entitlement and settlement activity.",
-                        ReportCategory.PRIZES, "/api/v1/admin/prize-entitlements/report", ADMIN, true,
+                        ReportCategory.PRIZES, "/api/v1/admin/prize-entitlements/report",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.GAME_CLAIM_REVIEW), true,
                         columns("id", "winClaimId", "sessionId", "ticketId", "claimantId", "claimantDisplayName",
                                 "claimedPattern", "claimStatus", "sessionName", "publicTicketCode", "prizeType",
                                 "settlementPath", "status", "prizeAmount", "currency", "operationId", "createdAt",
@@ -67,7 +72,8 @@ public class ReportingDefinitionsConfiguration {
                         Set.of("status", "currency", "createdAt"), Set.of()),
                 definition("financial-journal-integrity", "Financial journal integrity exceptions",
                         "Line-less and unbalanced posted ledger journals. Read-only diagnostic; it does not assess source completeness.",
-                        ReportCategory.FINANCE, "/api/v1/admin/finance/ledger/integrity/unbalanced-journals", ADMIN, false,
+                        ReportCategory.FINANCE, "/api/v1/admin/finance/ledger/integrity/unbalanced-journals",
+                        Set.of(StaffPermission.REPORT_VIEW, StaffPermission.FINANCE_LEDGER_VIEW), false,
                         columns("journalId", "sourceType", "sourceId", "eventType", "operationId",
                                 "currency", "synthetic", "postedAt", "lineCount", "totalDebits",
                                 "totalCredits", "difference", "exceptionReason"),
@@ -77,14 +83,15 @@ public class ReportingDefinitionsConfiguration {
 
     private static ReportDefinition definition(
             String id, String name, String description, ReportCategory category, String legacyEndpoint,
-            Set<String> roles, boolean executable, List<ReportColumnDefinition> columns,
+            Set<StaffPermission> requiredPermissions, boolean executable, List<ReportColumnDefinition> columns,
             List<ReportFilterDefinition> filters, Set<String> dateFields, Set<String> sortable, Set<String> groupable) {
         Set<String> sensitive = columns.stream().filter(ReportColumnDefinition::sensitive)
                 .map(ReportColumnDefinition::key).collect(java.util.stream.Collectors.toUnmodifiableSet());
         return new ReportDefinition(id, name, description, category, columns, filters, dateFields,
                 List.of(new ReportMetricDefinition("rowCount", "Rows", "Number of records in the result page.",
                         ReportDataType.INTEGER)),
-                Set.of("TABLE"), sortable, groupable, executable ? Set.of("CSV", "XLSX", "PDF", "PRINT") : Set.of(), roles, sensitive,
+                Set.of("TABLE"), sortable, groupable, executable ? Set.of("CSV", "XLSX", "PDF", "PRINT") : Set.of(),
+                requiredPermissions, sensitive,
                 drillDown(id), legacyEndpoint, executable, 366, 100, Duration.ofSeconds(30));
     }
 

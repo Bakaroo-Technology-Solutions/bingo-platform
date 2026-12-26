@@ -11,7 +11,7 @@ import {
 import { getFieldError, parseApiError } from "../../api/types";
 import i18n from "../../i18n";
 
-type TokenStatus = "checking" | "valid" | "invalid" | "error";
+type TokenStatus = "checking" | "valid" | "waiting" | "invalid" | "error";
 
 export function AdminAccountActivationPage({ resetPassword = false }: { resetPassword?: boolean }) {
   // Unauthenticated account activation always renders in English.
@@ -22,6 +22,9 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
   const [tokenStatus, setTokenStatus] = useState<TokenStatus>(() =>
     token ? "checking" : "invalid",
   );
+  const [onboardingState, setOnboardingState] = useState<
+    "PENDING_ROLE_ASSIGNMENT" | "AWAITING_INDEPENDENT_APPROVAL" | "READY_FOR_ACTIVATION" | null
+  >(null);
   const [validationAttempt, setValidationAttempt] = useState(0);
   const newPasswordInput = useRef<HTMLInputElement>(null);
   const confirmPasswordInput = useRef<HTMLInputElement>(null);
@@ -60,6 +63,13 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
       } else if (parsed.status === 401 || parsed.status === 403 || parsed.status === 404) {
         setTokenStatus("invalid");
         setErrorMessage(null);
+      } else if (parsed.code === "STAFF_ROLE_APPROVAL_PENDING"
+        || parsed.code === "STAFF_INITIAL_ROLE_ASSIGNMENT_REQUIRED") {
+        setOnboardingState(parsed.code === "STAFF_ROLE_APPROVAL_PENDING"
+          ? "AWAITING_INDEPENDENT_APPROVAL"
+          : "PENDING_ROLE_ASSIGNMENT");
+        setTokenStatus("waiting");
+        setErrorMessage(null);
       } else {
         setErrorMessage("activation.unexpected");
       }
@@ -71,9 +81,18 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
   useEffect(() => {
     if (!token) return;
     let active = true;
-    void (resetPassword ? validateAdminPasswordResetToken : validateAdminAccountActivationToken)(token)
-      .then(() => {
-        if (active) setTokenStatus("valid");
+    const validation = resetPassword
+      ? validateAdminPasswordResetToken(token).then(() => null)
+      : validateAdminAccountActivationToken(token).then((result) => result.onboardingState);
+    void validation
+      .then((state) => {
+        if (!active) return;
+        if (state === null) {
+          setTokenStatus("valid");
+          return;
+        }
+        setOnboardingState(state);
+        setTokenStatus(state === "READY_FOR_ACTIVATION" ? "valid" : "waiting");
       })
       .catch(error => {
         if (!active) return;
@@ -94,6 +113,7 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
       const nextToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
       setToken(nextToken);
       setTokenStatus(nextToken ? "checking" : "invalid");
+      setOnboardingState(null);
       setValidationAttempt(attempt => attempt + 1);
       setErrorMessage(null);
       setNewPasswordTouched(false);
@@ -202,6 +222,16 @@ export function AdminAccountActivationPage({ resetPassword = false }: { resetPas
             <Alert severity="error">
               {resetPassword ? t("auth.resetPasswordVerifyError") : t("Unable to verify this activation link. Please try again.")}
               <Button type="button" size="small" onClick={retryTokenValidation}>{t("Retry")}</Button>
+            </Alert>
+          ) : null}
+          {tokenStatus === "waiting" ? (
+            <Alert severity="info">
+              {onboardingState === "AWAITING_INDEPENDENT_APPROVAL"
+                ? t("activation.awaitingApproval")
+                : t("activation.awaitingRoleAssignment")}
+              <Button type="button" size="small" onClick={retryTokenValidation}>
+                {t("Check again")}
+              </Button>
             </Alert>
           ) : null}
           {tokenStatus === "valid" ? (

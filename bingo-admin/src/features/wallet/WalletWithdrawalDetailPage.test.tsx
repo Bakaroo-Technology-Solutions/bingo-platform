@@ -79,6 +79,24 @@ describe("WalletWithdrawalDetailPage", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     clearSession();
+    writeSession({
+      accessToken: "test-token",
+      tokenType: "Bearer",
+      user: {
+        id: 9,
+        displayName: "Finance User",
+        phoneNumber: null,
+        roles: [],
+        effectivePermissions: [
+          "FINANCE_WITHDRAWAL_PREPARE",
+          "FINANCE_WITHDRAWAL_CONFIRM",
+          "FINANCE_WITHDRAWAL_REJECT",
+        ],
+        status: "ACTIVE",
+        createdAt: "2026-10-20T00:00:00Z",
+        updatedAt: "2026-10-20T00:00:00Z",
+      },
+    });
     vi.clearAllMocks();
     reviewWithdrawalMock.mockResolvedValue(withdrawal("COMPLETED"));
     submitWithdrawalCompletionMock.mockResolvedValue(withdrawal("COMPLETION_PENDING"));
@@ -187,7 +205,8 @@ describe("WalletWithdrawalDetailPage", () => {
         id: 8,
         displayName: "Support User",
         phoneNumber: null,
-        roles: ["SUPPORT"],
+        roles: [],
+        effectivePermissions: ["FINANCE_WITHDRAWAL_CONFIRM", "FINANCE_WITHDRAWAL_REJECT"],
         status: "ACTIVE",
         createdAt: "2026-10-20T00:00:00Z",
         updatedAt: "2026-10-20T00:00:00Z",

@@ -57,6 +57,7 @@ import type {
   PaymentGatewayExceptionResponse,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
@@ -137,6 +138,16 @@ function useGatewaySearch() {
 
 function OverviewPanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canViewDevices = hasPermission(session?.user, "GATEWAY_DEVICE_VIEW");
+  const canViewExceptions = hasPermission(
+    session?.user,
+    "GATEWAY_EXCEPTION_REVIEW",
+  );
+  const canViewReconciliation = hasPermission(
+    session?.user,
+    "GATEWAY_RECONCILIATION_VIEW",
+  );
   const overview = useQuery({
     queryKey: ["payment-gateway-overview"],
     queryFn: paymentGatewayOverview,
@@ -172,6 +183,12 @@ function OverviewPanel() {
         ["Failed payment processing", data.failedProcessingEvents, "payments?processingState=FAILED"],
       ]
     : [];
+  const visibleMetrics = metrics.filter(([, , target]) => {
+      if (String(target).startsWith("devices") && !canViewDevices) return false;
+      if (target === "exceptions" && !canViewExceptions) return false;
+      if (target === "reconciliation" && !canViewReconciliation) return false;
+      return true;
+  });
   return (
     <Stack spacing={2.5}>
       <Stack direction="row" justifyContent="flex-end">
@@ -185,7 +202,7 @@ function OverviewPanel() {
           {overview.isError ? <Alert severity="warning">{t("Showing the last available gateway metrics; this overview could not be refreshed.")}</Alert>
             : stale ? <Alert severity="warning">{t("Gateway overview data is stale. Treat all metrics below as unverified until refreshed.")}</Alert> : null}
           <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(190px, 1fr))" gap={1.5}>
-            {metrics.map(([label, value, target]) => (
+            {visibleMetrics.map(([label, value, target]) => (
               <Card key={String(label)} variant="outlined" component={RouterLink}
                 to={`/payment-gateways/${target}`} sx={{ color: "inherit", textDecoration: "none" }}>
                 <CardContent>
@@ -220,6 +237,12 @@ function OverviewPanel() {
 
 function DevicePanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canEnrollDevices = hasPermission(session?.user, "GATEWAY_DEVICE_ENROLL");
+  const canViewAccounts = hasPermission(
+    session?.user,
+    "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+  );
   const { params, update, clear } = useGatewaySearch();
   const healthStatus = params.get("healthStatus") ?? "";
   const smsPermission = params.get("smsPermission") ?? "";
@@ -227,6 +250,7 @@ function DevicePanel() {
   const accounts = useQuery({
     queryKey: ["deposit-receiving-accounts"],
     queryFn: depositReceivingAccounts,
+    enabled: canViewAccounts,
   });
   const devices = useQuery({
     queryKey: ["payment-gateway-devices"],
@@ -249,9 +273,11 @@ function DevicePanel() {
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="center">
         <Typography color="text.secondary">{t("Gateway device registration and authorization status.")}</Typography>
-        <Button component={RouterLink} to="/payment-gateways/devices/new" variant="contained">
-          {t("Register gateway device")}
-        </Button>
+        {canEnrollDevices ? (
+          <Button component={RouterLink} to="/payment-gateways/devices/new" variant="contained">
+            {t("Register gateway device")}
+          </Button>
+        ) : null}
       </Stack>
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
         <FormControl sx={{ minWidth: 180 }}>
@@ -361,7 +387,7 @@ function DevicePanel() {
           </Table>
         </Box>
       ) : null}
-      {accounts.isError ? <Alert severity="warning">{t("Receiving account details could not be loaded.")}</Alert> : null}
+      {canViewAccounts && accounts.isError ? <Alert severity="warning">{t("Receiving account details could not be loaded.")}</Alert> : null}
       <Alert severity="info">
         {t("Credential rotation is initiated by the enrolled device. Admins cannot retrieve device secrets.")}
       </Alert>
@@ -371,11 +397,22 @@ function DevicePanel() {
 
 function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean }) {
   const { t } = useTranslation();
+  const session = useSession();
+  const canViewProviders = hasPermission(session?.user, "GATEWAY_PROVIDER_VIEW");
+  const canRetryMatching = hasPermission(
+    session?.user,
+    "GATEWAY_EXCEPTION_REVIEW",
+  );
+  const canViewDeposits = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_VIEW",
+  );
   const formatCurrency = useAdminCurrencyFormatter();
   const client = useQueryClient();
   const providers = useQuery({
     queryKey: ["payment-gateway-providers"],
     queryFn: paymentGatewayProviders,
+    enabled: canViewProviders,
   });
   const { params, update, updatePageSize, updateSort } = useGatewaySearch();
   const page = Math.max(0, Number(params.get("page") ?? 0));
@@ -441,7 +478,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
       }>{t("Receiving account #{{id}}", { id: receivingAccountId })}</Alert> : null}
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
         <TextField label={t("Search reference, event or deposit")} value={query} onChange={(event) => update("query", event.target.value)} fullWidth />
-        <FormControl sx={{ minWidth: 150 }}>
+        {canViewProviders ? <FormControl sx={{ minWidth: 150 }}>
           <InputLabel>{t("Provider")}</InputLabel>
           <Select value={provider} label={t("Provider")} onChange={(event) => update("provider", event.target.value)}>
             <MenuItem value="">{t("All providers")}</MenuItem>
@@ -449,7 +486,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
               <MenuItem key={item.providerCode} value={item.providerCode}>{item.displayName}</MenuItem>
             ))}
           </Select>
-        </FormControl>
+        </FormControl> : null}
         {!unmatchedOnly ? <FormControl sx={{ minWidth: 180 }}>
           <InputLabel>{t("Matching status")}</InputLabel>
           <Select value={matchingStatus} label={t("Matching status")} onChange={(event) => update("matchingStatus", event.target.value)}>
@@ -544,7 +581,7 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
               <TableCell>{t("Gateway device")}</TableCell><TableCell>{t("Matching")}</TableCell>
               <TableCell>{t("Verification")}</TableCell><TableCell>{t("Deposit / posting")}</TableCell>
               <TableCell>{t("Processing / delivery evidence")}</TableCell>
-              {unmatchedOnly ? <TableCell>{t("Actions")}</TableCell> : null}
+              {unmatchedOnly && canRetryMatching ? <TableCell>{t("Actions")}</TableCell> : null}
             </TableRow></TableHead>
             <TableBody>
               {eventRows.map((item) => <TableRow key={item.id} hover>
@@ -573,7 +610,9 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                 <TableCell><Chip size="small" label={t(item.verificationStatus)} /></TableCell>
                 <TableCell>
                   {item.depositId != null
-                    ? <Button size="small" component={RouterLink} to={`/deposits/${item.depositId}`}>{item.depositOperationId ?? `#${item.depositId}`}</Button>
+                    ? canViewDeposits
+                      ? <Button size="small" component={RouterLink} to={`/deposits/${item.depositId}`}>{item.depositOperationId ?? `#${item.depositId}`}</Button>
+                      : item.depositOperationId ?? `#${item.depositId}`
                     : t("No deposit linked")}
                   <Typography variant="caption" display="block" color="text.secondary">
                     {item.depositStatus ? `${t("Posting")}: ${t(item.depositStatus)}` : `${t("Settlement")}: ${t(item.settlementStatus)}`}
@@ -590,9 +629,9 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
                     <Chip size="small" color="warning" label={t("Conflicts: {{count}}", { count: item.conflictingDeliveryCount })} />
                   ) : null}
                 </TableCell>
-                {unmatchedOnly ? <TableCell><Button size="small" onClick={() => retryMatching.mutate(item.id)} disabled={retryMatching.isPending}>{t("Retry matching")}</Button></TableCell> : null}
+                {unmatchedOnly && canRetryMatching ? <TableCell><Button size="small" onClick={() => retryMatching.mutate(item.id)} disabled={retryMatching.isPending}>{t("Retry matching")}</Button></TableCell> : null}
               </TableRow>)}
-              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly ? 13 : 12} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
+              {eventRows.length === 0 ? <TableRow><TableCell colSpan={unmatchedOnly && canRetryMatching ? 13 : 12} align="center">{t("No payment events match these filters.")}</TableCell></TableRow> : null}
             </TableBody>
           </Table>
         </Box>
@@ -610,6 +649,15 @@ function PaymentEventsPanel({ unmatchedOnly = false }: { unmatchedOnly?: boolean
 
 function ExceptionsPanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canViewOperationalAlerts = hasPermission(
+    session?.user,
+    "GATEWAY_RECONCILIATION_VIEW",
+  );
+  const canViewDeposits = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_VIEW",
+  );
   const client = useQueryClient();
   const { params, update } = useGatewaySearch();
   const reasonFilter = params.get("reason") ?? "";
@@ -622,6 +670,7 @@ function ExceptionsPanel() {
     queryKey: ["payment-gateway-operational-alerts"],
     queryFn: paymentGatewayOperationalAlerts,
     refetchInterval: 30_000,
+    enabled: canViewOperationalAlerts,
   });
   const [selected, setSelected] = useState<PaymentGatewayExceptionResponse | null>(null);
   const [action, setAction] = useState<"RESOLVED" | "IGNORED">("RESOLVED");
@@ -658,13 +707,13 @@ function ExceptionsPanel() {
         <Button onClick={() => void cases.refetch()} disabled={cases.isFetching}>{t("Refresh")}</Button>
       </Stack>
       <QueryNotice pending={cases.isPending} error={cases.error} retry={() => void cases.refetch()} />
-      {operationalAlerts.data?.filter((item) => item.alertType === "UNSUPPORTED_REVERSAL_MESSAGES").map((alert) => (
+      {canViewOperationalAlerts ? operationalAlerts.data?.filter((item) => item.alertType === "UNSUPPORTED_REVERSAL_MESSAGES").map((alert) => (
         <Alert severity="warning" key={alert.id}>
           {t("Unsupported suspected reversal SMS detected on gateway {{device}}; review the device diagnostics and obtain a sanitized provider example.", {
             device: alert.deviceIdentifier ?? t("unknown device"),
           })} {t("Occurrences: {{count}}", { count: alert.occurrenceCount })}
         </Alert>
-      ))}
+      )) : null}
       {retry.error ? <Alert severity="error">{getUserFacingErrorMessage(retry.error) ?? t("Unable to queue matching retry.")}</Alert> : null}
       {cases.data ? <Box sx={{ overflowX: "auto" }}>
         <Table size="small" aria-label={t("Payment verification exceptions")}>
@@ -682,7 +731,7 @@ function ExceptionsPanel() {
               <TableCell>
                 <Stack direction="row" flexWrap="wrap">
                   {item.paymentEventId != null ? <Button size="small" onClick={() => retry.mutate(item.paymentEventId!)} disabled={retry.isPending}>{t("Retry matching")}</Button> : null}
-                  {item.depositClaimId != null ? <Button size="small" component={RouterLink} to={`/deposits/${item.depositClaimId}`}>{t("Open deposit")}</Button> : null}
+                  {item.depositClaimId != null && canViewDeposits ? <Button size="small" component={RouterLink} to={`/deposits/${item.depositClaimId}`}>{t("Open deposit")}</Button> : null}
                   <Button size="small" onClick={() => { setSelected(item); setAction("RESOLVED"); }}>{t("Resolve")}</Button>
                   <Button size="small" color="warning" onClick={() => { setSelected(item); setAction("IGNORED"); }}>{t("Ignore")}</Button>
                 </Stack>
@@ -713,11 +762,24 @@ function ExceptionsPanel() {
 
 function OperationalAlertsPanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canViewOperationalAlerts = hasPermission(
+    session?.user,
+    "GATEWAY_RECONCILIATION_VIEW",
+  );
   const alerts = useQuery({
     queryKey: ["payment-gateway-operational-alerts"],
     queryFn: paymentGatewayOperationalAlerts,
     refetchInterval: 30_000,
+    enabled: canViewOperationalAlerts,
   });
+  if (!canViewOperationalAlerts) {
+    return (
+      <Alert severity="info">
+        {t("You don’t have permission to view gateway operational alerts.")}
+      </Alert>
+    );
+  }
   return (
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -820,6 +882,11 @@ function DepositReviewPanel() {
 
 function DailyGatewayReconciliationPanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageReconciliation = hasPermission(
+    session?.user,
+    "GATEWAY_RECONCILIATION_MANAGE",
+  );
   const client = useQueryClient();
   const { params, update } = useGatewaySearch();
   const businessDate = params.get("date") ?? "";
@@ -862,9 +929,11 @@ function DailyGatewayReconciliationPanel() {
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
         {datePicker}
         <Button onClick={() => void report.refetch()} disabled={report.isFetching}>{t("Refresh report")}</Button>
-        <Button variant="contained" onClick={() => run.mutate()} disabled={run.isPending}>
-          {run.isPending ? t("Running...") : t("Run daily reconciliation")}
-        </Button>
+        {canManageReconciliation ? (
+          <Button variant="contained" onClick={() => run.mutate()} disabled={run.isPending}>
+            {run.isPending ? t("Running...") : t("Run daily reconciliation")}
+          </Button>
+        ) : null}
       </Stack>
       <QueryNotice pending={report.isPending} error={report.error} retry={() => void report.refetch()} />
       {run.error ? <Alert severity="error">{getUserFacingErrorMessage(run.error) ?? t("Unable to run daily reconciliation.")}</Alert> : null}
@@ -951,22 +1020,51 @@ function DailyGatewayReconciliationPanel() {
 function ReconciliationPanel() {
   const { params, update } = useGatewaySearch();
   const { t } = useTranslation();
-  const reportView = params.get("view") === "daily-report";
+  const session = useSession();
+  const canViewDepositQueue = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_VIEW",
+  );
+  const reportView =
+    params.get("view") === "daily-report" || !canViewDepositQueue;
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} flexWrap="wrap">
-        <Button variant={reportView ? "outlined" : "contained"}
-          onClick={() => update("view", "deposit-review")}>{t("Deposit review queue")}</Button>
+        {canViewDepositQueue ? (
+          <Button variant={reportView ? "outlined" : "contained"}
+            onClick={() => update("view", "deposit-review")}>{t("Deposit review queue")}</Button>
+        ) : null}
         <Button variant={reportView ? "contained" : "outlined"}
           onClick={() => update("view", "daily-report")}>{t("Gateway daily reconciliation")}</Button>
       </Stack>
-      {reportView ? <DailyGatewayReconciliationPanel /> : <DepositReviewPanel />}
+      {reportView ? <DailyGatewayReconciliationPanel /> : canViewDepositQueue ? <DepositReviewPanel /> : null}
     </Stack>
   );
 }
 
 function SettingsPanel() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageDepositPolicy = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_POLICY_MANAGE",
+  );
+  const canViewProvider = hasPermission(
+    session?.user,
+    "GATEWAY_PROVIDER_VIEW",
+  );
+  const canManageProvider = hasPermission(
+    session?.user,
+    "GATEWAY_PROVIDER_MANAGE",
+  );
+  const canManageDevice = hasPermission(
+    session?.user,
+    "GATEWAY_DEVICE_MANAGE",
+  );
+  const canViewSchedules = hasPermission(
+    session?.user,
+    "ADMIN_SCHEDULER_MANAGE",
+  );
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const [nextPaused, setNextPaused] = useState<boolean | null>(null);
@@ -981,17 +1079,28 @@ function SettingsPanel() {
   const control = useQuery({
     queryKey: ["deposit-automation-control"],
     queryFn: depositAutomationControl,
+    enabled: canManageDepositPolicy,
   });
   const provider = useQuery({
     queryKey: ["payment-gateway-provider-settings"],
     queryFn: paymentGatewayProviderSettings,
+    enabled: canViewProvider,
   });
   const catalog = useQuery({
     queryKey: ["payment-gateway-providers"],
     queryFn: paymentGatewayProviders,
+    enabled: canViewProvider,
   });
-  const health = useQuery({ queryKey: ["payment-gateway-health-settings"], queryFn: paymentGatewayHealthSettings });
-  const schedules = useQuery({ queryKey: ["scheduled-processes"], queryFn: scheduledProcesses });
+  const health = useQuery({
+    queryKey: ["payment-gateway-health-settings"],
+    queryFn: paymentGatewayHealthSettings,
+    enabled: canManageDevice,
+  });
+  const schedules = useQuery({
+    queryKey: ["scheduled-processes"],
+    queryFn: scheduledProcesses,
+    enabled: canViewSchedules,
+  });
   const [healthValues, setHealthValues] = useState<Record<string, string>>({});
   const [healthReason, setHealthReason] = useState("");
   const senderInput = senderIdentifiers ?? provider.data?.authorizedSmsSenderIdentifiers.join(", ") ?? "";
@@ -1056,14 +1165,41 @@ function SettingsPanel() {
   });
   return (
     <Stack spacing={2}>
-      <Stack direction="row" justifyContent="flex-end">
-        <Button onClick={() => { void provider.refetch(); void health.refetch(); void control.refetch(); void schedules.refetch(); }}
-          disabled={provider.isFetching || health.isFetching || control.isFetching || schedules.isFetching}>{t("Refresh effective settings")}</Button>
-      </Stack>
-      <QueryNotice pending={control.isPending} error={control.error} retry={() => void control.refetch()} />
-      <QueryNotice pending={provider.isPending} error={provider.error} retry={() => void provider.refetch()} />
-      <QueryNotice pending={health.isPending} error={health.error} retry={() => void health.refetch()} />
-      <QueryNotice pending={schedules.isPending} error={schedules.error} retry={() => void schedules.refetch()} />
+      {canManageDepositPolicy || canViewProvider || canManageDevice || canViewSchedules ? (
+        <Stack direction="row" justifyContent="flex-end">
+          <Button
+            onClick={() => {
+              if (canViewProvider) {
+                void provider.refetch();
+                void catalog.refetch();
+              }
+              if (canManageDevice) void health.refetch();
+              if (canManageDepositPolicy) void control.refetch();
+              if (canViewSchedules) void schedules.refetch();
+            }}
+            disabled={
+              provider.isFetching ||
+              health.isFetching ||
+              control.isFetching ||
+              schedules.isFetching
+            }
+          >
+            {t("Refresh effective settings")}
+          </Button>
+        </Stack>
+      ) : null}
+      {canManageDepositPolicy ? (
+        <QueryNotice pending={control.isPending} error={control.error} retry={() => void control.refetch()} />
+      ) : null}
+      {canViewProvider ? (
+        <QueryNotice pending={provider.isPending} error={provider.error} retry={() => void provider.refetch()} />
+      ) : null}
+      {canManageDevice ? (
+        <QueryNotice pending={health.isPending} error={health.error} retry={() => void health.refetch()} />
+      ) : null}
+      {canViewSchedules ? (
+        <QueryNotice pending={schedules.isPending} error={schedules.error} retry={() => void schedules.refetch()} />
+      ) : null}
       {provider.data ? <Card variant="outlined"><CardContent>
         <Stack spacing={1.5}>
           <Typography variant="h6">{t("Telebirr provider settings")}</Typography>
@@ -1075,13 +1211,14 @@ function SettingsPanel() {
             {t("Effective backend ingestion")}: {provider.data.enabled ? t("Enabled") : t("Disabled")}; {t("Currency")}: {provider.data.currency}; {t("Authorized SMS sender identifiers")}: {provider.data.authorizedSmsSenderIdentifiers.join(", ")}
           </Alert>
           <FormControlLabel
-            control={<Checkbox checked={providerEnabled ?? provider.data.enabled}
+            control={<Checkbox disabled={!canManageProvider} checked={providerEnabled ?? provider.data.enabled}
               onChange={(event) => setProviderEnabled(event.target.checked)} />}
             label={t("Enable incoming Telebirr SMS processing")}
           />
           <TextField
             label={t("Authorized SMS sender identifiers")}
             value={senderInput}
+            disabled={!canManageProvider}
             onChange={(event) => setSenderIdentifiers(event.target.value)}
             helperText={t("Comma-separated exact sender identifiers. The initial confirmed sender is 127.")}
             error={!senderIdsValid}
@@ -1096,6 +1233,7 @@ function SettingsPanel() {
           />
           <TextField select label={t("Default parser for devices without a reported parser version")}
             value={providerParserVersion ?? provider.data.supportedParserVersion}
+            disabled={!canManageProvider}
             onChange={(event) => setProviderParserVersion(event.target.value)}>
             {provider.data.supportedParserVersions.map((version) =>
               <MenuItem key={version} value={version}>{version}</MenuItem>)}
@@ -1109,17 +1247,21 @@ function SettingsPanel() {
           <Typography variant="caption" color="warning.main">
             {t("Deprecated parsers remain accepted for queued event recovery")}: {provider.data.deprecatedParserVersions.join(", ") || t("None")}
           </Typography>
-          <TextField label={t("Configuration change reason (required)")} value={providerReason}
-            onChange={(event) => setProviderReason(event.target.value)} inputProps={{ maxLength: 500 }} />
-          {updateProvider.error ? <Alert severity="error">
-            {getUserFacingErrorMessage(updateProvider.error) ?? t("Unable to update Telebirr provider settings.")}
-          </Alert> : null}
-          <Button sx={{ alignSelf: "flex-start" }} variant="contained"
-            disabled={!senderIdsValid || !(providerTimezone ?? provider.data.providerTimezone).trim()
-              || !providerReason.trim() || updateProvider.isPending}
-            onClick={() => setProviderConfirmOpen(true)}>
-            {updateProvider.isPending ? t("Saving...") : t("Save provider settings")}
-          </Button>
+          {canManageProvider ? (
+            <>
+              <TextField label={t("Configuration change reason (required)")} value={providerReason}
+                onChange={(event) => setProviderReason(event.target.value)} inputProps={{ maxLength: 500 }} />
+              {updateProvider.error ? <Alert severity="error">
+                {getUserFacingErrorMessage(updateProvider.error) ?? t("Unable to update Telebirr provider settings.")}
+              </Alert> : null}
+              <Button sx={{ alignSelf: "flex-start" }} variant="contained"
+                disabled={!senderIdsValid || !(providerTimezone ?? provider.data.providerTimezone).trim()
+                  || !providerReason.trim() || updateProvider.isPending}
+                onClick={() => setProviderConfirmOpen(true)}>
+                {updateProvider.isPending ? t("Saving...") : t("Save provider settings")}
+              </Button>
+            </>
+          ) : null}
           <Typography variant="body2" color="text.secondary">
             {t("Sender identifiers filter messages only; they do not prove that a payment occurred.")}
           </Typography>
@@ -1157,7 +1299,7 @@ function SettingsPanel() {
           onClick={() => setHealthConfirmOpen(true)}>{t("Save health policy")}</Button>
       </Stack></CardContent></Card> : null}
       {control.data ? <>
-        <Card variant="outlined"><CardContent>
+        {canViewProvider ? <Card variant="outlined"><CardContent>
           <Stack spacing={1.5}>
             <Typography variant="h6">{t("Payment provider catalog")}</Typography>
             {catalog.isPending ? <QueryNotice pending error={null} retry={() => void catalog.refetch()} /> : null}
@@ -1175,7 +1317,7 @@ function SettingsPanel() {
               </Box>
             ))}
           </Stack>
-        </CardContent></Card>
+        </CardContent></Card> : null}
         <Card variant="outlined"><CardContent>
           <Stack spacing={1.5}>
             <Typography variant="h6">{t("Emergency automatic approval pause")}</Typography>
@@ -1222,15 +1364,15 @@ function SettingsPanel() {
             <Typography>{t("Automatic approval paused")}: {control.data?.paused ? t("Yes") : t("No")}</Typography>
             <Typography>{t("Heartbeat policy")}: {t("Configurable backend policy shown below; mobile periodic work is inexact.")}</Typography>
             <Typography>{t("Matching retry policy")}: {health.data?.matchingRetryBaseSeconds} {t("seconds base interval")}, {health.data?.matchingMaxAttempts} {t("attempts maximum; bounded exponential backoff")}</Typography>
-            <Typography>{t("Reconciliation schedule")}: {t("Existing Spring Boot schedule; interval is backend-managed.")}</Typography>
-            {schedules.data?.processes.filter((process) => process.id === "payment-gateway-daily-reconciliation").map((process) =>
+            {canViewSchedules ? <Typography>{t("Reconciliation schedule")}: {t("Existing Spring Boot schedule; interval is backend-managed.")}</Typography> : null}
+            {canViewSchedules ? schedules.data?.processes.filter((process) => process.id === "payment-gateway-daily-reconciliation").map((process) =>
               <Typography key={process.id} variant="body2" color="text.secondary">
                 {t("Effective interval")}: {Math.round(process.intervalMillis / 3_600_000)} {t("hours")}; {t("Process status")}: {t(process.status)}
                 {process.lastSucceededAt ? ` · ${t("Last successful run")}: ${formatDeviceDateTime(process.lastSucceededAt)}` : ""}
-              </Typography>)}
+              </Typography>) : null}
             <Typography>{t("Processing backlog alert threshold")}: {health.data?.processingBacklogThreshold} {t("items or older than")}: {health.data?.processingBacklogAgeSeconds} {t("seconds")}</Typography>
             <Typography>{t("Gateway queued event alert threshold")}: {health.data?.queuedEventAlertThreshold}</Typography>
-            <Typography>{t("Admin scheduler controls")}: <Button size="small" component={RouterLink} to="/scheduled-processes">{t("Open scheduled processes")}</Button></Typography>
+            {canViewSchedules ? <Typography>{t("Admin scheduler controls")}: <Button size="small" component={RouterLink} to="/scheduled-processes">{t("Open scheduled processes")}</Button></Typography> : null}
           </Stack>
         </CardContent></Card>
       </> : null}

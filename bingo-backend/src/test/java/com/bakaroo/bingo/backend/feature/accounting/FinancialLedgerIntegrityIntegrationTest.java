@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.accounting;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
@@ -124,7 +126,8 @@ class FinancialLedgerIntegrityIntegrationTest extends MySqlIntegrationTest {
         String phone = String.format(Locale.ROOT, "2519%08d", suffix);
         return users.saveAndFlush(User.create(phone,
                 "Ledger reconcile " + UUID.randomUUID().toString().substring(0, 8),
-                "integration-test-hash", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), Instant.now()));
+                "integration-test-hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(UserRole.PLAYER), Instant.now()));
     }
 
     private long insertJournal(String eventType, String currency) {
