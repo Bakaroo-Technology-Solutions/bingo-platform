@@ -361,7 +361,10 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                                 announcement.id(), pngSignature, "image/png",
                                                 new BingoUserPrincipal(broadcaster)));
 
-                String playerToken = jwtService.generateToken(playerUser);
+                String playerSessionId = jwtService.newPlayerSessionId();
+                playerUser.startPlayerSession(playerSessionId, jwtService.tokenExpiresAt());
+                userRepository.save(playerUser);
+                String playerToken = jwtService.generateToken(playerUser, playerSessionId);
                 mockMvc.perform(post("/api/v1/admin/player-app/messages")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -2852,7 +2855,7 @@ class WalletIntegrationTest extends MySqlIntegrationTest {
                                 "Manual campaign", SignupRewardPolicy.TriggerType.MANUAL, true,
                                 new BigDecimal("7.50"), "ETB", now.minusSeconds(60), now.plusSeconds(3600),
                                 adminUser, "Manual reward replay test", now));
-                User rewardViewer = financeUser("0911000190", Set.of(StaffRoleTemplate.FINANCE_OFFICER));
+                User rewardViewer = financeUser("0911000190", Set.of(StaffRoleTemplate.CUSTOMER_SUPPORT));
                 var principal = new BingoUserPrincipal(rewardViewer);
                 var request = new PromotionalRewardGrantRequest(campaign.getId(), playerUser.getId());
 

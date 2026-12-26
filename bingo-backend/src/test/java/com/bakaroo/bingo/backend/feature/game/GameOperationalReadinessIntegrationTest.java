@@ -100,7 +100,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     private User user(StaffRoleTemplate role) {
         Set<String> roleKeys = role == StaffRoleTemplate.SYSTEM_ADMIN
-                ? Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_APPROVER", "FINANCE_POLICY_MANAGER")
+                ? Set.of("SYSTEM_ADMIN", "GAME_OPERATOR", "FINANCE_MANAGER")
                 : Set.of(role.name());
         return createUser(UserIdentityType.STAFF, roleKeys, null);
     }

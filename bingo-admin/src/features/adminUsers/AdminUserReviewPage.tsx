@@ -548,39 +548,41 @@ export function AdminUserReviewPage() {
                   <Alert severity="success" role="status">{t(saveSuccess)}</Alert>
                 ) : null}
                 <Divider />
-                <Typography component="h3" variant="subtitle1" fontWeight={600}>
-                  {t("Account information")}
-                </Typography>
-                <Box
-                  component="dl"
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" },
-                    gap: 1.25,
-                    m: 0,
-                  }}
-                >
-                  <Detail label={t("Email")} value={user.email} />
-                  <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
-                  <Detail
-                    label={t("Last login")}
-                    value={user.lastLoginAt ? formatEthiopianDateTime(user.lastLoginAt) : t("Not recorded")}
-                  />
-                </Box>
-                <Divider />
-                <Box
-                  component="dl"
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" },
-                    gap: 1.25,
-                    m: 0,
-                  }}
-                >
-                  <Detail label={t("Created at")} value={formatEthiopianDateTime(user.createdAt)} />
-                  <Detail label={t("Created by")} value={user.createdByDisplayName || t("Not recorded")} />
-                  <Detail label={t("Updated at")} value={formatEthiopianDateTime(user.updatedAt)} />
-                  <Detail label={t("Updated by")} value={user.updatedByDisplayName || t("Not recorded")} />
+                <Box component="section" aria-label={t("Account information")}>
+                  <Typography component="h3" variant="subtitle1" fontWeight={600}>
+                    {t("Account information")}
+                  </Typography>
+                  <Box
+                    component="dl"
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(3, minmax(0, 1fr))" },
+                      gap: 1.25,
+                      m: 0,
+                    }}
+                  >
+                    <Detail label={t("Email")} value={user.email} />
+                    <Detail label={t("Identity type")} value={user.identityType ?? t("Not recorded")} />
+                    <Detail
+                      label={t("Last login")}
+                      value={user.lastLoginAt ? formatEthiopianDateTime(user.lastLoginAt) : t("Not recorded")}
+                    />
+                  </Box>
+                  <Divider />
+                  <Box
+                    component="dl"
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" },
+                      gap: 1.25,
+                      m: 0,
+                    }}
+                  >
+                    <Detail label={t("Created at")} value={formatEthiopianDateTime(user.createdAt)} />
+                    <Detail label={t("Created by")} value={user.createdByDisplayName || t("Not recorded")} />
+                    <Detail label={t("Updated at")} value={formatEthiopianDateTime(user.updatedAt)} />
+                    <Detail label={t("Updated by")} value={user.updatedByDisplayName || t("Not recorded")} />
+                  </Box>
                 </Box>
               </Stack>
             </CardContent>

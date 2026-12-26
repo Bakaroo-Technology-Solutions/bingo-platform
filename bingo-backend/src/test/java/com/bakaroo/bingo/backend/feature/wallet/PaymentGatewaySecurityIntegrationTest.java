@@ -114,7 +114,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         admin = saveStaffUser("PAYMENT_GATEWAY_OPERATOR", "gateway-admin");
         player = saveUser(UserRole.PLAYER, "gateway-player");
         financeOfficer = saveStaffUser("FINANCE_OFFICER", "deposit-maker");
-        financeApprover = saveStaffUser("FINANCE_APPROVER", "deposit-checker");
+        financeApprover = saveStaffUser("FINANCE_MANAGER", "deposit-checker");
         additionalUsers.add(financeOfficer);
         additionalUsers.add(financeApprover);
         adminToken = "Bearer " + jwtService.generateToken(admin);

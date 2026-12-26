@@ -62,7 +62,7 @@ export function ProtectedRoute({
       .catch((error: unknown) => {
         if (!active) return;
         const parsed = parseApiError(error);
-        if (parsed.status === 401) {
+        if (parsed.status === 401 || parsed.status === 403) {
           clearSession({ expired: true });
           return;
         }

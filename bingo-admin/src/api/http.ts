@@ -56,7 +56,11 @@ http.interceptors.response.use(
       isCurrentSessionRequest
     ) {
       clearSession({ expired: true });
-    } else if (error?.response?.status === 403 && isCurrentSessionRequest) {
+    } else if (
+      error?.response?.status === 403 &&
+      isCurrentSessionRequest &&
+      !requestUrl.endsWith('/api/v1/auth/me')
+    ) {
       requestPermissionRefresh();
     }
     return Promise.reject(parseApiError(error));

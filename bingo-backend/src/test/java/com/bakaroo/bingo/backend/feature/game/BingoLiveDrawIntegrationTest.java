@@ -275,7 +275,7 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
                                 Set.of(),
-                                now), Set.of("FINANCE_APPROVER"));
+                                now), Set.of("FINANCE_MANAGER"));
                 walletService.createWalletIfMissing(playerUser);
                 var adjustment = walletAdjustmentService.submit(playerUser.getId(),
                                 new BingoUserPrincipal(financeMaker),

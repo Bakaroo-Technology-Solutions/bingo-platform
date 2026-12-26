@@ -99,10 +99,14 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
     void setUp() {
         userRepository.findByEmail(NEW_ADMIN_EMAIL).ifPresent(user -> {
             jdbcTemplate.update("delete from staff_role_access_requests where target_user_id=?", user.getId());
+            jdbcTemplate.update("delete from audit_log_entries where actor_user_id=?", user.getId());
             userRepository.delete(user);
         });
         for (String reviewerEmail : reviewerEmails) {
-            userRepository.findByEmail(reviewerEmail).ifPresent(userRepository::delete);
+            userRepository.findByEmail(reviewerEmail).ifPresent(user -> {
+                jdbcTemplate.update("delete from audit_log_entries where actor_user_id=?", user.getId());
+                userRepository.delete(user);
+            });
         }
         reviewerEmails.clear();
         reviewerSequence = 0;
@@ -355,7 +359,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
     @ValueSource(strings = {
             "GAME_OPERATOR",
             "FINANCE_OFFICER",
-            "FINANCE_APPROVER",
+            "FINANCE_MANAGER",
             "PAYMENT_GATEWAY_OPERATOR"
     })
     void protectedRoleOnboardingRequiresIndependentApproval(String roleKey) throws Exception {

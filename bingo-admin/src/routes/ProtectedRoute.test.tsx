@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { queryClient } from "../api/queryClient";
 import { clearSession, readSession, requestPermissionRefresh, writeSession } from "../api/session";
+import { ApiError } from "../api/types";
 import { ProtectedRoute } from "./ProtectedRoute";
 
 const refreshProfileMock = vi.fn();
@@ -327,6 +328,39 @@ describe("ProtectedRoute", () => {
     expect(screen.queryByText("admin dashboard")).not.toBeInTheDocument();
     expect(readSession()?.user.roles).toEqual(["PLAYER"]);
     expect(refreshProfileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to login when the server rejects the saved session during verification", async () => {
+    refreshProfileMock.mockRejectedValue(new ApiError("Forbidden", { status: 403 }));
+    writeSession({
+      accessToken: "stale-token",
+      tokenType: "Bearer",
+      user: {
+        id: 7,
+        displayName: "Stale Admin",
+        phoneNumber: "251911000007",
+        roles: [],
+        identityType: "STAFF",
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/login" element={<div>login</div>} />
+          <Route element={<ProtectedRoute refreshSession />}>
+            <Route path="/dashboard" element={<div>dashboard</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("login")).toBeInTheDocument();
+    expect(readSession()).toBeNull();
+    expect(screen.queryByText("Unable to verify access")).not.toBeInTheDocument();
   });
 
   it("refreshes revoked permissions and removes cached sensitive data", async () => {

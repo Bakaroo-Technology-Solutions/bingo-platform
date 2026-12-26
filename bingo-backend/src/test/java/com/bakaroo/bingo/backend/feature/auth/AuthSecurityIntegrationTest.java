@@ -479,7 +479,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
                                 Set.of(),
-                                Instant.now()), "FINANCE_APPROVER");
+                                Instant.now()), "FINANCE_MANAGER");
                 String financeApproverToken = jwtService.generateToken(financeApprover);
 
                 mockMvc.perform(get("/api/v1/admin/dashboard/metrics")
@@ -640,6 +640,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                   on delegation.role_key = rolePermission.role_key
                                  and delegation.permission_key = rolePermission.permission_key
                                 where role.role_key <> 'SYSTEM_ADMIN'
+                                  and role.active = true
                                   and permission.is_sensitive = false
                                   and rolePermission.permission_key not in (
                                       'ADMIN_ROLE_MANAGE', 'ADMIN_ROLE_ASSIGN', 'ADMIN_ROLE_ASSIGN_SENSITIVE'
@@ -725,7 +726,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String email = "qa-approved-role-" + UUID.randomUUID() + "@example.invalid";
                 User target = User.create(
                                 phoneNormalizer.normalize(phone), "Approval Target",
-                                passwordEncoder.encode("123456"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                passwordEncoder.encode("Approval-Target-123!"), AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
                                 Set.of(), Instant.now());
                 target.setEmail(email);
                 target = saveWithStaffRole(target, "CUSTOMER_SUPPORT");
@@ -776,7 +777,7 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 String loginResponse = mockMvc.perform(post("/api/v1/admin/login")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
-                                                new AdminLoginRequest(email, "123456"))))
+                                                new AdminLoginRequest(email, "Approval-Target-123!"))))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.user.staffRoles", hasItem("SYSTEM_ADMIN")))
                                 .andExpect(jsonPath("$.user.effectivePermissions", hasItem("ADMIN_ROLE_MANAGE")))

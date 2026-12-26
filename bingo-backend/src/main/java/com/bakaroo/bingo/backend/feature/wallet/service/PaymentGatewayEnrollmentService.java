@@ -139,7 +139,8 @@ public class PaymentGatewayEnrollmentService {
                 request.receivingSubscriptionId(), request.singleSimAuthorized());
     }
 
-    @Transactional(readOnly = true)
+    // Permission checks lock the current user row, so this transaction cannot be read-only.
+    @Transactional
     public PaymentGatewayInvitationRecoveryResponse recoverInvitation(
             BingoUserPrincipal principal, String idempotencyKey) {
         User actor = requirePermission(principal, StaffPermission.GATEWAY_DEVICE_ENROLL);

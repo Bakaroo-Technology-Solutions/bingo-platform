@@ -745,7 +745,7 @@ class BingoGameIntegrationTest extends MySqlIntegrationTest {
                                 passwordEncoder.encode("123456"),
                                 AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
                                 Set.of(),
-                                Instant.now()), Set.of("FINANCE_APPROVER"));
+                                Instant.now()), Set.of("FINANCE_MANAGER"));
                 String financeApproverToken = jwtService.generateToken(financeApprover);
                 mockMvc.perform(post("/api/v1/admin/win-claims/" + claim.getId() + "/approve")
                                 .header("Authorization", "Bearer " + financeApproverToken)

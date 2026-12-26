@@ -660,8 +660,8 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
-    expect(screen.getByText("SYSTEM_ADMIN")).toBeInTheDocument();
-    expect(screen.getByText("CUSTOMER_SUPPORT")).toBeInTheDocument();
+    expect(screen.getByText("System Administrator")).toBeInTheDocument();
+    expect(screen.getByText("Customer Support")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /revoke finance/i }),

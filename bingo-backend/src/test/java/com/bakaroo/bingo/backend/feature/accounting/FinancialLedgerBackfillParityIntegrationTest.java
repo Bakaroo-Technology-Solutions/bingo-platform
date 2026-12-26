@@ -69,10 +69,10 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
                 values (?, ?, 'integration-test-hash', 'ACTIVE', ?, ?, ?)
                 """, "+2519" + phoneSuffix, "Ledger parity player " + fixtureTag, referralCode(),
                 timestamp, timestamp);
-        financeActorIds.add(addFinanceActor("preview", "FINANCE_LEDGER_PREPARER"));
-        financeActorIds.add(addFinanceActor("approver", "FINANCE_LEDGER_APPROVER"));
-        financeActorIds.add(addFinanceActor("executor", "FINANCE_LEDGER_EXECUTOR"));
-        financeActorIds.add(addFinanceActor("executor2", "FINANCE_LEDGER_EXECUTOR"));
+        financeActorIds.add(addFinanceActor("preview", "LEDGER_BACKFILL_PREPARER"));
+        financeActorIds.add(addFinanceActor("approver", "LEDGER_BACKFILL_APPROVER"));
+        financeActorIds.add(addFinanceActor("executor", "LEDGER_BACKFILL_EXECUTOR"));
+        financeActorIds.add(addFinanceActor("executor2", "LEDGER_BACKFILL_EXECUTOR"));
         walletId = insertId("""
                 insert into wallets (owner_id, currency, available_balance, promotional_balance, version, created_at, updated_at)
                 values (?, 'ETB', 70.00, 0.00, 0, ?, ?)
@@ -251,7 +251,7 @@ class FinancialLedgerBackfillParityIntegrationTest extends MySqlIntegrationTest 
         long preparerId = financeActorIds.get(0);
         jdbc.update("""
                 insert into user_staff_roles (user_id, role_key)
-                values (?, 'FINANCE_LEDGER_APPROVER'), (?, 'FINANCE_LEDGER_EXECUTOR')
+                values (?, 'LEDGER_BACKFILL_APPROVER'), (?, 'LEDGER_BACKFILL_EXECUTOR')
                 """, preparerId, preparerId);
 
         String selfApprovalPlan = createPlan();
