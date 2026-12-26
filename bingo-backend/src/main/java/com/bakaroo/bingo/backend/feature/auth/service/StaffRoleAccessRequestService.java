@@ -401,6 +401,9 @@ public class StaffRoleAccessRequestService {
     }
 
     private String validateForApproval(RequestSnapshot request, User requester, User target, User approver) {
+        if (request.proposedRoleKeys().stream().anyMatch(StaffRoleService::isRetiredRoleKey)) {
+            return "REQUESTED_ROLE_RETIRED";
+        }
         if (!isActiveStaff(requester) || !requester.getEffectiveStaffPermissions().contains(ROLE_ASSIGN)) {
             return "REQUESTER_AUTHORITY_REVOKED";
         }

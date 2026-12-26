@@ -23,6 +23,7 @@ import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleAssignmentResponse;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffLedgerPermissionRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleCreateRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleUpdateRequest;
+import com.bakaroo.bingo.backend.feature.auth.dto.StaffRoleResponse;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
@@ -61,6 +62,24 @@ class StaffRoleServiceAuthorizationTest {
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
                 .hasMessageContaining("Retired finance roles");
         verifyNoInteractions(requests);
+    }
+
+    @Test
+    void retiredLedgerRolesAreExcludedFromTheCatalogWithoutHidingCustomRoles() {
+        StaffRoleRepository roles = mock(StaffRoleRepository.class);
+        StaffRoleService service = service(roles, mock(UserRepository.class),
+                mock(AuditLogService.class), mock(StaffRoleAccessRequestService.class));
+        when(roles.findAllByOrderByDisplayNameAsc()).thenReturn(List.of(
+                role("LEDGER_BACKFILL_PREPARER", Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_PREPARE)),
+                role("LEDGER_BACKFILL_APPROVER", Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_APPROVE)),
+                role("LEDGER_BACKFILL_EXECUTOR", Set.of(StaffPermission.FINANCE_LEDGER_BACKFILL_EXECUTE)),
+                role("FINANCE_OFFICER", Set.of(StaffPermission.FINANCE_LEDGER_VIEW)),
+                role("CUSTOM_LEDGER_VIEW", Set.of(StaffPermission.FINANCE_LEDGER_VIEW))));
+
+        assertThat(service.listRoles()).extracting(StaffRoleResponse::roleKey)
+                .containsExactlyInAnyOrder("FINANCE_OFFICER", "CUSTOM_LEDGER_VIEW")
+                .doesNotContain(
+                        "LEDGER_BACKFILL_PREPARER", "LEDGER_BACKFILL_APPROVER", "LEDGER_BACKFILL_EXECUTOR");
     }
 
     @Test

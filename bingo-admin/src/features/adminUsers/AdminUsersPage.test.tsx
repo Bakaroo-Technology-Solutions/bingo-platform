@@ -643,7 +643,13 @@ describe("AdminUsersPage", () => {
           displayName: "Support QA",
           email: "support@example.invalid",
           phoneNumber: "251911000017",
-          staffRoles: ["SYSTEM_ADMIN", "CUSTOMER_SUPPORT"],
+          staffRoles: [
+            "SYSTEM_ADMIN",
+            "CUSTOMER_SUPPORT",
+            "LEDGER_BACKFILL_PREPARER",
+            "LEDGER_BACKFILL_APPROVER",
+            "LEDGER_BACKFILL_EXECUTOR",
+          ],
           status: "ACTIVE",
           createdAt: "2026-01-01T00:00:00.000Z",
           updatedAt: "2026-01-01T00:00:00.000Z",
@@ -662,6 +668,9 @@ describe("AdminUsersPage", () => {
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
     expect(screen.getByText("System Administrator")).toBeInTheDocument();
     expect(screen.getByText("Customer Support")).toBeInTheDocument();
+    expect(screen.queryByText("LEDGER_BACKFILL_PREPARER")).not.toBeInTheDocument();
+    expect(screen.queryByText("LEDGER_BACKFILL_APPROVER")).not.toBeInTheDocument();
+    expect(screen.queryByText("LEDGER_BACKFILL_EXECUTOR")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Support QA" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /revoke finance/i }),
@@ -675,7 +684,7 @@ describe("AdminUsersPage", () => {
       email: "finance@example.invalid",
       phoneNumber: "251911000025",
       identityType: "STAFF" as const,
-      staffRoles: ["FINANCE_APPROVER"],
+      staffRoles: ["FINANCE_MANAGER", "LEDGER_BACKFILL_PREPARER"],
       effectivePermissions: ["FINANCE_DEPOSIT_CONFIRM"],
       securityTokenVersion: 4,
       status: "ACTIVE",
@@ -694,13 +703,22 @@ describe("AdminUsersPage", () => {
         permissions: ["ADMIN_ROLE_MANAGE", "ADMIN_ROLE_ASSIGN", "ADMIN_ROLE_VIEW"],
       },
       {
-        roleKey: "FINANCE_APPROVER",
-        displayName: "Finance Approver",
+        roleKey: "FINANCE_MANAGER",
+        displayName: "Finance Manager",
         description: "Approve finance operations",
         systemProtected: false,
         active: true,
         version: 1,
         permissions: ["FINANCE_DEPOSIT_CONFIRM"],
+      },
+      {
+        roleKey: "LEDGER_BACKFILL_PREPARER",
+        displayName: "Ledger Backfill Preparer",
+        description: "Retired",
+        systemProtected: false,
+        active: false,
+        version: 1,
+        permissions: ["FINANCE_LEDGER_BACKFILL_PREPARE"],
       },
     ]);
     staffPermissionsMock.mockResolvedValue([
@@ -739,10 +757,12 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, { wrapper: createWrapper("/admin-users/25") });
     await user.click(await screen.findByRole("button", { name: "Manage roles" }));
     const systemAdminCheckbox = await screen.findByRole("checkbox", { name: /System Administrator/ });
-    const financeCheckbox = screen.getByRole("checkbox", { name: /Finance Approver/ });
+    const financeCheckbox = screen.getByRole("checkbox", { name: /Finance Manager/ });
     expect(systemAdminCheckbox).toBeDisabled();
     expect(financeCheckbox).toBeChecked();
     expect(financeCheckbox).toBeEnabled();
+    expect(screen.queryByRole("checkbox", { name: /Ledger Backfill Preparer/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("LEDGER_BACKFILL_PREPARER")).not.toBeInTheDocument();
 
     await user.click(financeCheckbox);
     await user.type(screen.getByRole("textbox", { name: "Reason for role assignment" }), "Emergency revocation");

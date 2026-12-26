@@ -34,6 +34,7 @@ import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { translateAdminRole, translateAdminRoleDescription } from "../../i18n";
+import { operationalStaffRoleKeys, operationalStaffRoles } from "./staffRoleCatalog";
 
 interface RoleForm {
   displayName: string;
@@ -43,7 +44,6 @@ interface RoleForm {
 }
 
 const emptyForm: RoleForm = { displayName: "", description: "", reason: "", permissions: [] };
-const noStaffRoles: StaffRoleResponse[] = [];
 const noPermissionKeys: string[] = [];
 const roleQueryKey = ["staffRoles"];
 
@@ -60,7 +60,7 @@ export function StaffRolesPage() {
   const canManageRoles = hasPermission(session?.user, "ADMIN_ROLE_MANAGE");
   const rolesQuery = useQuery({ queryKey: roleQueryKey, queryFn: staffRoles });
   const permissionsQuery = useQuery({ queryKey: ["staffPermissions"], queryFn: staffPermissions });
-  const roles = rolesQuery.data ?? noStaffRoles;
+  const roles = operationalStaffRoles(rolesQuery.data);
   const filteredRoles = useMemo(() => {
     const searchTerm = roleSearch.trim().toLocaleLowerCase();
     if (!searchTerm) return roles;
@@ -666,9 +666,9 @@ function StaffRoleAccessRequestsPanel() {
                     </Typography>
                   ) : (
                     <Typography variant="body2">
-                      {t("Roles")}: {request.expectedRoleKeys.join(", ") || t("None")}
+                      {t("Roles")}: {operationalStaffRoleKeys(request.expectedRoleKeys).join(", ") || t("None")}
                       {" → "}
-                      {request.proposedRoleKeys.join(", ") || t("None")}
+                      {operationalStaffRoleKeys(request.proposedRoleKeys).join(", ") || t("None")}
                     </Typography>
                   )}
                   <Typography variant="body2">{t("Reason")}: {request.reason}</Typography>

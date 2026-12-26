@@ -43,6 +43,7 @@ import { translateAdminRole, translateAdminStatus } from "../../i18n";
 import { hasPermission, useSession } from "../../api/session";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { operationalStaffRoleKeys } from "./staffRoleCatalog";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
 
@@ -438,14 +439,14 @@ export function AdminUsersPage() {
                       <TableCell>{user.phoneNumber}</TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={1} flexWrap="wrap">
-                          {(user.staffRoles ?? []).map((role) => (
+                          {operationalStaffRoleKeys(user.staffRoles).map((role) => (
                             <Chip
                               key={role}
                               label={translateAdminRole(role, t)}
                               size="small"
                             />
                           ))}
-                          {(user.staffRoles ?? []).length === 0 ? (
+                          {operationalStaffRoleKeys(user.staffRoles).length === 0 ? (
                             <Typography color="text.secondary" variant="body2">
                               {t("No roles assigned")}
                             </Typography>

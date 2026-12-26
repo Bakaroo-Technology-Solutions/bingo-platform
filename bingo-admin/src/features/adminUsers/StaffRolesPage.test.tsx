@@ -169,6 +169,52 @@ describe("StaffRolesPage", () => {
     expect(screen.getByText("FINANCE_DEPOSIT_APPROVE")).toBeInTheDocument();
   });
 
+  it("counts the eight available system roles without exposing retired ledger roles", async () => {
+    const systemRoleKeys = [
+      "SYSTEM_ADMIN",
+      "GAME_OPERATOR",
+      "CUSTOMER_SUPPORT",
+      "FINANCE_OFFICER",
+      "FINANCE_MANAGER",
+      "PAYMENT_GATEWAY_OPERATOR",
+      "COMMUNICATIONS_MANAGER",
+      "AUDITOR",
+    ];
+    staffRolesMock.mockResolvedValue([
+      ...systemRoleKeys.map((roleKey) => ({
+        roleKey,
+        displayName: roleKey,
+        description: "",
+        systemProtected: true,
+        active: true,
+        version: 0,
+        permissions: [],
+      })),
+      {
+        roleKey: "LEDGER_BACKFILL_PREPARER",
+        displayName: "Ledger Backfill Preparer",
+        description: "Retired",
+        systemProtected: false,
+        active: false,
+        version: 0,
+        permissions: [],
+      },
+    ]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRolesPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("8 roles")).toBeInTheDocument();
+    for (const roleKey of systemRoleKeys) {
+      expect(screen.getAllByText(roleKey).length).toBeGreaterThan(0);
+    }
+    expect(screen.queryByText("LEDGER_BACKFILL_PREPARER")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archived roles")).not.toBeInTheDocument();
+  });
+
   it("requires a reason and submits an independent approval decision", async () => {
     accessRequestsMock.mockResolvedValue([accessRequest]);
     const user = userEvent.setup();
@@ -180,6 +226,7 @@ describe("StaffRolesPage", () => {
     );
 
     expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    expect(screen.queryByText(/FINANCE_APPROVER/)).not.toBeInTheDocument();
     const approveButton = screen.getByRole("button", { name: "Approve" });
     expect(approveButton).toBeDisabled();
     await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Verified access request");

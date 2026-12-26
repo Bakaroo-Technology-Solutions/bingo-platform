@@ -41,6 +41,7 @@ import { StatusState } from "../../components/StatusState";
 import { translateAdminRole, translateAdminRoleDescription, translateAdminStatus } from "../../i18n";
 import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { operationalStaffRoleKeys, operationalStaffRoles } from "./staffRoleCatalog";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
 const exceptionalLedgerPermissions = [
@@ -140,7 +141,7 @@ export function AdminUserReviewPage() {
   });
   useEffect(() => {
     if (!userQuery.data) return;
-    setSelectedStaffRoles(userQuery.data.staffRoles ?? []);
+    setSelectedStaffRoles(operationalStaffRoleKeys(userQuery.data.staffRoles));
     setStaffRoleReason("");
     setStaffRolesEditing(false);
     setSelectedLedgerPermissions([]);
@@ -686,8 +687,8 @@ export function AdminUserReviewPage() {
                   </Stack>
                   {!staffRolesEditing ? (
                     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                      {(user.staffRoles ?? []).length > 0 ? (
-                        (user.staffRoles ?? []).map((roleKey) => (
+                      {operationalStaffRoleKeys(user.staffRoles).length > 0 ? (
+                        operationalStaffRoleKeys(user.staffRoles).map((roleKey) => (
                           <Chip
                             key={roleKey}
                             label={translateAdminRole(
@@ -718,7 +719,7 @@ export function AdminUserReviewPage() {
                     ) : (
                       <Stack spacing={0.75}>
                         <FormGroup>
-                          {(staffRolesQuery.data ?? [])
+                          {operationalStaffRoles(staffRolesQuery.data)
                             .filter((role) => role.active)
                             .map((role) => (
                               <FormControlLabel

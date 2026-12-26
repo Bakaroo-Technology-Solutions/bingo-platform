@@ -66,14 +66,14 @@ public class StaffRoleService {
     @Transactional(readOnly = true)
     public List<StaffRoleResponse> listRoles() {
         return staffRoleRepository.findAllByOrderByDisplayNameAsc().stream()
-                .filter(role -> !RETIRED_FINANCE_ROLE_KEYS.contains(role.getRoleKey()))
+                .filter(role -> !isRetiredRoleKey(role.getRoleKey()))
                 .map(StaffRoleService::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public StaffRoleResponse getRole(String roleKey) {
-        if (RETIRED_FINANCE_ROLE_KEYS.contains(roleKey)) {
+        if (isRetiredRoleKey(roleKey)) {
             throw new NotFoundException("STAFF_ROLE_NOT_FOUND", "Staff role not found");
         }
         return toResponse(findRole(roleKey));
@@ -243,7 +243,7 @@ public class StaffRoleService {
                     "The account authorization changed while it was being edited. Refresh and try again.");
         }
         Set<String> previousRoleKeys = target.getStaffRoleKeys();
-        if (request.roleKeys().stream().anyMatch(RETIRED_FINANCE_ROLE_KEYS::contains)) {
+        if (request.roleKeys().stream().anyMatch(StaffRoleService::isRetiredRoleKey)) {
             throw new ConflictException("RETIRED_STAFF_ROLE",
                     "Retired finance roles are preserved for historical review and cannot be assigned");
         }
@@ -483,10 +483,14 @@ public class StaffRoleService {
     }
 
     private static void rejectRetiredFinanceRole(String roleKey) {
-        if (RETIRED_FINANCE_ROLE_KEYS.contains(roleKey)) {
+        if (isRetiredRoleKey(roleKey)) {
             throw new ConflictException("RETIRED_STAFF_ROLE",
                     "Retired finance roles are preserved for historical review and cannot be changed");
         }
+    }
+
+    static boolean isRetiredRoleKey(String roleKey) {
+        return RETIRED_FINANCE_ROLE_KEYS.contains(roleKey);
     }
 
     private StaffRole lockSystemAdminRole() {

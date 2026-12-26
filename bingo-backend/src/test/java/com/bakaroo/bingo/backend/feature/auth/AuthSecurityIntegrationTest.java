@@ -29,8 +29,10 @@ import com.bakaroo.bingo.backend.feature.wallet.repository.IdempotencyRecordRepo
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletRepository;
 import com.bakaroo.bingo.backend.feature.wallet.repository.WalletTransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -192,6 +194,84 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                 AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
+        }
+
+        @Test
+        void retiredLedgerRolesAreAbsentFromTheApiCatalogAndRejectedByDirectAssignment() throws Exception {
+                Set<String> retiredRoleKeys = Set.of(
+                                "LEDGER_BACKFILL_PREPARER",
+                                "LEDGER_BACKFILL_APPROVER",
+                                "LEDGER_BACKFILL_EXECUTOR");
+                Set<String> expectedSystemRoleKeys = Set.of(
+                                "SYSTEM_ADMIN", "GAME_OPERATOR", "CUSTOMER_SUPPORT", "FINANCE_OFFICER",
+                                "FINANCE_MANAGER", "PAYMENT_GATEWAY_OPERATOR", "COMMUNICATIONS_MANAGER", "AUDITOR");
+                String adminToken = issueTokenFor("0911000001");
+
+                String catalogJson = mockMvc.perform(get("/api/v1/admin/roles")
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andReturn().getResponse().getContentAsString();
+                JsonNode catalog = objectMapper.readTree(catalogJson);
+                Set<String> catalogRoleKeys = new HashSet<>();
+                Set<String> protectedRoleKeys = new HashSet<>();
+                catalog.forEach(role -> {
+                        String roleKey = role.path("roleKey").asText();
+                        catalogRoleKeys.add(roleKey);
+                        if (role.path("systemProtected").asBoolean()) {
+                                protectedRoleKeys.add(roleKey);
+                        }
+                });
+                assertEquals(expectedSystemRoleKeys, protectedRoleKeys);
+                assertTrue(java.util.Collections.disjoint(catalogRoleKeys, retiredRoleKeys));
+                assertEquals(0, jdbcTemplate.queryForObject("""
+                                select count(*) from staff_roles
+                                where role_key in (
+                                    'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER',
+                                    'LEDGER_BACKFILL_EXECUTOR'
+                                ) and (active = true or system_protected = true)
+                                """, Integer.class));
+                assertEquals(0, jdbcTemplate.queryForObject("""
+                                select count(*) from user_staff_roles
+                                where role_key in (
+                                    'LEDGER_BACKFILL_PREPARER', 'LEDGER_BACKFILL_APPROVER',
+                                    'LEDGER_BACKFILL_EXECUTOR'
+                                )
+                                """, Integer.class));
+
+                String phone = String.format("09%08d", Math.floorMod(System.nanoTime(), 100_000_000L));
+                User target = User.create(
+                                phoneNormalizer.normalize(phone), "Retired Role Target",
+                                passwordEncoder.encode("NotUsedByApp123!"), AccountStatus.ACTIVE,
+                                UserIdentityType.STAFF, Set.of(), Instant.now());
+                target.setEmail("qa-retired-role-" + UUID.randomUUID() + "@example.invalid");
+                target = userRepository.saveAndFlush(target);
+                String assignmentUrl = "/api/v1/admin/roles/users/" + target.getId();
+
+                for (String retiredRoleKey : retiredRoleKeys) {
+                        String requestBody = objectMapper.writeValueAsString(java.util.Map.of(
+                                        "roleKeys", Set.of(retiredRoleKey),
+                                        "expectedSecurityTokenVersion", target.getSecurityTokenVersion(),
+                                        "reason", "Reject retired role assignment"));
+                        mockMvc.perform(put(assignmentUrl)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(requestBody)
+                                        .header("Authorization", "Bearer " + adminToken))
+                                        .andExpect(status().isConflict());
+                        mockMvc.perform(put("/api/v1/admin/roles/" + retiredRoleKey)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("""
+                                                {
+                                                  "displayName": "Retired role",
+                                                  "description": "Must remain retired",
+                                                  "permissions": ["FINANCE_LEDGER_VIEW"],
+                                                  "expectedVersion": 0,
+                                                  "reason": "Reject retired role update"
+                                                }
+                                                """)
+                                        .header("Authorization", "Bearer " + adminToken))
+                                        .andExpect(status().isConflict());
+                }
+                assertTrue(userRepository.findById(target.getId()).orElseThrow().getStaffRoleKeys().isEmpty());
         }
 
         @Test
