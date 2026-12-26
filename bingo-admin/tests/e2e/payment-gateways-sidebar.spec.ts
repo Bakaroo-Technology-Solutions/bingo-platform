@@ -5,6 +5,9 @@ type TestUser = {
   displayName: string;
   phoneNumber: string;
   roles: string[];
+  identityType: "STAFF";
+  staffRoles: string[];
+  effectivePermissions: string[];
   status: string;
   preferredLanguage: string;
   createdAt: string;
@@ -15,7 +18,27 @@ const adminUser: TestUser = {
   id: 9201,
   displayName: "Gateway Sidebar QA",
   phoneNumber: "251900000201",
-  roles: ["ADMIN"],
+  roles: [],
+  identityType: "STAFF",
+  staffRoles: ["SYSTEM_ADMIN"],
+  effectivePermissions: [
+    "DASHBOARD_VIEW",
+    "GAME_SESSION_VIEW",
+    "GAME_TICKET_VIEW",
+    "SUPPORT_TICKET_VIEW",
+    "REWARD_GRANT_VIEW",
+    "FINANCE_DEPOSIT_VIEW",
+    "GATEWAY_PAYMENT_VIEW",
+    "GATEWAY_PROVIDER_VIEW",
+    "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+    "GATEWAY_DEVICE_VIEW",
+    "GATEWAY_DEVICE_ENROLL",
+    "GATEWAY_EXCEPTION_REVIEW",
+    "GATEWAY_RECONCILIATION_VIEW",
+    "NOTIFICATION_VIEW",
+    "REPORT_VIEW",
+    "ADMIN_ROLE_VIEW",
+  ],
   status: "ACTIVE",
   preferredLanguage: "am",
   createdAt: "2026-11-01T00:00:00Z",
@@ -25,7 +48,8 @@ const adminUser: TestUser = {
 const supportUser: TestUser = {
   ...adminUser,
   id: 9202,
-  roles: ["SUPPORT"],
+  staffRoles: ["CUSTOMER_SUPPORT"],
+  effectivePermissions: ["DASHBOARD_VIEW", "SUPPORT_TICKET_VIEW", "REWARD_GRANT_VIEW"],
   preferredLanguage: "en",
 };
 
@@ -92,15 +116,24 @@ async function prepareIsolatedAdmin(page: Page, user: TestUser, gatewayWorkflow 
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/v1/auth/me") {
       await route.fulfill({ json: { user } });
+    } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/providers") {
+      await route.fulfill({ json: [{
+        providerCode: "TELEBIRR",
+        displayName: "Telebirr",
+        gatewayEnrollmentSupported: true,
+        selectableForGatewayEnrollment: true,
+      }] });
     } else if (gatewayWorkflow && pathname === "/api/v1/admin/deposit-bank-accounts") {
       await route.fulfill({ json: [{
         id: 31,
         bankName: "TELEBIRR",
+        paymentProviderCode: "TELEBIRR",
         maskedAccountNumber: "****0031",
         accountHolderName: "Sunset Bingo",
         currency: "ETB",
         active: true,
         playerDepositsEnabled: true,
+        gatewayAssignmentEnabled: true,
       }] });
     } else if (gatewayWorkflow && pathname === "/api/v1/admin/payment-gateway/enrollments"
       && route.request().method() === "POST") {
@@ -186,7 +219,7 @@ async function prepareIsolatedAdmin(page: Page, user: TestUser, gatewayWorkflow 
 }
 
 test.describe("Admin Payment Gateways sidebar", () => {
-  test("captures ADMIN expanded and collapsed navigation", async ({ page }, testInfo) => {
+  test("captures system administrator expanded and collapsed navigation", async ({ page }, testInfo) => {
     const adminEnglish = { ...adminUser, preferredLanguage: "en" };
     await prepareIsolatedAdmin(page, adminEnglish);
     await page.setViewportSize({ width: 1440, height: 3200 });
@@ -210,16 +243,14 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await captureNavigationScreenshot(page, testInfo, "admin-navigation-collapsed");
   });
 
-  test("captures SUPPORT navigation and enforces role visibility", async ({ page }, testInfo) => {
+  test("captures customer support navigation and enforces role visibility", async ({ page }, testInfo) => {
     await prepareIsolatedAdmin(page, supportUser);
     await page.setViewportSize({ width: 1440, height: 1200 });
     await page.goto("/dashboard");
     const supportSidebar = page.locator("#admin-primary-navigation");
-    for (const group of navigationGroups.slice(0, 3).concat("Reports & Analytics")) {
-      const groupButton = supportSidebar.getByRole("button", { name: group });
-      if (await groupButton.getAttribute("aria-expanded") !== "true") {
-        await groupButton.click();
-      }
+    const supportGroup = supportSidebar.getByRole("button", { name: "Players & Support" });
+    if (await supportGroup.getAttribute("aria-expanded") !== "true") {
+      await supportGroup.click();
     }
     await expect(supportSidebar.locator('a[href="/payment-gateways/providers"]')).toHaveCount(0);
     await expect(supportSidebar.locator('a[href="/notifications"]')).toHaveCount(0);
@@ -228,7 +259,7 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await captureNavigationScreenshot(page, testInfo, "support-navigation-expanded");
   });
 
-  test("captures the ADMIN mobile navigation drawer", async ({ page }, testInfo) => {
+  test("captures the system administrator mobile navigation drawer", async ({ page }, testInfo) => {
     await prepareIsolatedAdmin(page, { ...adminUser, preferredLanguage: "en" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/dashboard");
@@ -353,7 +384,7 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await expect(page.getByText("Invitation created. The device is awaiting enrollment.")).toBeVisible();
     expect(await page.evaluate(() => sessionStorage.getItem("bingo-admin:gateway-invitation-request-key"))).toBeNull();
 
-    await page.getByRole("link", { name: "Return to Gateway Devices" }).click();
+    await page.getByRole("button", { name: /Back to Gateway Devices/ }).click();
     await page.getByRole("link", { name: "QA Front Desk" }).click();
     await expect(page.getByRole("heading", { name: "QA Front Desk" })).toBeVisible();
     await expect(page.getByText("Payment activity")).toBeVisible();
