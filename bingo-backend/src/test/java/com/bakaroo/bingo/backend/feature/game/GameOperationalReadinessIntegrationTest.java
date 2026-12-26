@@ -984,15 +984,21 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
 
     @Test
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
-    void unclaimedSessionAfterAllBallsHasNoWinnerOrAutomaticClaim() {
+    void unclaimedSessionAfterAllBallsAllowsManualClaimDuringGracePeriod() {
         Long ticket = buy(one); state(GameSessionState.STARTED); calls(75); state(GameSessionState.CLOSED);
         assertTrue(games.getAdminUnclaimedWins().isEmpty());
         assertTrue(games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).isEmpty());
         assertEquals(0, claims.countBySessionId(session));
         assertTrue(prizes.findBySessionId(session).isEmpty());
-        assertEquals("WIN_CLAIM_WINDOW_EXPIRED", assertThrows(ConflictException.class,
-                () -> games.submitWinClaim(ticket, new BingoUserPrincipal(one),
-                        new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString())).getCode());
+
+        WinClaimResponse submitted = games.submitWinClaim(ticket, new BingoUserPrincipal(one),
+                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+
+        assertTrue(submitted.serverValidationPassed());
+        assertTrue(submitted.playerInitiated());
+        assertEquals(WinClaimStatus.PENDING_REVIEW, submitted.status());
+        assertEquals(1, claims.countBySessionId(session));
+        assertTrue(prizes.findBySessionId(session).isEmpty());
     }
 
     @Test
