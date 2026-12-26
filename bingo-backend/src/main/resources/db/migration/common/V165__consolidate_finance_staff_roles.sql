@@ -169,6 +169,31 @@ create temporary table tmp_finance_role_consolidation_applied_permissions (
     primary key (user_id, permission_key)
 ) engine=InnoDB;
 
+drop temporary table if exists tmp_finance_role_consolidation_impact_snapshot;
+create temporary table tmp_finance_role_consolidation_impact_snapshot (
+    user_id bigint not null primary key,
+    source_role_keys json null,
+    role_mapping_json json null,
+    previous_role_keys json null,
+    proposed_role_keys json null,
+    applied_role_keys json null,
+    previous_permissions json null,
+    applied_permissions json null,
+    retained_permissions json null,
+    removed_permissions json null,
+    additional_permissions json null,
+    approval_required_role_keys json null,
+    migration_outcome enum('MIGRATED', 'APPROVAL_REQUIRED') null,
+    review_status_at_capture enum('NOT_REQUIRED', 'OPEN') null,
+    account_status varchar(20) not null,
+    identity_type varchar(20) not null,
+    previous_security_token_version bigint unsigned not null,
+    resulting_security_token_version bigint unsigned not null,
+    database_actor varchar(288) not null,
+    audit_operation_id char(36) not null,
+    completed_at timestamp(6) not null
+) engine=InnoDB;
+
 start transaction;
 
 select role_key
@@ -241,30 +266,181 @@ select safe_role.user_id, safe_role.role_key
 from tmp_finance_role_consolidation_safe_roles safe_role;
 
 insert into tmp_finance_role_consolidation_proposed_permissions (user_id, permission_key)
-select distinct proposed.user_id, target_permission.permission_key
+select distinct proposed.user_id,
+       coalesce(target_permission.permission_key, existing_permission.permission_key)
 from tmp_finance_role_consolidation_proposed_roles proposed
-join tmp_finance_role_consolidation_target_permissions target_permission
-  on target_permission.role_key = proposed.role_key
-union
-select distinct proposed.user_id, existing_permission.permission_key
-from tmp_finance_role_consolidation_proposed_roles proposed
-join staff_role_permissions existing_permission on existing_permission.role_key = proposed.role_key
 left join tmp_finance_role_consolidation_target_permissions target_permission
   on target_permission.role_key = proposed.role_key
-where target_permission.role_key is null;
+left join staff_role_permissions existing_permission
+  on target_permission.role_key is null
+ and existing_permission.role_key = proposed.role_key
+where target_permission.permission_key is not null
+   or existing_permission.permission_key is not null;
 
 insert into tmp_finance_role_consolidation_applied_permissions (user_id, permission_key)
-select distinct applied.user_id, target_permission.permission_key
+select distinct applied.user_id,
+       coalesce(target_permission.permission_key, existing_permission.permission_key)
 from tmp_finance_role_consolidation_applied_roles applied
-join tmp_finance_role_consolidation_target_permissions target_permission
-  on target_permission.role_key = applied.role_key
-union
-select distinct applied.user_id, existing_permission.permission_key
-from tmp_finance_role_consolidation_applied_roles applied
-join staff_role_permissions existing_permission on existing_permission.role_key = applied.role_key
 left join tmp_finance_role_consolidation_target_permissions target_permission
   on target_permission.role_key = applied.role_key
-where target_permission.role_key is null;
+left join staff_role_permissions existing_permission
+  on target_permission.role_key is null
+ and existing_permission.role_key = applied.role_key
+where target_permission.permission_key is not null
+   or existing_permission.permission_key is not null;
+
+insert into tmp_finance_role_consolidation_impact_snapshot (
+    user_id, account_status, identity_type, previous_security_token_version,
+    resulting_security_token_version, database_actor, audit_operation_id, completed_at
+)
+select affected.user_id,
+       account.status,
+       account.identity_type,
+       account.security_token_version,
+       account.security_token_version + 1,
+       current_user(),
+       uuid(),
+       current_timestamp(6)
+from tmp_finance_role_consolidation_affected_users affected
+join users account on account.id = affected.user_id;
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.source_role_keys = coalesce((
+        select json_arrayagg(ordered.role_key)
+        from (
+            select candidate.source_role_key as role_key
+            from tmp_finance_role_consolidation_candidate_roles candidate
+            where candidate.user_id = evidence.user_id
+            order by candidate.source_role_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.role_mapping_json = coalesce((
+        select json_objectagg(candidate.source_role_key, candidate.target_role_key)
+        from tmp_finance_role_consolidation_candidate_roles candidate
+        where candidate.user_id = evidence.user_id
+    ), json_object());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.previous_role_keys = coalesce((
+        select json_arrayagg(ordered.role_key)
+        from (
+            select previous.role_key
+            from tmp_finance_role_consolidation_previous_roles previous
+            where previous.user_id = evidence.user_id
+            order by previous.role_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.proposed_role_keys = coalesce((
+        select json_arrayagg(ordered.role_key)
+        from (
+            select proposed.role_key
+            from tmp_finance_role_consolidation_proposed_roles proposed
+            where proposed.user_id = evidence.user_id
+            order by proposed.role_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.applied_role_keys = coalesce((
+        select json_arrayagg(ordered.role_key)
+        from (
+            select applied.role_key
+            from tmp_finance_role_consolidation_applied_roles applied
+            where applied.user_id = evidence.user_id
+            order by applied.role_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.previous_permissions = coalesce((
+        select json_arrayagg(ordered.permission_key)
+        from (
+            select previous.permission_key
+            from tmp_finance_role_consolidation_previous_permissions previous
+            where previous.user_id = evidence.user_id
+            order by previous.permission_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.applied_permissions = coalesce((
+        select json_arrayagg(ordered.permission_key)
+        from (
+            select applied.permission_key
+            from tmp_finance_role_consolidation_applied_permissions applied
+            where applied.user_id = evidence.user_id
+            order by applied.permission_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.retained_permissions = coalesce((
+        select json_arrayagg(ordered.permission_key)
+        from (
+            select applied.permission_key
+            from tmp_finance_role_consolidation_applied_permissions applied
+            join tmp_finance_role_consolidation_previous_permissions previous
+              on previous.user_id = applied.user_id
+             and previous.permission_key = applied.permission_key
+            where applied.user_id = evidence.user_id
+            order by applied.permission_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.removed_permissions = coalesce((
+        select json_arrayagg(ordered.permission_key)
+        from (
+            select previous.permission_key
+            from tmp_finance_role_consolidation_previous_permissions previous
+            left join tmp_finance_role_consolidation_applied_permissions applied
+              on applied.user_id = previous.user_id
+             and applied.permission_key = previous.permission_key
+            where previous.user_id = evidence.user_id
+              and applied.permission_key is null
+            order by previous.permission_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.additional_permissions = coalesce((
+        select json_arrayagg(ordered.permission_key)
+        from (
+            select proposed.permission_key
+            from tmp_finance_role_consolidation_proposed_permissions proposed
+            left join tmp_finance_role_consolidation_previous_permissions previous
+              on previous.user_id = proposed.user_id
+             and previous.permission_key = proposed.permission_key
+            where proposed.user_id = evidence.user_id
+              and previous.permission_key is null
+            order by proposed.permission_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.approval_required_role_keys = coalesce((
+        select json_arrayagg(ordered.role_key)
+        from (
+            select distinct candidate.target_role_key as role_key
+            from tmp_finance_role_consolidation_candidate_roles candidate
+            left join tmp_finance_role_consolidation_safe_roles safe_role
+              on safe_role.user_id = candidate.user_id
+             and safe_role.role_key = candidate.target_role_key
+            where candidate.user_id = evidence.user_id
+              and safe_role.role_key is null
+            order by role_key
+        ) ordered
+    ), json_array());
+
+update tmp_finance_role_consolidation_impact_snapshot evidence
+set evidence.migration_outcome =
+        if(json_length(evidence.approval_required_role_keys) > 0, 'APPROVAL_REQUIRED', 'MIGRATED'),
+    evidence.review_status_at_capture =
+        if(json_length(evidence.approval_required_role_keys) > 0, 'OPEN', 'NOT_REQUIRED');
 
 insert ignore into staff_finance_role_consolidation_impact (
     migration_version, user_id, source_role_keys, role_mapping_json,
@@ -277,144 +453,28 @@ insert ignore into staff_finance_role_consolidation_impact (
 )
 select
     '165',
-    affected.user_id,
-    coalesce((
-        select json_arrayagg(ordered.role_key)
-        from (
-            select candidate.source_role_key as role_key
-            from tmp_finance_role_consolidation_candidate_roles candidate
-            where candidate.user_id = affected.user_id
-            order by candidate.source_role_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_objectagg(candidate.source_role_key, candidate.target_role_key)
-        from tmp_finance_role_consolidation_candidate_roles candidate
-        where candidate.user_id = affected.user_id
-    ), json_object()),
-    coalesce((
-        select json_arrayagg(ordered.role_key)
-        from (
-            select previous.role_key
-            from tmp_finance_role_consolidation_previous_roles previous
-            where previous.user_id = affected.user_id
-            order by previous.role_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.role_key)
-        from (
-            select proposed.role_key
-            from tmp_finance_role_consolidation_proposed_roles proposed
-            where proposed.user_id = affected.user_id
-            order by proposed.role_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.role_key)
-        from (
-            select applied.role_key
-            from tmp_finance_role_consolidation_applied_roles applied
-            where applied.user_id = affected.user_id
-            order by applied.role_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.permission_key)
-        from (
-            select previous.permission_key
-            from tmp_finance_role_consolidation_previous_permissions previous
-            where previous.user_id = affected.user_id
-            order by previous.permission_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.permission_key)
-        from (
-            select applied.permission_key
-            from tmp_finance_role_consolidation_applied_permissions applied
-            where applied.user_id = affected.user_id
-            order by applied.permission_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.permission_key)
-        from (
-            select applied.permission_key
-            from tmp_finance_role_consolidation_applied_permissions applied
-            join tmp_finance_role_consolidation_previous_permissions previous
-              on previous.user_id = applied.user_id
-             and previous.permission_key = applied.permission_key
-            where applied.user_id = affected.user_id
-            order by applied.permission_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.permission_key)
-        from (
-            select previous.permission_key
-            from tmp_finance_role_consolidation_previous_permissions previous
-            left join tmp_finance_role_consolidation_applied_permissions applied
-              on applied.user_id = previous.user_id
-             and applied.permission_key = previous.permission_key
-            where previous.user_id = affected.user_id
-              and applied.permission_key is null
-            order by previous.permission_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.permission_key)
-        from (
-            select proposed.permission_key
-            from tmp_finance_role_consolidation_proposed_permissions proposed
-            left join tmp_finance_role_consolidation_previous_permissions previous
-              on previous.user_id = proposed.user_id
-             and previous.permission_key = proposed.permission_key
-            where proposed.user_id = affected.user_id
-              and previous.permission_key is null
-            order by proposed.permission_key
-        ) ordered
-    ), json_array()),
-    coalesce((
-        select json_arrayagg(ordered.role_key)
-        from (
-            select distinct candidate.target_role_key as role_key
-            from tmp_finance_role_consolidation_candidate_roles candidate
-            left join tmp_finance_role_consolidation_safe_roles safe_role
-              on safe_role.user_id = candidate.user_id
-             and safe_role.role_key = candidate.target_role_key
-            where candidate.user_id = affected.user_id
-              and safe_role.role_key is null
-            order by role_key
-        ) ordered
-    ), json_array()),
-    case when exists (
-        select 1
-        from tmp_finance_role_consolidation_candidate_roles candidate
-        left join tmp_finance_role_consolidation_safe_roles safe_role
-          on safe_role.user_id = candidate.user_id
-         and safe_role.role_key = candidate.target_role_key
-        where candidate.user_id = affected.user_id
-          and safe_role.role_key is null
-    ) then 'APPROVAL_REQUIRED' else 'MIGRATED' end,
-    case when exists (
-        select 1
-        from tmp_finance_role_consolidation_candidate_roles candidate
-        left join tmp_finance_role_consolidation_safe_roles safe_role
-          on safe_role.user_id = candidate.user_id
-         and safe_role.role_key = candidate.target_role_key
-        where candidate.user_id = affected.user_id
-          and safe_role.role_key is null
-    ) then 'OPEN' else 'NOT_REQUIRED' end,
-    account.status,
-    account.identity_type,
-    account.security_token_version,
-    account.security_token_version + 1,
-    current_user(),
-    uuid(),
-    current_timestamp(6)
-from tmp_finance_role_consolidation_affected_users affected
-join users account on account.id = affected.user_id;
+    evidence.user_id,
+    evidence.source_role_keys,
+    evidence.role_mapping_json,
+    evidence.previous_role_keys,
+    evidence.proposed_role_keys,
+    evidence.applied_role_keys,
+    evidence.previous_permissions,
+    evidence.applied_permissions,
+    evidence.retained_permissions,
+    evidence.removed_permissions,
+    evidence.additional_permissions,
+    evidence.approval_required_role_keys,
+    evidence.migration_outcome,
+    evidence.review_status_at_capture,
+    evidence.account_status,
+    evidence.identity_type,
+    evidence.previous_security_token_version,
+    evidence.resulting_security_token_version,
+    evidence.database_actor,
+    evidence.audit_operation_id,
+    evidence.completed_at
+from tmp_finance_role_consolidation_impact_snapshot evidence;
 
 insert ignore into audit_log_entries (
     actor_user_id, action, target_type, target_id, reason, operation_id, metadata_json, created_at
@@ -493,22 +553,18 @@ where role.role_key = 'FINANCE_OFFICER'
       or role.description <>
           'Review deposits and withdrawals, record and verify deposit evidence, prepare transactions, investigate wallet activity, review claims, and view financial reports.'
       or exists (
-          select 1
-          from staff_role_permissions existing
-          left join tmp_finance_role_consolidation_target_permissions target
-            on target.role_key = 'FINANCE_OFFICER'
-           and target.permission_key = existing.permission_key
-          where existing.role_key = 'FINANCE_OFFICER'
-            and target.permission_key is null
-      )
-      or exists (
-          select 1
-          from tmp_finance_role_consolidation_target_permissions target
-          left join staff_role_permissions existing
-            on existing.role_key = target.role_key
-           and existing.permission_key = target.permission_key
-          where target.role_key = 'FINANCE_OFFICER'
-            and existing.permission_key is null
+          select permission.permission_key
+          from (
+              select existing.permission_key, 'CURRENT' as source
+              from staff_role_permissions existing
+              where existing.role_key = 'FINANCE_OFFICER'
+              union all
+              select target.permission_key, 'TARGET' as source
+              from tmp_finance_role_consolidation_target_permissions target
+              where target.role_key = 'FINANCE_OFFICER'
+          ) permission
+          group by permission.permission_key
+          having count(distinct permission.source) = 1
       )
   );
 
