@@ -1,4 +1,4 @@
-create table staff_ledger_permission_grant_history (
+create table if not exists staff_ledger_permission_grant_history (
     migration_version varchar(12) not null,
     user_id bigint not null,
     permission_key varchar(80) not null,
@@ -25,7 +25,7 @@ before delete on staff_ledger_permission_grant_history
 for each row
 signal sqlstate '45000' set message_text = 'Retired ledger permission grant history is immutable';
 
-create table staff_ledger_permission_consolidation_impact (
+create table if not exists staff_ledger_permission_consolidation_impact (
     migration_version varchar(12) not null,
     user_id bigint not null,
     previous_role_keys json not null,
@@ -107,6 +107,44 @@ create temporary table tmp_v167_removed_permissions (
     primary key (user_id, permission_key)
 ) engine=InnoDB;
 
+drop temporary table if exists tmp_v167_affected_role_users;
+create temporary table tmp_v167_affected_role_users (
+    user_id bigint not null primary key
+) engine=InnoDB;
+
+drop temporary table if exists tmp_v167_affected_direct_users;
+create temporary table tmp_v167_affected_direct_users (
+    user_id bigint not null primary key
+) engine=InnoDB;
+
+drop temporary table if exists tmp_v167_direct_permissions_review;
+create temporary table tmp_v167_direct_permissions_review (
+    user_id bigint not null,
+    permission_key varchar(80) not null,
+    primary key (user_id, permission_key)
+) engine=InnoDB;
+
+drop temporary table if exists tmp_v167_resulting_permissions_review;
+create temporary table tmp_v167_resulting_permissions_review (
+    user_id bigint not null,
+    permission_key varchar(80) not null,
+    primary key (user_id, permission_key)
+) engine=InnoDB;
+
+drop temporary table if exists tmp_v167_direct_permissions_flag;
+create temporary table tmp_v167_direct_permissions_flag (
+    user_id bigint not null,
+    permission_key varchar(80) not null,
+    primary key (user_id, permission_key)
+) engine=InnoDB;
+
+drop temporary table if exists tmp_v167_resulting_permissions_flag;
+create temporary table tmp_v167_resulting_permissions_flag (
+    user_id bigint not null,
+    permission_key varchar(80) not null,
+    primary key (user_id, permission_key)
+) engine=InnoDB;
+
 start transaction;
 
 select role_key
@@ -139,6 +177,12 @@ where request.status = 'PENDING'
       ))
   );
 
+insert ignore into tmp_v167_affected_role_users (user_id)
+select user_id from tmp_v167_affected_users;
+
+insert ignore into tmp_v167_affected_direct_users (user_id)
+select user_id from tmp_v167_affected_users;
+
 select account.id
 from users account
 join tmp_v167_affected_users affected on affected.user_id = account.id
@@ -152,13 +196,13 @@ join tmp_v167_affected_users affected on affected.user_id = assignment.user_id;
 insert ignore into tmp_v167_previous_permissions (user_id, permission_key)
 select assignment.user_id, role_permission.permission_key
 from user_staff_roles assignment
-join tmp_v167_affected_users affected on affected.user_id = assignment.user_id
+join tmp_v167_affected_role_users affected on affected.user_id = assignment.user_id
 join staff_roles role on role.role_key = assignment.role_key and role.active = true
 join staff_role_permissions role_permission on role_permission.role_key = role.role_key
 union
 select direct_grant.user_id, direct_grant.permission_key
 from user_staff_permission_grants direct_grant
-join tmp_v167_affected_users affected on affected.user_id = direct_grant.user_id;
+join tmp_v167_affected_direct_users affected on affected.user_id = direct_grant.user_id;
 
 insert ignore into tmp_v167_direct_permissions (user_id, permission_key)
 select direct_grant.user_id, direct_grant.permission_key
@@ -216,6 +260,18 @@ left join tmp_v167_resulting_permissions resulting
     on resulting.user_id = previous.user_id
    and resulting.permission_key = previous.permission_key
 where resulting.permission_key is null;
+
+insert ignore into tmp_v167_direct_permissions_review (user_id, permission_key)
+select user_id, permission_key from tmp_v167_direct_permissions;
+
+insert ignore into tmp_v167_resulting_permissions_review (user_id, permission_key)
+select user_id, permission_key from tmp_v167_resulting_permissions;
+
+insert ignore into tmp_v167_direct_permissions_flag (user_id, permission_key)
+select user_id, permission_key from tmp_v167_direct_permissions;
+
+insert ignore into tmp_v167_resulting_permissions_flag (user_id, permission_key)
+select user_id, permission_key from tmp_v167_resulting_permissions;
 
 insert into staff_ledger_permission_consolidation_impact (
     migration_version, user_id, previous_role_keys, resulting_role_keys,
@@ -292,8 +348,8 @@ select
     ), json_array()),
     exists (
         select 1
-        from tmp_v167_direct_permissions direct_permission
-        left join tmp_v167_resulting_permissions resulting
+        from tmp_v167_direct_permissions_flag direct_permission
+        left join tmp_v167_resulting_permissions_flag resulting
             on resulting.user_id = direct_permission.user_id
            and resulting.permission_key = direct_permission.permission_key
         where direct_permission.user_id = affected.user_id
@@ -309,8 +365,8 @@ select
     case
       when exists (
             select 1
-            from tmp_v167_direct_permissions direct_permission
-            left join tmp_v167_resulting_permissions resulting
+            from tmp_v167_direct_permissions_review direct_permission
+            left join tmp_v167_resulting_permissions_review resulting
                 on resulting.user_id = direct_permission.user_id
                and resulting.permission_key = direct_permission.permission_key
             where direct_permission.user_id = affected.user_id

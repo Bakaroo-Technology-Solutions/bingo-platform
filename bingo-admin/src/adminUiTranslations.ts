@@ -4,6 +4,8 @@ export const adminUiTranslations = {
   "Game Operator": "የጨዋታ ኦፕሬተር",
   "Finance Officer": "የፋይናንስ ኃላፊ",
   "Finance Manager": "የፋይናንስ ሥራ አስኪያጅ",
+  "Review deposits and withdrawals, record and verify deposit evidence, prepare transactions, investigate wallet activity, review claims, and view financial reports and the ledger. Exceptional ledger backfill access is separately approved.": "ተቀማጮችንና የገንዘብ ማውጣቶችን ይገምግሙ፣ የተቀማጭ ማስረጃን ይመዝግቡና ያረጋግጡ፣ ግብይቶችን ያዘጋጁ፣ የዋሌት እንቅስቃሴን ይመርምሩ፣ የይገባኛል ጥያቄዎችን ይገምግሙ፣ የፋይናንስ ሪፖርቶችንና ሌጀሩን ይመልከቱ። ልዩ የሌጀር መሙያ መዳረሻ በተለየ ሁኔታ ይፈቀዳል።",
+  "Independently approve financial transactions and claims, manage financial policies, and review reports and the ledger. Ledger backfill approval requires separately approved exceptional access.": "የፋይናንስ ግብይቶችንና የይገባኛል ጥያቄዎችን በገለልተኛነት ያጽድቁ፣ የፋይናንስ ፖሊሲዎችን ያስተዳድሩ፣ ሪፖርቶችንና ሌጀሩን ይገምግሙ። የሌጀር መሙያ ማጽደቅ በተለየ ሁኔታ የተፈቀደ ልዩ መዳረሻ ይጠይቃል።",
   "Review financial records, verify and prepare transactions, investigate ledger discrepancies, prepare ledger backfill plans, and execute independently approved plans.": "የፋይናንስ መዝገቦችን ይገምግሙ፣ ግብይቶችን ያረጋግጡና ለማጽደቅ ያዘጋጁ፣ የሌጀር ልዩነቶችን ይመርምሩ፣ የሌጀር መሙያ ዕቅዶችን ያዘጋጁ እና በገለልተኛነት የጸደቁ ዕቅዶችን ያስፈጽሙ።",
   "Review financial controls and discrepancies, independently approve ledger backfill plans, approve financial transactions, and review financial audit history.": "የፋይናንስ ቁጥጥሮችንና ልዩነቶችን ይገምግሙ፣ የሌጀር መሙያ ዕቅዶችን በገለልተኛነት ያጽድቁ፣ የፋይናንስ ግብይቶችን ያጽድቁ እና የፋይናንስ ኦዲት ታሪክን ይገምግሙ።",
   "Read-only access to financial ledgers, reconciliation results, and audit history.": "የፋይናንስ ሌጀሮችን፣ የማስታረቅ ውጤቶችን እና የኦዲት ታሪክን በንባብ ብቻ ይመልከቱ።",
