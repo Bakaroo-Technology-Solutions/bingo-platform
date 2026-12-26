@@ -261,6 +261,7 @@
   "sessionStatusLabel": "ኩነታት ክፍለ ጊዜ",
   "ticketCountLabel": "ቲኬታት",
   "drawCountLabel": "ጻውዒታት",
+  "bingoClaimWindowTimeLeft": "BINGO ንምጽዋዕ ዝተረፈ ግዜ",
   "registeredCardsLabel": "ዝተመዝገቡ ካርድታት",
   "bonusLabel": "ቦነስ",
   "drawnCountLabel": "ዝተጸውዑ",
@@ -635,7 +636,7 @@
   "privateSectionSettings": "ቅንብራት ጸወታ",
   "privateRulesFromRoom": "ካብቲ ዝተመርጸ ክፍሊ ዝወረሰ",
   "privateTicketPrice": "ዋጋ ቲኬት",
-  "privateMaximumPlayers": "ዝለዓለ ቁጽሪ ተጻወትቲ",
+  "privateMaximumPlayers": "ዓቕሚ",
   "privateTicketsPerPlayer": "ቲኬታት ንነፍሲ ወከፍ ተጻዋታይ",
   "privateWinningPatterns": "ቅርጽታት ዓወት",
   "privatePatternPreviewButton": "ቅርጺ ዓወት ርአ",
@@ -651,22 +652,21 @@
   "privateManualStartMode": "ኣካያዲ ብኢዱ ይጅምር",
   "privateManualStartHelp": "ክልተ ተጻወትቲ ቲኬት ምስ ዝህልዎም ኣካያዲ ድሉው ምስ ኮነ ይጅምር።",
   "privateConfigurationSummary": "ጽማቕ ጸወታ",
-  "privateConfigurationSummaryText": "ክሳብ {players} ተጻወትቲ · {tickets} ቲኬታት ንነፍሲ ወከፍ · {price} ETB ንሓደ ቲኬት።",
+  "privateConfigurationSummaryText": "ዝለዓለ {totalTickets} ቲኬታት · {ticketsPerPlayer} ንነፍሲ ወከፍ ተጻዋታይ · {price} ETB ንሓደ ቲኬት።",
   "@privateConfigurationSummaryText": {
     "placeholders": {
       "price": { "type": "String" },
-      "players": { "type": "int" },
-      "tickets": { "type": "int" }
+      "totalTickets": { "type": "int" },
+      "ticketsPerPlayer": { "type": "int" }
     }
   },
-  "privatePayoutPolicySummary": "ገንዘብ ኣሸናፊ ካብ ሽያጥ ቲኬት {percentage}% ኣይሓልፍን። እንተወሓደ {fee} ETB፣ ምስ ዝድለ ተቐማጢ ጸወታ፣ ንመድረኽ ይተርፍ።",
-  "@privatePayoutPolicySummary": {
+  "privatePayoutPolicySummary": "ገንዘብ ሽልማት ብሽያጥ ቲኬትን ሕግታት ጸወታን ብኣውቶማቲክ ይሕሰብ።",
+  "privateTicketPriceTooLow": "ዋጋ ቲኬት እንተወሓደ {minimum} ETB ግበሮ።",
+  "@privateTicketPriceTooLow": {
     "placeholders": {
-      "percentage": { "type": "String" },
-      "fee": { "type": "String" }
+      "minimum": { "type": "String" }
     }
   },
-  "privateTicketPriceTooLow": "ዋጋ ቲኬት ንናይ ሕጂ ክፍሊትን ዝተሓተ ክፍሊት መድረኽን ኣዝዩ ትሑት እዩ።",
   "privateInvalidTicketPrice": "ክሳብ ክልተ ዓስራይ ቦታ ዘለዎ ዋጋ ቲኬት ኣእቱ።",
   "privateInviteesRequired": "እንተወሓደ ሓደ ዝተዓደመ ተጻዋታይ ኣእቱ።",
   "privateInviteesExceedCapacity": "ቁጽሪ ዝተዓደሙ ተጻወትቲ ካብ ዝለዓለ ቁጽሪ ተጻወትቲ ክንእስ ኣለዎ።",

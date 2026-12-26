@@ -1375,7 +1375,15 @@ public class BingoGameService {
         // Preserve a valid request that reached the server before the draw
         // transaction closed the session while this claim waited on its lock.
         if (!requestReceivedAt.isAfter(session.getEndedAt())) return true;
-        if (!session.isAllowMultipleWinnersPerPrize() || existingClaims.isEmpty()) return false;
+        int claimWindowSeconds = session.getClaimWindowSeconds() == null
+                ? session.getDrawIntervalSeconds()
+                : Math.toIntExact(Math.min(Integer.MAX_VALUE, session.getClaimWindowSeconds()));
+        if (requestReceivedAt.isAfter(session.getEndedAt().plusSeconds(claimWindowSeconds))) return false;
+        // Give all players the configured grace period to submit the first
+        // valid claim after ball 75. Once a single-winner prize is claimed,
+        // its existing winner check below prevents another ticket from taking it.
+        if (existingClaims.isEmpty()) return true;
+        if (!session.isAllowMultipleWinnersPerPrize()) return false;
         boolean sameBallPeerExists = existingClaims.stream()
                 .filter(claim -> !claim.getTicket().getId().equals(ticketId))
                 .anyMatch(claim -> {
@@ -1385,11 +1393,7 @@ public class BingoGameService {
                     return existingSequence == winningSequence;
                 });
         if (!sameBallPeerExists) return false;
-
-        int tieClaimWindowSeconds = session.getClaimWindowSeconds() == null
-                ? session.getDrawIntervalSeconds()
-                : Math.toIntExact(Math.min(Integer.MAX_VALUE, session.getClaimWindowSeconds()));
-        return !requestReceivedAt.isAfter(session.getEndedAt().plusSeconds(tieClaimWindowSeconds));
+        return true;
     }
 
     public int submitAutomaticWinClaimsForSweep() {

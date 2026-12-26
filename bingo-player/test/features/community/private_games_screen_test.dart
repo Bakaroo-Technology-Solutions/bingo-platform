@@ -295,6 +295,7 @@ class _RecordingCommunityRepository extends CommunityRepository {
       const PrivateGamePolicy(
         winnerPayoutPercentage: 80,
         minimumPlatformFee: 5,
+        minimumTicketPrice: 7.25,
       );
 
   @override

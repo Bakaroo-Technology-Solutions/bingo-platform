@@ -25,6 +25,7 @@ const activePolicy = {
   periodicPauseEnabled: true,
   callsBetweenPauses: 10,
   periodicPauseIntervalSeconds: 20,
+  claimWindowSeconds: 30,
   effectiveAt: "1970-01-01T00:00:00Z",
   status: "ACTIVE" as const,
   reason: "Migration default",
@@ -94,6 +95,7 @@ describe("GameDrawSettingsPage", () => {
         periodicPauseEnabled: true,
         callsBetweenPauses: 10,
         periodicPauseIntervalSeconds: 20,
+        claimWindowSeconds: 30,
         reason: "Improve game pacing",
       }),
     ));

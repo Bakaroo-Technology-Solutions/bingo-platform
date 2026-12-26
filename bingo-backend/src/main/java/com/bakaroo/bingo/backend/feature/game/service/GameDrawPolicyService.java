@@ -33,7 +33,7 @@ public class GameDrawPolicyService {
     private static final String POLICY_PATH = "/api/v1/admin/game-policy/draw/versions";
     private static final String POLICY_SELECT = """
             select p.policy_version, p.standard_interval_seconds, p.periodic_pause_enabled,
-                   p.calls_between_pauses, p.periodic_pause_interval_seconds, p.effective_at,
+                   p.calls_between_pauses, p.periodic_pause_interval_seconds, p.claim_window_seconds, p.effective_at,
                    p.status, p.reason, p.created_by_user_id, creator.display_name as created_by_display_name,
                    p.created_at, p.activated_by_user_id, activator.display_name as activated_by_display_name,
                    p.activated_at, p.status_changed_by_user_id,
@@ -123,16 +123,17 @@ public class GameDrawPolicyService {
                             """
                             insert into game_draw_policy_versions (
                                 policy_version, standard_interval_seconds, periodic_pause_enabled,
-                                calls_between_pauses, periodic_pause_interval_seconds, effective_at,
+                                calls_between_pauses, periodic_pause_interval_seconds, claim_window_seconds, effective_at,
                                 status, reason, created_by_user_id, created_at, status_changed_by_user_id,
                                 status_changed_at
-                            ) values (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)
+                            ) values (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)
                             """,
                             version,
                             request.standardIntervalSeconds(),
                             request.periodicPauseEnabled(),
                             request.callsBetweenPauses(),
                             request.periodicPauseIntervalSeconds(),
+                            request.claimWindowSeconds(),
                             Timestamp.from(request.effectiveAt()),
                             request.reason().trim(),
                             actor.getId(),
@@ -145,6 +146,7 @@ public class GameDrawPolicyService {
                     metadata.put("periodicPauseEnabled", request.periodicPauseEnabled());
                     metadata.put("callsBetweenPauses", request.callsBetweenPauses());
                     metadata.put("periodicPauseIntervalSeconds", request.periodicPauseIntervalSeconds());
+                    metadata.put("claimWindowSeconds", request.claimWindowSeconds());
                     metadata.put("effectiveAt", request.effectiveAt().toString());
                     metadata.put("status", "DRAFT");
                     audit.record(
@@ -191,6 +193,7 @@ public class GameDrawPolicyService {
         session.setPeriodicPauseEnabled(policy.periodicPauseEnabled());
         session.setCallsBetweenPauses(policy.callsBetweenPauses());
         session.setPeriodicPauseIntervalSeconds(policy.periodicPauseIntervalSeconds());
+        session.setClaimWindowSeconds((long) policy.claimWindowSeconds());
     }
 
     private GameDrawPolicyVersionResponse activateDraft(User actor, long version, String operationId) {
@@ -252,6 +255,7 @@ public class GameDrawPolicyService {
         metadata.put("periodicPauseEnabled", draft.periodicPauseEnabled());
         metadata.put("callsBetweenPauses", draft.callsBetweenPauses());
         metadata.put("periodicPauseIntervalSeconds", draft.periodicPauseIntervalSeconds());
+        metadata.put("claimWindowSeconds", draft.claimWindowSeconds());
         audit.record(
                 actor,
                 "ACTIVATE_GAME_DRAW_POLICY",
@@ -367,6 +371,13 @@ public class GameDrawPolicyService {
                     + validationBounds.minimumPauseIntervalSeconds() + " and "
                     + validationBounds.maximumPauseIntervalSeconds() + " seconds");
         }
+        if (request.claimWindowSeconds() == null
+                || request.claimWindowSeconds() < validationBounds.minimumClaimWindowSeconds()
+                || request.claimWindowSeconds() > validationBounds.maximumClaimWindowSeconds()) {
+            errors.add("Final BINGO claim window must be between "
+                    + validationBounds.minimumClaimWindowSeconds() + " and "
+                    + validationBounds.maximumClaimWindowSeconds() + " seconds");
+        }
         if (request.effectiveAt() == null || request.effectiveAt().isBefore(now)) {
             errors.add("Effective time must be now or in the future");
         }
@@ -408,6 +419,7 @@ public class GameDrawPolicyService {
                 resultSet.getBoolean("periodic_pause_enabled"),
                 resultSet.getInt("calls_between_pauses"),
                 resultSet.getInt("periodic_pause_interval_seconds"),
+                resultSet.getInt("claim_window_seconds"),
                 resultSet.getTimestamp("effective_at").toInstant(),
                 resultSet.getString("status"),
                 resultSet.getString("reason"),

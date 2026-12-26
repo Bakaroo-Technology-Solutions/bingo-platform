@@ -1128,6 +1128,20 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         completedBoard != null &&
         completedBoard.winningTickets.isEmpty &&
         completedBoard.winningPatterns.isEmpty;
+    final hasAcceptedPlayerClaim = state.claimRecords.any(
+      (claim) => claim.playerInitiated && claim.serverValidationPassed,
+    );
+    final claimDeadline =
+        session?.state.toUpperCase() == 'CLOSED' &&
+            displayedDraws.length >= 75 &&
+            !hasAcceptedPlayerClaim &&
+            session?.endedAt != null &&
+            session?.claimWindowSeconds != null &&
+            session!.claimWindowSeconds! > 0
+        ? session.endedAt!.add(
+            Duration(seconds: session.claimWindowSeconds!),
+          )
+        : null;
     final calledNumbers = displayedDraws
         .map((draw) => draw.numberDrawn)
         .toList(growable: false);
@@ -1245,6 +1259,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                 .toSet(),
             missedCallCount: missedCalls,
             completed: widget.completed,
+            claimDeadline: claimDeadline,
             isWinner: widget.completed
                 ? (completedBoard?.winningTickets.isNotEmpty ?? false)
                 : state.claimRecords.any(

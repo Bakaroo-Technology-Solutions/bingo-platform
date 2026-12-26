@@ -260,6 +260,7 @@
   "sessionStatusLabel": "Session status",
   "ticketCountLabel": "Tickets",
   "drawCountLabel": "Draws",
+  "bingoClaimWindowTimeLeft": "Time left to call BINGO",
   "registeredCardsLabel": "Registered cards",
   "bonusLabel": "Bonus",
   "drawnCountLabel": "Drawn",
@@ -686,7 +687,7 @@
   "privateSectionSettings": "Game settings",
   "privateRulesFromRoom": "Inherited from selected room",
   "privateTicketPrice": "Ticket price",
-  "privateMaximumPlayers": "Maximum players",
+  "privateMaximumPlayers": "Capacity",
   "privateTicketsPerPlayer": "Tickets per player",
   "privateWinningPatterns": "Winning patterns",
   "privatePatternPreviewButton": "Preview pattern",
@@ -702,22 +703,21 @@
   "privateManualStartMode": "Host starts manually",
   "privateManualStartHelp": "The host starts the game when ready, after at least two players have tickets.",
   "privateConfigurationSummary": "Game summary",
-  "privateConfigurationSummaryText": "Up to {players} players · {tickets} tickets each · {price} ETB per ticket.",
+  "privateConfigurationSummaryText": "Maximum {totalTickets} tickets · {ticketsPerPlayer} per player · {price} ETB each.",
   "@privateConfigurationSummaryText": {
     "placeholders": {
       "price": { "type": "String" },
-      "players": { "type": "int" },
-      "tickets": { "type": "int" }
+      "totalTickets": { "type": "int" },
+      "ticketsPerPlayer": { "type": "int" }
     }
   },
-  "privatePayoutPolicySummary": "Winner pool is capped at {percentage}% of ticket sales. At least {fee} ETB, plus required game reserves, is retained by the platform.",
-  "@privatePayoutPolicySummary": {
+  "privatePayoutPolicySummary": "The prize pool is calculated automatically from ticket sales and game rules.",
+  "privateTicketPriceTooLow": "Set the ticket price to at least {minimum} ETB.",
+  "@privateTicketPriceTooLow": {
     "placeholders": {
-      "percentage": { "type": "String" },
-      "fee": { "type": "String" }
+      "minimum": { "type": "String" }
     }
   },
-  "privateTicketPriceTooLow": "Ticket price is too low for the current payout and minimum platform fee.",
   "privateInvalidTicketPrice": "Enter a ticket price with up to two decimal places.",
   "privateInviteesRequired": "Add at least one invited player.",
   "privateInviteesExceedCapacity": "The invited player count must be below the maximum player count.",

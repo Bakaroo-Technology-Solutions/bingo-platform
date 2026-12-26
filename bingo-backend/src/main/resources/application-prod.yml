@@ -41,10 +41,10 @@ logging:
   file:
     name: ${LOG_FILE:/opt/bingo/logs/bingo-backend.log}
   level:
-    root: ${LOG_LEVEL_ROOT:INFO}
-    com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:INFO}
-    org.hibernate.SQL: ${LOG_LEVEL_HIBERNATE_SQL:OFF}
-    org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_HIBERNATE_BIND:OFF}
+    root: ${LOG_LEVEL_ROOT:ERROR}
+    com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:${LOG_LEVEL_ROOT:ERROR}}
+    org.hibernate.SQL: OFF
+    org.hibernate.orm.jdbc.bind: OFF
     org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
   structured:
     format:

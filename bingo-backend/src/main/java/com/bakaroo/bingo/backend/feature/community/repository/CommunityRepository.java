@@ -324,6 +324,14 @@ public class CommunityRepository {
         "select count(*) from bingo_tickets where session_id=?", Long.class, session);
   }
 
+  public long playerTicketCount(Long session, Long player) {
+    return jdbc.queryForObject(
+        "select count(*) from bingo_tickets where session_id=? and owner_id=?",
+        Long.class,
+        session,
+        player);
+  }
+
   public record Progress(int sessions, int rooms, int wins) {}
 
   public Progress progress(Long player, Instant from, Instant until) {

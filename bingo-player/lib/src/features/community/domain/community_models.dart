@@ -198,15 +198,21 @@ class PrivateGamePolicy {
   const PrivateGamePolicy({
     required this.winnerPayoutPercentage,
     required this.minimumPlatformFee,
+    required this.minimumTicketPrice,
   });
 
   final double winnerPayoutPercentage;
   final double minimumPlatformFee;
+  final double minimumTicketPrice;
 
   factory PrivateGamePolicy.fromJson(Map<String, dynamic> j) =>
       PrivateGamePolicy(
         winnerPayoutPercentage: (j['winnerPayoutPercentage'] as num).toDouble(),
         minimumPlatformFee: (j['minimumPlatformFee'] as num).toDouble(),
+        // Older backend deployments do not return this field yet. Those
+        // deployments also do not enforce the newer minimum-price rule, so
+        // keep the create form usable while the backend is being rolled out.
+        minimumTicketPrice: (j['minimumTicketPrice'] as num?)?.toDouble() ?? 0.01,
       );
 }
 
