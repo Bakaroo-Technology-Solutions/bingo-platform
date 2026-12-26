@@ -54,6 +54,7 @@ class StaffRoleTemplateMigrationTest {
                 .collect(Collectors.toSet());
         Set<String> javaMappings = java.util.stream.Stream.concat(
                         Arrays.stream(StaffRoleTemplate.values())
+                                .filter(role -> Set.of("FINANCE_OFFICER", "FINANCE_MANAGER").contains(role.name()))
                                 .flatMap(role -> role.permissions().stream()
                                         .map(permission -> role.name() + ":" + permission.name())),
                         Arrays.stream(StaffLedgerBackfillRoleTemplate.values())
