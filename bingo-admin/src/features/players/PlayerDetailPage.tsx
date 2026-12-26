@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   ButtonBase,
@@ -16,10 +17,12 @@ import {
   Grid,
   MenuItem,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Link as RouterLink } from "react-router-dom";
 import {
   playerDetail,
@@ -130,11 +133,16 @@ function PlayerActivityCard({
 
 export function PlayerDetailPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
   const { playerId } = useParams();
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
+  const playerSections = ["player-activity", "player-wallet", "player-account"] as const;
+  const activePlayerSection = playerSections.includes(
+    location.hash.slice(1) as (typeof playerSections)[number],
+  ) ? location.hash.slice(1) : "player-activity";
   const session = useSession();
   const canViewWalletAdjustments = hasPermission(
     session?.user,
@@ -349,69 +357,129 @@ export function PlayerDetailPage() {
 
   return (
     <Stack spacing={2}>
-      <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
-        gap={2}
-        flexWrap="wrap"
-      >
-        <div>
-          <Box sx={{ mb: 1 }}>{backButton}</Box>
+      <Box sx={{ mb: -0.5 }}>{backButton}</Box>
+      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 3 }, "&:last-child": { pb: { xs: 2, sm: 3 } } }}>
           <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            flexWrap="wrap"
+            direction={{ xs: "column", md: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", md: "center" }}
+            gap={2.5}
           >
-            <Typography variant="h4">{player.displayName}</Typography>
-            <AdminStatusChip
-              status={player.status}
-              label={translateAdminStatus(player.status, t)}
-              size="small"
-            />
+            <Stack direction="row" spacing={2} alignItems="center" minWidth={0}>
+              <Avatar
+                aria-hidden="true"
+                sx={{
+                  width: 56,
+                  height: 56,
+                  fontSize: "1.15rem",
+                  fontWeight: 700,
+                  bgcolor: "primary.main",
+                }}
+              >
+                {player.displayName
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part.charAt(0))
+                  .join("")
+                  .toLocaleUpperCase() || t("P")}
+              </Avatar>
+              <Stack spacing={0.75} minWidth={0}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                  <Typography variant="h4" component="h1" sx={{ fontSize: { xs: "1.65rem", sm: "2rem" } }}>
+                    {player.displayName}
+                  </Typography>
+                  <AdminStatusChip
+                    status={player.status}
+                    label={translateAdminStatus(player.status, t)}
+                    size="small"
+                  />
+                </Stack>
+                <Typography color="text.secondary" variant="body2">
+                  {t("Player #")}{player.id} {t("·")} {player.normalizedPhone}
+                </Typography>
+                <Typography color="text.secondary" variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                  {player.email ?? t("No email provided")}
+                </Typography>
+              </Stack>
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} flexShrink={0}>
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  if (!allowedNextStatus) return;
+                  statusMutation.reset();
+                  setNextStatus(allowedNextStatus);
+                  setStatusReason("");
+                  setStatusDialogOpen(true);
+                }}
+                disabled={!player.roles.includes("PLAYER") || !allowedNextStatus}
+              >
+                {t("Change account status")}
+              </Button>
+              <Button
+                variant="contained"
+                onClick={() => {
+                  adjustmentMutation.reset();
+                  setDraft({ ...emptyDraft, currency: player.walletCurrency ?? "ETB" });
+                }}
+                disabled={
+                  !canRequestWalletAdjustments ||
+                  !player.roles.includes("PLAYER") ||
+                  adjustmentOutcomeUnknown
+                }
+              >
+                {t("Adjust wallet")}
+              </Button>
+            </Stack>
           </Stack>
-          <Typography color="text.secondary">
-            {t("Player #")}
-            {player.id} {t("·")} {player.normalizedPhone} {t("·")}{" "}
-            {player.email ?? t("No email provided")}
-          </Typography>
-        </div>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              if (!allowedNextStatus) return;
-              statusMutation.reset();
-              setNextStatus(allowedNextStatus);
-              setStatusReason("");
-              setStatusDialogOpen(true);
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(2, minmax(180px, 220px))" },
+              gap: 1,
+              mt: 2.5,
             }}
-            disabled={
-              !player.roles.includes("PLAYER") || !allowedNextStatus
-            }
           >
-            {t("Change account status")}
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              adjustmentMutation.reset();
-              setDraft({
-                ...emptyDraft,
-                currency: player.walletCurrency ?? "ETB",
-              });
-            }}
-            disabled={
-              !canRequestWalletAdjustments ||
-              !player.roles.includes("PLAYER") ||
-              adjustmentOutcomeUnknown
-            }
-          >
-            {t("Adjust wallet")}
-          </Button>
-        </Stack>
-      </Box>
+            <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+              <Typography variant="caption" color="text.secondary">{t("Available cash")}</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {player.walletAvailableBalance == null
+                  ? t("No wallet")
+                  : formatCurrency(player.walletAvailableBalance, player.walletCurrency)}
+              </Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+              <Typography variant="caption" color="text.secondary">{t("Promotional balance")}</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {player.walletPromotionalBalance == null
+                  ? t("No wallet")
+                  : formatCurrency(player.walletPromotionalBalance, player.walletCurrency)}
+              </Typography>
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+
+      <Tabs
+        value={activePlayerSection}
+        onChange={(_event, value: string) => {
+          navigate(
+            { pathname: location.pathname, search: location.search, hash: `#${value}` },
+            { replace: true },
+          );
+        }}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        aria-label={t("Player sections")}
+        sx={{ borderBottom: 1, borderColor: "divider" }}
+      >
+        <Tab id="player-tab-activity" aria-controls="player-activity" value="player-activity" label={t("Activity")} />
+        <Tab id="player-tab-wallet" aria-controls="player-wallet" value="player-wallet" label={t("Wallet & adjustments")} />
+        <Tab id="player-tab-account" aria-controls="player-account" value="player-account" label={t("Account details")} />
+      </Tabs>
 
       {statusMutation.isError ? (
         <Alert severity="error" onClose={() => statusMutation.reset()}>
@@ -455,6 +523,12 @@ export function PlayerDetailPage() {
         </Alert>
       ) : null}
 
+      <Box
+        id="player-activity"
+        role="tabpanel"
+        aria-labelledby="player-tab-activity"
+        hidden={activePlayerSection !== "player-activity"}
+      >
       <Box component="section" aria-labelledby="player-activity-heading">
         <Typography
           id="player-activity-heading"
@@ -513,7 +587,14 @@ export function PlayerDetailPage() {
           />
         </Box>
       </Box>
+      </Box>
 
+      <Box
+        id="player-wallet"
+        role="tabpanel"
+        aria-labelledby="player-tab-wallet"
+        hidden={activePlayerSection !== "player-wallet"}
+      >
       <Box component="section" aria-labelledby="player-wallet-heading">
         <Typography
           id="player-wallet-heading"
@@ -695,11 +776,20 @@ export function PlayerDetailPage() {
           </Grid> : null}
         </Grid>
       </Box>
+      </Box>
 
-      <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+      <Card
+        id="player-account"
+        role="tabpanel"
+        aria-labelledby="player-tab-account"
+        hidden={activePlayerSection !== "player-account"}
+        sx={{ border: "1px solid", borderColor: "divider" }}
+      >
         <CardContent>
           <Stack spacing={2}>
-            <Typography variant="h6">{t("Account details")}</Typography>
+            <Typography id="player-account-heading" variant="h6" component="h2">
+              {t("Account details")}
+            </Typography>
             <Grid container spacing={2}>
               <Grid item xs={12} sm={6} md={4}>
                 <Typography variant="overline" color="text.secondary">

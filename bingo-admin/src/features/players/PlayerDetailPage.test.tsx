@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,12 +130,23 @@ describe("PlayerDetailPage", () => {
   });
 
   it("shows player contact, status, wallet balances, and activity totals", async () => {
+    const user = userEvent.setup();
     render(<PlayerDetailPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("player6@example.test")).toBeInTheDocument();
-    expect(screen.getByText("125.00 ETB")).toBeInTheDocument();
-    expect(screen.getByText("20.00 ETB")).toBeInTheDocument();
-    expect(screen.getByText("19")).toBeInTheDocument();
+    expect(await screen.findByText("Player Six")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Account details" }));
+    const accountPanel = screen.getByRole("tabpanel", { name: "Account details" });
+    expect(within(accountPanel).getByText("player6@example.test")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Wallet & adjustments" }));
+    const walletPanel = screen.getByRole("tabpanel", { name: "Wallet & adjustments" });
+    expect(within(walletPanel).getByText("125.00 ETB")).toBeVisible();
+    expect(within(walletPanel).getByText("20.00 ETB")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    const activityPanel = screen.getByRole("tabpanel", { name: "Activity" });
+    expect(within(activityPanel).getByText("19")).toBeVisible();
     expect(screen.getByText("Player Six")).toBeInTheDocument();
   });
 
@@ -346,6 +357,8 @@ describe("PlayerDetailPage", () => {
     >);
     render(<PlayerDetailPage />, { wrapper: createWrapper });
 
+    await screen.findByText("Player Six");
+    await user.click(screen.getByRole("tab", { name: "Wallet & adjustments" }));
     expect(await screen.findByText("Reason: Correction")).toBeInTheDocument();
     expect(screen.getByText("Supporting reference: CASE-71")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Approve request" }));

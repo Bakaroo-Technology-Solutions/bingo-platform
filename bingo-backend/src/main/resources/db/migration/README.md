@@ -9,12 +9,12 @@ The historical databases then diverged:
 - `production` preserves the release branch's bingo claim migrations at
   V116–V117, then applies the payment gateway migrations at V118–V142.
 
-Both hosted AWS databases and the local `dev` profile use the release branch's
-V116–V117 history, so they use the `production` location. Integration tests use
-the `test` location. Both sequences reach the same schema at V142. Do not
-combine these directories or renumber an applied migration. New migrations
-from V143 onward belong in `common` so all environments share one sequence
-again.
+Hosted AWS databases use the release branch's V116–V117 history and the
+`production` location. The local `dev` profile and integration tests use the
+`test` location, matching the migration history in the local `bingo` schema.
+Both sequences reach the same schema at V142. Do not combine these directories
+or renumber an applied migration. New migrations from V143 onward belong in
+`common` so all environments share one sequence again.
 
 Applied migrations remain immutable. Changes to staff-role permission grants
 belong in a new migration; do not edit an applied migration.

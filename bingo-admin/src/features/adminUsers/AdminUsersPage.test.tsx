@@ -166,7 +166,7 @@ describe("AdminUsersPage", () => {
     expect(
       screen.queryByText("This page manages ADMIN and SUPPORT accounts only."),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Alice Admin" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create admin user" }));
     expect(
@@ -318,7 +318,7 @@ describe("AdminUsersPage", () => {
     render(<AdminUsersPage />, { wrapper: createWrapper() });
 
     expect(await screen.findByText("Alice Admin")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "Review" }));
+    await user.click(await screen.findByRole("link", { name: "Alice Admin" }));
     expect(
       await screen.findByRole("heading", { name: "Review admin user" }),
     ).toBeInTheDocument();
@@ -528,7 +528,7 @@ describe("AdminUsersPage", () => {
 
     const user = userEvent.setup();
     render(<AdminUsersPage />, { wrapper: createWrapper() });
-    await user.click(await screen.findByRole("button", { name: "Review" }));
+    await user.click(await screen.findByRole("link", { name: "Pending Admin" }));
 
     expect(await screen.findByText(/Ready for activation/)).toBeInTheDocument();
     const accountActivity = await screen.findByRole("region", {
@@ -662,7 +662,7 @@ describe("AdminUsersPage", () => {
     expect(await screen.findByText("Support QA")).toBeInTheDocument();
     expect(screen.getByText("System Administrator")).toBeInTheDocument();
     expect(screen.getByText("Customer Support")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Support QA" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /revoke finance/i }),
     ).not.toBeInTheDocument();

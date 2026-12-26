@@ -41,7 +41,7 @@ import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
 import { hasPermission, useSession } from "../../api/session";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
@@ -311,11 +311,6 @@ export function AdminUsersPage() {
   };
 
   const openCreate = () => navigate(`/admin-users/new${location.search}`);
-  const openReview = (user: UserSummaryResponse) =>
-    navigate(`/admin-users/${user.id}${location.search}`, {
-      state: { adminUser: user },
-    });
-
   if (!isEditorPage && usersQuery.isLoading) {
     return (
       <StatusState
@@ -416,14 +411,26 @@ export function AdminUsersPage() {
                     <TableCell>{t("Status")}</TableCell>
                     <TableCell>{t("onboarding.status")}</TableCell>
                     <TableCell>{t("Updated")}</TableCell>
-                    <TableCell align="right">{t("Actions")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {users.map((user) => (
                     <TableRow key={user.id} hover>
                       <TableCell>
-                        <Typography fontWeight={600}>
+                        <Typography
+                          component={RouterLink}
+                          to={`/admin-users/${user.id}${location.search}`}
+                          state={{ adminUser: user }}
+                          fontWeight={600}
+                          sx={{
+                            color: "text.primary",
+                            textDecoration: "none",
+                            "&:hover": {
+                              color: "primary.main",
+                              textDecoration: "underline",
+                            },
+                          }}
+                        >
                           {user.displayName}
                         </Typography>
                       </TableCell>
@@ -457,11 +464,6 @@ export function AdminUsersPage() {
                       </TableCell>
                       <TableCell>
                         {formatEthiopianDateTime(user.updatedAt)}
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button size="small" onClick={() => openReview(user)}>
-                          {t("Review")}
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
