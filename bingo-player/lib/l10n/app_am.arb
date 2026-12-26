@@ -289,6 +289,7 @@
   "sessionStatusLabel": "የሴሽን ሁኔታ",
   "ticketCountLabel": "ቲኬቶች",
   "drawCountLabel": "መዝገቦች",
+  "bingoClaimWindowTimeLeft": "BINGO ለመጥራት የቀረው ጊዜ",
   "registeredCardsLabel": "የተመዘገቡ ካርዶች",
   "bonusLabel": "ቦነስ",
   "drawnCountLabel": "የተጠሩ",
@@ -685,7 +686,7 @@
   "privateSectionSettings": "የጨዋታ ቅንብሮች",
   "privateRulesFromRoom": "ከተመረጠው ክፍል የተወረሰ",
   "privateTicketPrice": "የትኬት ዋጋ",
-  "privateMaximumPlayers": "ከፍተኛ የተጫዋቾች ብዛት",
+  "privateMaximumPlayers": "አቅም",
   "privateTicketsPerPlayer": "ትኬቶች በአንድ ተጫዋች",
   "privateWinningPatterns": "የአሸናፊነት ቅርጾች",
   "privatePatternPreviewButton": "የአሸናፊነት ቅርጹን ተመልከት",
@@ -701,22 +702,21 @@
   "privateManualStartMode": "አዘጋጁ በእጅ ይጀምራል",
   "privateManualStartHelp": "ቢያንስ ሁለት ተጫዋቾች ትኬት ካገኙ በኋላ አዘጋጁ ዝግጁ ሲሆን ይጀምራል።",
   "privateConfigurationSummary": "የጨዋታ ማጠቃለያ",
-  "privateConfigurationSummaryText": "እስከ {players} ተጫዋቾች · ለእያንዳንዱ {tickets} ትኬቶች · የአንድ ትኬት ዋጋ {price} ETB።",
+  "privateConfigurationSummaryText": "ከፍተኛ {totalTickets} ትኬቶች · ለእያንዳንዱ {ticketsPerPlayer} ትኬቶች · የአንድ ትኬት ዋጋ {price} ETB።",
   "@privateConfigurationSummaryText": {
     "placeholders": {
       "price": { "type": "String" },
-      "players": { "type": "int" },
-      "tickets": { "type": "int" }
+      "totalTickets": { "type": "int" },
+      "ticketsPerPlayer": { "type": "int" }
     }
   },
-  "privatePayoutPolicySummary": "የአሸናፊው ገንዘብ ከትኬት ሽያጭ {percentage}% አይበልጥም። ቢያንስ {fee} ETB እና የሚፈለጉ የጨዋታ ተቀማጮች ለመድረኩ ይቀመጣሉ።",
-  "@privatePayoutPolicySummary": {
+  "privatePayoutPolicySummary": "የሽልማት ገንዘቡ በትኬት ሽያጭና በጨዋታው ህጎች መሰረት በራስ-ሰር ይሰላል።",
+  "privateTicketPriceTooLow": "የትኬት ዋጋውን ቢያንስ {minimum} ETB ያድርጉት።",
+  "@privateTicketPriceTooLow": {
     "placeholders": {
-      "percentage": { "type": "String" },
-      "fee": { "type": "String" }
+      "minimum": { "type": "String" }
     }
   },
-  "privateTicketPriceTooLow": "የትኬት ዋጋው ለአሁኑ የክፍያ መቶኛና ዝቅተኛ የመድረክ ክፍያ በጣም ዝቅተኛ ነው።",
   "privateInvalidTicketPrice": "እስከ ሁለት የአስርዮሽ ቦታ ያለውን የትኬት ዋጋ ያስገቡ።",
   "privateInviteesRequired": "ቢያንስ አንድ ተጋባዥ ተጫዋች ያክሉ።",
   "privateInviteesExceedCapacity": "የተጋባዥ ተጫዋቾች ብዛት ከከፍተኛው የተጫዋች ብዛት ያነሰ መሆን አለበት።",

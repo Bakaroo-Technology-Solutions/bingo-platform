@@ -32,6 +32,7 @@ class LiveCallPanel extends StatefulWidget {
     this.periodicPauseEnabled = false,
     this.callsBetweenPauses,
     this.periodicPauseIntervalSeconds,
+    this.claimDeadline,
   });
 
   final List<LiveDrawEvent> draws;
@@ -54,15 +55,27 @@ class LiveCallPanel extends StatefulWidget {
   final bool periodicPauseEnabled;
   final int? callsBetweenPauses;
   final int? periodicPauseIntervalSeconds;
+  final DateTime? claimDeadline;
 
   @override
   State<LiveCallPanel> createState() => _LiveCallPanelState();
 }
 
 class _LiveCallPanelState extends State<LiveCallPanel> {
+  Timer? _claimCountdownTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncClaimCountdownTimer();
+  }
+
   @override
   void didUpdateWidget(covariant LiveCallPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.claimDeadline != widget.claimDeadline) {
+      _syncClaimCountdownTimer();
+    }
     final oldSequence = oldWidget.draws.isEmpty
         ? 0
         : oldWidget.draws.last.sequenceNo;
@@ -113,11 +126,36 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
   }
 
   @override
+  void dispose() {
+    _claimCountdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncClaimCountdownTimer() {
+    _claimCountdownTimer?.cancel();
+    final deadline = widget.claimDeadline;
+    if (deadline == null || !deadline.isAfter(DateTime.now())) return;
+    _claimCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (!deadline.isAfter(DateTime.now())) {
+        _claimCountdownTimer?.cancel();
+        _claimCountdownTimer = null;
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final latest = widget.draws.isEmpty ? null : widget.draws.last;
     final drawCount = widget.drawCount ?? widget.draws.length;
+    final deadline = widget.claimDeadline;
+    final remainingMilliseconds = deadline?.difference(DateTime.now()).inMilliseconds ?? 0;
+    final claimSecondsRemaining = remainingMilliseconds <= 0
+        ? 0
+        : (remainingMilliseconds + 999) ~/ 1000;
     final winningPatternText = widget.winningPatterns
         .map((pattern) => _livePatternLabel(l, pattern))
         .where((pattern) => pattern.isNotEmpty)
@@ -130,6 +168,46 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
         : currentBallColor.computeLuminance() > 0.179
         ? Colors.black
         : Colors.white;
+    if (claimSecondsRemaining > 0) {
+      return Column(
+        key: const ValueKey('live-call-panel'),
+        children: [
+          SizedBox(
+            key: const ValueKey('current-call-area'),
+            height: 76,
+            child: SectionCard(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Semantics(
+                liveRegion: true,
+                label: l.bingoClaimWindowTimeLeft,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      l.bingoClaimWindowTimeLeft,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      _formatClaimCountdown(claimSecondsRemaining),
+                      key: const ValueKey('bingo-claim-countdown'),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w900,
+                        height: 1.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     if (widget.completed) {
       return Column(
         key: const ValueKey('live-call-panel'),
@@ -352,6 +430,17 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       ],
     );
   }
+}
+
+String _formatClaimCountdown(int seconds) {
+  final safeSeconds = seconds.clamp(0, 86400);
+  final hours = safeSeconds ~/ 3600;
+  final minutes = (safeSeconds % 3600) ~/ 60;
+  final remainder = safeSeconds % 60;
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  return hours > 0
+      ? '${twoDigits(hours)}:${twoDigits(minutes)}:${twoDigits(remainder)}'
+      : '${twoDigits(minutes)}:${twoDigits(remainder)}';
 }
 
 String _livePatternLabel(AppLocalizations l, String pattern) =>

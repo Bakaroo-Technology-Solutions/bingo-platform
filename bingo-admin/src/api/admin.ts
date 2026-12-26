@@ -60,6 +60,7 @@ export interface PrizeCreditControlResponse {
 export interface PrivateGamePolicyResponse {
   winnerPayoutPercentage: number | string;
   minimumPlatformFee: number | string;
+  minimumTicketPrice?: number | string;
   version: number;
   reason: string;
   changedByUserId: number | null;
@@ -82,6 +83,7 @@ export interface GameDrawPolicyRequest {
   periodicPauseEnabled: boolean;
   callsBetweenPauses: number;
   periodicPauseIntervalSeconds: number;
+  claimWindowSeconds: number;
   effectiveAt: string;
   reason: string;
 }
@@ -98,6 +100,7 @@ export interface GameDrawPolicyVersionResponse {
   periodicPauseEnabled: boolean;
   callsBetweenPauses: number;
   periodicPauseIntervalSeconds: number;
+  claimWindowSeconds: number;
   effectiveAt: string;
   status: "DRAFT" | "SCHEDULED" | "ACTIVE" | "INACTIVE";
   reason: string;

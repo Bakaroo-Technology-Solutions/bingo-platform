@@ -9,9 +9,12 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
@@ -33,13 +36,19 @@ public class PrivateGamePolicyService {
   private final IdempotencyService idempotency;
   private final RequestHashService hashes;
   private final AuditLogService audit;
+  private final GamePolicyProperties gamePolicy;
 
   public PrivateGamePolicyService(
-      JdbcTemplate jdbc, IdempotencyService idempotency, RequestHashService hashes, AuditLogService audit) {
+      JdbcTemplate jdbc,
+      IdempotencyService idempotency,
+      RequestHashService hashes,
+      AuditLogService audit,
+      GamePolicyProperties gamePolicy) {
     this.jdbc = jdbc;
     this.idempotency = idempotency;
     this.hashes = hashes;
     this.audit = audit;
+    this.gamePolicy = gamePolicy;
   }
 
   @Transactional(readOnly = true)
@@ -403,10 +412,61 @@ public class PrivateGamePolicyService {
     return new PrivateGamePolicyResponse(
         state.winnerPayoutPercentage(),
         state.minimumPlatformFee(),
+        minimumTicketPrice(state),
         state.version(),
         state.reason(),
         state.changedByUserId(),
         state.changedAt());
+  }
+
+  private BigDecimal minimumTicketPrice(PolicyState policy) {
+    BigInteger high = BigInteger.ONE;
+    BigInteger maximumCents = BigInteger.TEN.pow(19).subtract(BigInteger.ONE);
+    while (!isValidTicketPrice(new BigDecimal(high, 2), policy)) {
+      if (high.compareTo(maximumCents.divide(BigInteger.TWO)) >= 0) {
+        if (!isValidTicketPrice(new BigDecimal(maximumCents, 2), policy)) {
+          throw new IllegalStateException("No valid private game ticket price exists for the active policy");
+        }
+        high = maximumCents;
+        break;
+      }
+      high = high.multiply(BigInteger.TWO);
+    }
+
+    BigInteger low = BigInteger.ONE;
+    while (low.compareTo(high) < 0) {
+      BigInteger middle = low.add(high).shiftRight(1);
+      if (isValidTicketPrice(new BigDecimal(middle, 2), policy)) {
+        high = middle;
+      } else {
+        low = middle.add(BigInteger.ONE);
+      }
+    }
+    return new BigDecimal(low, 2);
+  }
+
+  private boolean isValidTicketPrice(BigDecimal ticketPrice, PolicyState policy) {
+    BigDecimal ticketSales = ticketPrice.multiply(BigDecimal.valueOf(2));
+    BigDecimal percentagePool =
+        ticketSales
+            .multiply(policy.winnerPayoutPercentage())
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
+    BigDecimal percentageRetention =
+        ticketSales
+            .multiply(BigDecimal.valueOf(gamePolicy.minimumHouseMarginBps()))
+            .divide(BigDecimal.valueOf(10000), 2, RoundingMode.CEILING);
+    BigDecimal available =
+        ticketSales
+            .subtract(percentageRetention.max(policy.minimumPlatformFee()))
+            .subtract(gamePolicy.sessionCostReserve())
+            .max(BigDecimal.ZERO);
+    BigDecimal minimumPrize = percentagePool.min(available);
+    BigDecimal perTicketPrize =
+        ticketPrice
+            .multiply(policy.winnerPayoutPercentage())
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
+    return minimumPrize.compareTo(new BigDecimal("0.02")) >= 0
+        && perTicketPrize.compareTo(new BigDecimal("0.01")) >= 0;
   }
 
   private PrivateGamePolicyItemResponse toItem(java.sql.ResultSet resultSet)

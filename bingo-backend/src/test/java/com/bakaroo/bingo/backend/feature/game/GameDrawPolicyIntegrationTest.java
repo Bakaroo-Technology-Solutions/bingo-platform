@@ -182,6 +182,7 @@ class GameDrawPolicyIntegrationTest extends MySqlIntegrationTest {
                 pauseEnabled,
                 callsBetweenPauses,
                 pauseSeconds,
+                86400,
                 effectiveAt,
                 reason);
     }

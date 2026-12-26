@@ -173,6 +173,7 @@ describe("admin API client", () => {
       periodicPauseEnabled: true,
       callsBetweenPauses: 8,
       periodicPauseIntervalSeconds: 25,
+      claimWindowSeconds: 30,
       effectiveAt: "2030-01-01T12:00:00Z",
       reason: "Improve game pacing",
     };

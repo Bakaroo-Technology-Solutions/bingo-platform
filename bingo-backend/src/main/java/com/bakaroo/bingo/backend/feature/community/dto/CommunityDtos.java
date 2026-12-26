@@ -80,6 +80,7 @@ public final class CommunityDtos {
   public record PrivateGamePolicyResponse(
       BigDecimal winnerPayoutPercentage,
       BigDecimal minimumPlatformFee,
+      BigDecimal minimumTicketPrice,
       long version,
       String reason,
       Long changedByUserId,
@@ -124,7 +125,8 @@ public final class CommunityDtos {
       PlayerRoomResponse room,
       PlayerGameSessionResponse session,
       List<PrivateGameInviteeStatus> invitees,
-      int ticketedPlayerCount) {}
+      int ticketedPlayerCount,
+      long myTicketCount) {}
 
   public record Challenge(
       String code,

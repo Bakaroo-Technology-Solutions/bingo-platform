@@ -83,7 +83,11 @@ class CommunityServer implements HttpClientAdapter {
     var status = 200;
     switch ('${r.method} ${r.path}') {
       case 'GET /api/v1/private-games/policy':
-        data = {'winnerPayoutPercentage': 80, 'minimumPlatformFee': 5};
+        data = {
+          'winnerPayoutPercentage': 80,
+          'minimumPlatformFee': 5,
+          'minimumTicketPrice': 7.25,
+        };
         if (failPolicy) {
           status = 503;
           data = {'message': 'Policy unavailable'};
@@ -200,6 +204,7 @@ class CommunityServer implements HttpClientAdapter {
           'room': room,
           'invitees': const [],
           'ticketedPlayerCount': 0,
+          'myTicketCount': 0,
         };
       case 'POST /api/v1/private-games/7/invite':
         data = {'code': 'ABCDEFGH234567', 'expiresAt': '2026-11-02T12:00:00Z'};
