@@ -764,6 +764,7 @@ export function AdminUserReviewPage() {
                           onChange={(event) => setStaffRoleReason(event.target.value)}
                           disabled={staffRoleAssignmentMutation.isPending}
                           required
+                          helperText={t("Enter a reason for this role change to enable saving.")}
                           fullWidth
                           multiline
                           minRows={2}

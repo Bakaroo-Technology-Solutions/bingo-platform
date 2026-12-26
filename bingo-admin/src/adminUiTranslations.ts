@@ -694,6 +694,7 @@ export const adminUiTranslations = {
   "Loading staff roles": "የሠራተኛ ሚናዎችን በመጫን ላይ",
   "Unable to load staff roles": "የሠራተኛ ሚናዎችን መጫን አልተቻለም",
   "Reason for role assignment": "የሚና ምደባ ምክንያት",
+  "Enter a reason for this role change to enable saving.": "ይህን የሚና ለውጥ ለማስቀመጥ ምክንያት ያስገቡ።",
   "Unable to update staff roles": "የሠራተኛ ሚናዎችን ማዘመን አልተቻለም",
   "Staff roles updated. The account's existing tokens were revoked.": "የሠራተኛ ሚናዎች ተዘምነዋል። የመለያው ነባር ቶከኖች ተሰርዘዋል።",
   "Save staff roles": "የሠራተኛ ሚናዎችን አስቀምጥ",

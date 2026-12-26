@@ -821,8 +821,16 @@ describe("AdminUsersPage", () => {
       .toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Manage roles" }));
     await user.click(await screen.findByRole("checkbox", { name: /Customer Support/ }));
-    await user.type(screen.getByRole("textbox", { name: "Reason for role assignment" }), "Initial staff provisioning");
-    await user.click(screen.getByRole("button", { name: "Save staff roles" }));
+    const saveRolesButton = screen.getByRole("button", { name: "Save staff roles" });
+    expect(saveRolesButton).toBeDisabled();
+    expect(screen.getByText("Enter a reason for this role change to enable saving."))
+      .toBeInTheDocument();
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason for role assignment" }),
+      "Initial staff provisioning",
+    );
+    expect(saveRolesButton).toBeEnabled();
+    await user.click(saveRolesButton);
 
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(26, {
       roleKeys: ["CUSTOMER_SUPPORT"],
