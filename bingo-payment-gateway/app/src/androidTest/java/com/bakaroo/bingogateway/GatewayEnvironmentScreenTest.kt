@@ -2,10 +2,13 @@ package com.bakaroo.bingogateway
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,7 +23,9 @@ class GatewayEnvironmentScreenTest {
 
     @Test
     fun registrationShowsBuildEnvironmentAndHasNoBackendUrlInput() {
-        composeRule.onNodeWithText("Manage device").performScrollTo().performClick()
+        composeRule.onNodeWithTag("gateway-screen-list")
+            .performScrollToNode(hasText("Manage device"))
+        composeRule.onNodeWithText("Manage device").performClick()
         composeRule.onNodeWithText("Environment: ${BuildConfig.ENVIRONMENT_NAME}")
             .assertIsDisplayed()
         composeRule.onNodeWithText("Device registration").assertIsDisplayed()
@@ -30,10 +35,14 @@ class GatewayEnvironmentScreenTest {
     @Test
     fun statusSeparatesEventHistoryAndDeviceSetup() {
         composeRule.onNodeWithText("Gateway status").assertIsDisplayed()
-        composeRule.onNodeWithText("View event history").performScrollTo().performClick()
+        composeRule.onNodeWithTag("gateway-screen-list")
+            .performScrollToNode(hasText("View event history"))
+        composeRule.onNodeWithText("View event history").performClick()
         composeRule.onNodeWithText("Recent payment events (reference masked)").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.onNodeWithText("Manage device").performScrollTo().performClick()
+        composeRule.onNodeWithTag("gateway-screen-list")
+            .performScrollToNode(hasText("Manage device"))
+        composeRule.onNodeWithText("Manage device").performClick()
         composeRule.onNodeWithText("Company device operations").assertIsDisplayed()
     }
 }

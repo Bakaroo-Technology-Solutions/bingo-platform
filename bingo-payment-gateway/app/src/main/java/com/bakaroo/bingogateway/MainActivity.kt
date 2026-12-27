@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -145,7 +146,10 @@ class MainActivity : ComponentActivity() {
                 )
             },
         ) { pad ->
-            LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(pad).padding(16.dp).testTag("gateway-screen-list"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (destination == GatewayDestination.DEVICE_SETUP) {
                 item { Text("Company device operations", style = MaterialTheme.typography.titleMedium) }
                 item {
