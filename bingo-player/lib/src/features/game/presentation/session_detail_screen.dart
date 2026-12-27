@@ -2286,24 +2286,6 @@ bool _ticketIsDisqualified(TicketResponse ticket, LiveGameState state) =>
                       'CLAIM_DOES_NOT_MATCH_DRAWN_NUMBERS')),
     );
 
-bool _canSubmitBingoForSession(GameSession? session, LiveGameState state) {
-  if (session == null) return false;
-  final status = session.state.toUpperCase();
-  if (status == 'STARTED' || status == 'DRAWING') {
-    return state.isClaimWindowOpen;
-  }
-  if (status != 'CLOSED' || !state.isClaimWindowOpen) {
-    return false;
-  }
-  if (session.allowMultipleWinnersPerPrize == true) return true;
-  // A single-winner game still accepts the first player claim during the
-  // final-ball grace period. Stop this player's other cards once their claim
-  // is accepted; the server remains authoritative if another player won first.
-  return !state.claimRecords.any(
-    (claim) => claim.playerInitiated && claim.serverValidationPassed,
-  );
-}
-
 List<TicketResponse> _visibleTickets(
   List<TicketResponse> tickets,
   PlayerPreferences preferences,
