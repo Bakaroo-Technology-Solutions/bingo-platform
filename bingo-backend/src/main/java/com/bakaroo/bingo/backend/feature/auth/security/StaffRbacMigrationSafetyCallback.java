@@ -1342,7 +1342,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 select count(*) from staff_rbac_migration_evidence where migration_version = '156'
                 """);
         if (snapshotAccounts != evidenceRows) {
-            blockers.add("historical migration evidence row count differs from the V153 snapshot");
+            blockers.add("historical migration evidence row count differs from the V153.1 snapshot");
         }
         long mismatches = count(connection, """
                 select count(*)

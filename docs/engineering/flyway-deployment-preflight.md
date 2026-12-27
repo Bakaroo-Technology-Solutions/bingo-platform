@@ -25,7 +25,7 @@
 
 V65 policy overlap validation reads enabled rows before insert/update without a serialization lock; two concurrent writes can each pass and leave overlapping policies. Runtime selection then picks the row with the latest effective date and ID, so the overlap can change the limits players receive. This remains a separate unresolved control; do not pick a winner or alter existing policy dates automatically.
 
-V67 prevents legacy AGENT access only for the rows present during that migration. V161 now constrains `user_roles` to PLAYER and fails closed if residual non-player role links remain; it does not delete or translate unexpected rows. `ADMIN`, `SUPPORT`, and `LEDGER_APPLY` values in V153/V156-era snapshots and compatibility callbacks are historical migration evidence, not supported runtime roles. Keep the V59 AGENT_CASH callback guard separate: those are financial records and require financial-owner disposition, unlike role-link cleanup.
+V67 prevents legacy AGENT access only for the rows present during that migration. V161 now constrains `user_roles` to PLAYER and fails closed if residual non-player role links remain; it does not delete or translate unexpected rows. `ADMIN`, `SUPPORT`, and `LEDGER_APPLY` values in V153.1/V156-era snapshots and compatibility callbacks are historical migration evidence, not supported runtime roles. Keep the V59 AGENT_CASH callback guard separate: those are financial records and require financial-owner disposition, unlike role-link cleanup.
 
 ## Read-only preflight
 

@@ -1113,10 +1113,15 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
     final completedDraws = widget.completed && session != null
         ? ref.watch(completedDrawHistoryProvider(session.id)).valueOrNull
         : null;
+    final receivedDrawCount = state.draws.isEmpty
+        ? 0
+        : state.draws.last.sequenceNo;
     final authoritativeDrawCount =
         (widget.completed && completedDraws != null
                 ? completedDraws.length
-                : session?.drawCount ?? state.draws.length)
+                : (session?.drawCount ?? 0) > receivedDrawCount
+                ? session!.drawCount
+                : receivedDrawCount)
             .clamp(0, 75)
             .toInt();
     final displayedDraws = (completedDraws ?? state.draws)
@@ -1128,6 +1133,23 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         completedBoard != null &&
         completedBoard.winningTickets.isEmpty &&
         completedBoard.winningPatterns.isEmpty;
+    final finalBall = displayedDraws
+        .where((draw) => draw.sequenceNo == 75)
+        .firstOrNull;
+    final claimWindowSeconds =
+        session?.claimWindowSeconds ?? session?.drawIntervalSeconds;
+    final sessionIsAcceptingClaims = const {
+      'STARTED',
+      'DRAWING',
+    }.contains(session?.state.toUpperCase());
+    final claimDeadline = sessionIsAcceptingClaims
+        ? session?.finalClaimDeadline ??
+              (finalBall != null &&
+                      claimWindowSeconds != null &&
+                      claimWindowSeconds > 0
+                  ? finalBall.drawnAt.add(Duration(seconds: claimWindowSeconds))
+                  : null)
+        : null;
     final calledNumbers = displayedDraws
         .map((draw) => draw.numberDrawn)
         .toList(growable: false);
@@ -1142,7 +1164,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
         : session.configuredPrizes
               .map(
                 (prize) => formatCurrencyAmount(
-                  session.sessionCapacity > 0
+                  !session.privateGame && session.sessionCapacity > 0
                       ? prize.amount *
                             session.ticketCount.clamp(
                               0,
@@ -1245,6 +1267,7 @@ class _LivePlayViewState extends ConsumerState<_LivePlayView>
                 .toSet(),
             missedCallCount: missedCalls,
             completed: widget.completed,
+            claimDeadline: claimDeadline,
             isWinner: widget.completed
                 ? (completedBoard?.winningTickets.isNotEmpty ?? false)
                 : state.claimRecords.any(
@@ -1922,9 +1945,10 @@ class _SessionSummaryCard extends ConsumerWidget {
               : FilledButton.icon(
                   key: const ValueKey('buy-ticket-button'),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(54),
-                    textStyle: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    minimumSize: const Size.fromHeight(44),
+                    textStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   onPressed: state.isPurchasingTicket
                       ? null
@@ -2049,7 +2073,7 @@ class _SessionSummaryCard extends ConsumerWidget {
                 .join(' · ');
       return SectionCard(
         key: const ValueKey('compact-session-summary'),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -2087,6 +2111,12 @@ class _SessionSummaryCard extends ConsumerWidget {
                       ? localizations.hidePregameSummary
                       : localizations.showPregameSummary,
                   onPressed: compact ? onToggleCompact : null,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 36,
+                    height: 36,
+                  ),
+                  visualDensity: VisualDensity.compact,
                   icon: Icon(
                     compactExpanded ? Icons.expand_less : Icons.expand_more,
                   ),
@@ -2094,7 +2124,7 @@ class _SessionSummaryCard extends ConsumerWidget {
               ],
             ),
             if (compactExpanded) ...[
-              const SizedBox(height: 18),
+              const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -2104,11 +2134,11 @@ class _SessionSummaryCard extends ConsumerWidget {
                       children: [
                         Text(
                           localizations.maxPrizeLabel,
-                          style: theme.textTheme.titleSmall?.copyWith(
+                          style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.baseline,
                           textBaseline: TextBaseline.alphabetic,
@@ -2119,8 +2149,9 @@ class _SessionSummaryCard extends ConsumerWidget {
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   maxPrizeAmount,
-                                  style: theme.textTheme.headlineMedium
-                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
@@ -2138,8 +2169,8 @@ class _SessionSummaryCard extends ConsumerWidget {
                   ),
                   Container(
                     width: 1,
-                    height: 76,
-                    margin: const EdgeInsets.symmetric(horizontal: 16),
+                    height: 54,
+                    margin: const EdgeInsets.symmetric(horizontal: 10),
                     color: theme.colorScheme.outlineVariant,
                   ),
                   Expanded(
@@ -2148,16 +2179,16 @@ class _SessionSummaryCard extends ConsumerWidget {
                       children: [
                         Text(
                           localizations.winningPatternLabel,
-                          style: theme.textTheme.titleSmall?.copyWith(
+                          style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 4),
                         Text(
                           patternText,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
+                          style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -2166,7 +2197,7 @@ class _SessionSummaryCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
               SizedBox(width: double.infinity, child: purchaseAction),
             ],
           ],
@@ -2528,16 +2559,19 @@ bool _ticketIsDisqualified(TicketResponse ticket, LiveGameState state) =>
 bool _canSubmitBingoForSession(GameSession? session, LiveGameState state) {
   if (session == null) return false;
   final status = session.state.toUpperCase();
-  if (status == 'STARTED' || status == 'DRAWING') return true;
-  if (status != 'CLOSED' ||
-      session.allowMultipleWinnersPerPrize != true ||
-      !state.isClaimWindowOpen) {
+  if (status == 'STARTED' || status == 'DRAWING') {
+    return state.isClaimWindowOpen;
+  }
+  if (status != 'CLOSED' || !state.isClaimWindowOpen) {
     return false;
   }
-  // Claim history is scoped to the signed-in player. The server may have a
-  // valid same-ball peer claim from another player, so don't require this
-  // player's private claim list to contain it before enabling the tie window.
-  return true;
+  if (session.allowMultipleWinnersPerPrize == true) return true;
+  // A single-winner game still accepts the first player claim during the
+  // final-ball grace period. Stop this player's other cards once their claim
+  // is accepted; the server remains authoritative if another player won first.
+  return !state.claimRecords.any(
+    (claim) => claim.playerInitiated && claim.serverValidationPassed,
+  );
 }
 
 List<TicketResponse> _visibleTickets(

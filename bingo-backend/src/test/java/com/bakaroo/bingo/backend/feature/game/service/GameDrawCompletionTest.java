@@ -62,7 +62,7 @@ class GameDrawCompletionTest {
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.DRAWING));
     }
 
-    @Test void theSeventyFifthNumberClosesAfterItsFinalClaimWindow() {
+    @Test void theSeventyFifthNumberKeepsTheGameOpenForItsConfiguredClaimWindow() {
         List<DrawEvent> previousDraws = new ArrayList<>();
         for (int number = 1; number <= 74; number++) {
             DrawEvent previous = new DrawEvent();
@@ -72,17 +72,28 @@ class GameDrawCompletionTest {
             previous.setDrawnAt(now.minusSeconds((75 - number) * 10L));
             previousDraws.add(previous);
         }
-        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(previousDraws);
-        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.of(previousDraws.getLast()));
-        when(draws.countBySessionId(42L)).thenReturn(74L);
-        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenAnswer(i -> List.copyOf(previousDraws));
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenAnswer(i ->
+                previousDraws.isEmpty() ? Optional.empty() : Optional.of(previousDraws.getLast()));
+        when(draws.countBySessionId(42L)).thenAnswer(i -> (long) previousDraws.size());
+        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> {
+            DrawEvent event = invocation.getArgument(0);
+            previousDraws.add(event);
+            return event;
+        });
+        game.setClaimWindowSeconds(30L);
 
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
         assertEquals(GameSessionState.DRAWING,game.getState());
         assertNull(game.getEndedAt());
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(10)).isEmpty());
+        assertEquals(GameSessionState.DRAWING, game.getState());
+        assertTrue(service.advanceSessionDrawIfDue(42L, now.plusSeconds(30)).isEmpty());
+        assertEquals(GameSessionState.CLOSED, game.getState());
+        assertEquals(now, game.getEndedAt());
     }
 
-    @Test void theSeventyFifthNumberClosesWhenItsClaimWindowExpires() {
+    @Test void theSeventyFifthNumberWaitsForGraceWhenClaimProcessingIsEnabled() {
         List<DrawEvent> allDraws = new ArrayList<>();
         for (int number = 1; number <= 74; number++) {
             DrawEvent previous = new DrawEvent();
@@ -108,12 +119,15 @@ class GameDrawCompletionTest {
         var serviceWithClaims = new GameLiveDrawService(sessions, draws, events, mock(AuditLogService.class),
                 manager, cadence, notifications, mock(WinClaimRepository.class),
                 new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()));
+        game.setClaimWindowSeconds(30L);
 
         assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now).isPresent());
         assertEquals(GameSessionState.DRAWING, game.getState());
         assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now.plusSeconds(10)).isEmpty());
+        assertEquals(GameSessionState.DRAWING, game.getState());
+        assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now.plusSeconds(30)).isEmpty());
         assertEquals(GameSessionState.CLOSED, game.getState());
-        assertEquals(now.plusSeconds(10), game.getEndedAt());
+        assertEquals(now, game.getEndedAt());
     }
 
     @Test void drawsEveryTenSecondsAndWaitsTwentySecondsAfterEveryTenthDraw() {

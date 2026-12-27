@@ -43,6 +43,16 @@ reverse forwarding.
 
 ## Android
 
+To start the configured Pixel emulator set (Pixel 6, 7, 8, 8 Pro, 9, and 9 Pro XL):
+
+```bash
+bash deployment/mobile/boot-pixel-emulators.sh
+```
+
+The script skips AVDs that are already booted and waits for each requested
+emulator to finish starting. Set `ANDROID_EMULATOR_BOOT_TIMEOUT_SECONDS` to
+change the per-emulator startup timeout. Pixel 5 is intentionally not included.
+
 From the repository root:
 
 ```bash

@@ -27,6 +27,8 @@ spring:
   flyway:
     enabled: true
     locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/production}
+    # Local databases may already have V152/V153 before shared V143–V151 arrive.
+    out-of-order: ${SPRING_FLYWAY_OUT_OF_ORDER:true}
   devtools:
     livereload:
       enabled: true

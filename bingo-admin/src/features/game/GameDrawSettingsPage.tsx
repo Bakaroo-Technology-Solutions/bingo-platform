@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -65,6 +65,7 @@ function policySettings(policy: GameDrawPolicyVersionResponse, t: (key: string) 
     `${t("Periodic pause")}: ${policy.periodicPauseEnabled ? t("Enabled") : t("Disabled")}`,
     `${t("Calls between pauses")}: ${policy.callsBetweenPauses}`,
     `${t("Pause interval")}: ${policy.periodicPauseIntervalSeconds}s`,
+    `${t("Final BINGO claim window")}: ${policy.claimWindowSeconds}s`,
   ];
 }
 
@@ -141,6 +142,7 @@ export function GameDrawSettingsPage() {
   const [periodicPauseEnabled, setPeriodicPauseEnabled] = useState(true);
   const [callsBetweenPauses, setCallsBetweenPauses] = useState("10");
   const [periodicPauseIntervalSeconds, setPeriodicPauseIntervalSeconds] = useState("20");
+  const [claimWindowSeconds, setClaimWindowSeconds] = useState("30");
   const [effectiveAt, setEffectiveAt] = useState(() =>
     toLocalDateTimeInput(new Date(Date.now() + 5 * 60_000)),
   );
@@ -155,6 +157,7 @@ export function GameDrawSettingsPage() {
       periodicPauseEnabled,
       callsBetweenPauses: Number(callsBetweenPauses),
       periodicPauseIntervalSeconds: Number(periodicPauseIntervalSeconds),
+      claimWindowSeconds: Number(claimWindowSeconds),
       effectiveAt: Number.isNaN(effectiveDate.getTime()) ? "" : effectiveDate.toISOString(),
       reason: reason.trim(),
     };
@@ -163,6 +166,7 @@ export function GameDrawSettingsPage() {
     periodicPauseEnabled,
     callsBetweenPauses,
     periodicPauseIntervalSeconds,
+    claimWindowSeconds,
     effectiveAt,
     reason,
   ]);
@@ -173,6 +177,9 @@ export function GameDrawSettingsPage() {
     && request.callsBetweenPauses > 0
     && Number.isInteger(request.periodicPauseIntervalSeconds)
     && request.periodicPauseIntervalSeconds > 0
+    && Number.isInteger(request.claimWindowSeconds)
+    && request.claimWindowSeconds > 0
+    && request.claimWindowSeconds <= 86400
     && !Number.isNaN(new Date(effectiveAt).getTime())
     && reason.trim().length > 0;
 
@@ -203,6 +210,10 @@ export function GameDrawSettingsPage() {
   const scheduled = policyQuery.data?.scheduled;
   const history = historyQuery.data ?? [];
   const validationMatches = validatedFingerprint === requestFingerprint;
+
+  useEffect(() => {
+    if (policy) setClaimWindowSeconds(String(policy.claimWindowSeconds));
+  }, [policy]);
 
   const submitValidation = () => {
     if (canValidate) validation.mutate(request);
@@ -290,6 +301,14 @@ export function GameDrawSettingsPage() {
                   onChange={event => setPeriodicPauseIntervalSeconds(event.target.value)}
                   inputProps={{ min: 1, step: 1 }}
                   disabled={!periodicPauseEnabled}
+                />
+                <TextField
+                  type="number"
+                  label={t("Final BINGO claim window (seconds)")}
+                  value={claimWindowSeconds}
+                  onChange={event => setClaimWindowSeconds(event.target.value)}
+                  inputProps={{ min: 1, max: 86400, step: 1 }}
+                  helperText={t("How long players can call BINGO after the 75th ball. Applies to games starting after this policy takes effect.")}
                 />
                 <TextField
                   type="datetime-local"

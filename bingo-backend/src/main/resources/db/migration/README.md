@@ -1,7 +1,12 @@
 # Flyway migration locations
 
 The `common` location contains the shared migration history through V115 and
-the resumed shared sequence from V143 onward.
+the resumed shared sequence from V143 onward. The release branch already used
+V152 and V153 for claim migrations, so the parallel staff-role migrations use
+V152.1 and V153.1; later migrations retain their existing versions. The local
+`dev` profile allows out-of-order migrations so databases that already applied
+V152/V153 can catch up on V143–V151; production keeps Flyway's default strict
+ordering.
 The historical databases then diverged:
 
 - `test` preserves the payment gateway migrations V116–V140 and the bingo
@@ -21,13 +26,13 @@ belong in a new migration; do not edit an applied migration.
 
 V161 restricts `user_roles` to the PLAYER identity role. Staff authorization
 uses only active `user_staff_roles` assignments and the permissions mapped to
-those roles. The V153 migration snapshot and V156 review table remain the
+those roles. The V153.1 migration snapshot and V156 review table remain the
 historical record of removed ADMIN, SUPPORT, and LEDGER_APPLY assignments.
 V161 fails rather than deleting unexpected non-PLAYER rows; reconcile them
 against those preserved records before retrying the migration.
 
 V156 migrates only the explicitly designated legacy ADMIN identity and
-unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
+unambiguous legacy SUPPORT identities from the V153.1 snapshot. Other legacy
 ADMIN, conflicting staff-role, and LEDGER_APPLY assignments are retained in
 `legacy_staff_role_migration_review` for explicit review; they are not granted
 replacement privileges automatically. On an existing database, preserve the
@@ -53,7 +58,7 @@ The evidence table has update/delete guards. Its forward migration can resume
 after compatible partial DDL; malformed partial objects require investigation
 before Flyway repair.
 
-After V162, Flyway validates the evidence against the V153 snapshot and review
+After V162, Flyway validates the evidence against the V153.1 snapshot and review
 records, checks the protected role mappings against the current application
 catalog, and verifies current authorization invariants. Review resolution fields
 are mutable operational state; the immutable evidence retains the state captured

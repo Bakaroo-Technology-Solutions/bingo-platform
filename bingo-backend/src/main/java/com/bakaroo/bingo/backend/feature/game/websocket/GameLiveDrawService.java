@@ -157,6 +157,26 @@ public class GameLiveDrawService {
 
         Optional<DrawEvent> lastDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(sessionId);
         Instant anchor = lastDraw.map(DrawEvent::getDrawnAt).orElse(session.getStartedAt());
+        int currentSequence = lastDraw.map(DrawEvent::getSequenceNo).orElse(0);
+
+        if (currentSequence >= 75) {
+            if (winClaims != null && snapshots != null && hasPlayerClaimForEveryPattern(session, currentSequence)) {
+                closeFinishedSession(session, now);
+                publishStateChangeIfNeeded(session, initialState);
+                return Optional.empty();
+            }
+            Instant finalClaimDeadline = anchor.plusSeconds(finalClaimWindowSeconds(session));
+            if (finalClaimDeadline.isAfter(now)) {
+                return Optional.empty();
+            }
+            // Keep the final ball's timestamp as endedAt so claims received
+            // during the grace period remain valid even if this scheduler tick
+            // runs a little late.
+            closeFinishedSession(session, anchor);
+            publishStateChangeIfNeeded(session, initialState);
+            return Optional.empty();
+        }
+
         Duration drawInterval = Duration.ofSeconds(session.getDrawIntervalSeconds());
         if (session.isPeriodicPauseEnabled()
                 && lastDraw.filter(draw -> draw.getSequenceNo() % session.getCallsBetweenPauses() == 0).isPresent()) {
@@ -166,20 +186,8 @@ public class GameLiveDrawService {
             return Optional.empty();
         }
 
-        int currentSequence = lastDraw.map(DrawEvent::getSequenceNo).orElse(0);
         if (currentSequence > 0 && winClaims != null && snapshots != null) {
-            List<com.bakaroo.bingo.backend.feature.game.entity.WinClaim> accepted =
-                    winClaims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
-                            .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
-                                    && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
-                                            || claim.getStatus() == WinClaimStatus.APPROVED))
-                            .toList();
-            List<com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType> patterns =
-                    snapshots.readPatterns(session.getPatternsSnapshotJson());
-            boolean allPrizesClaimed = !patterns.isEmpty() && patterns.stream().allMatch(pattern -> accepted.stream()
-                    .anyMatch(claim -> claim.getClaimedPattern() == pattern
-                            && claim.getDrawSequenceSnapshot() <= currentSequence));
-            if (allPrizesClaimed || currentSequence >= 75) {
+            if (hasPlayerClaimForEveryPattern(session, currentSequence)) {
                 closeFinishedSession(session, now);
                 publishStateChangeIfNeeded(session, initialState);
                 return Optional.empty();
@@ -216,6 +224,26 @@ public class GameLiveDrawService {
         applicationEventPublisher.publishEvent(new GameDrawRecordedEvent(response));
         publishStateChangeIfNeeded(session, initialState);
         return Optional.of(response);
+    }
+
+    private boolean hasPlayerClaimForEveryPattern(GameSession session, int currentSequence) {
+        List<com.bakaroo.bingo.backend.feature.game.entity.WinClaim> accepted =
+                winClaims.findBySessionIdOrderByCreatedAtDesc(session.getId()).stream()
+                        .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
+                                && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
+                                        || claim.getStatus() == WinClaimStatus.APPROVED))
+                        .toList();
+        List<com.bakaroo.bingo.backend.feature.game.entity.BingoPatternType> patterns =
+                snapshots.readPatterns(session.getPatternsSnapshotJson());
+        return !patterns.isEmpty() && patterns.stream().allMatch(pattern -> accepted.stream()
+                .anyMatch(claim -> claim.getClaimedPattern() == pattern
+                        && claim.getDrawSequenceSnapshot() <= currentSequence));
+    }
+
+    private int finalClaimWindowSeconds(GameSession session) {
+        return session.getClaimWindowSeconds() == null
+                ? session.getDrawIntervalSeconds()
+                : Math.toIntExact(Math.min(Integer.MAX_VALUE, session.getClaimWindowSeconds()));
     }
 
     private void publishStateChangeIfNeeded(GameSession session, GameSessionState initialState) {

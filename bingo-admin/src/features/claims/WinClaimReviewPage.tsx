@@ -311,6 +311,11 @@ export function WinClaimReviewPage() {
                 <ReviewField label={t("Claimed pattern")}>
                   {translateAdminValue(claim.claimedPattern, t)}
                 </ReviewField>
+                {claim.prizeAmount != null ? (
+                  <ReviewField label={t("Claim payout")}>
+                    {formatCurrency(claim.prizeAmount, claim.prizeCurrency ?? session?.currency ?? "ETB")}
+                  </ReviewField>
+                ) : null}
                 <ReviewField label={t("Draw sequence at claim")}>
                   {claim.drawSequenceSnapshot}
                 </ReviewField>
@@ -383,6 +388,19 @@ export function WinClaimReviewPage() {
                     ))}
                     {session.configuredPrizes.length === 0 ? (
                       <Typography variant="body2" color="text.secondary">{t("No prizes configured.")}</Typography>
+                    ) : null}
+                  </Stack>
+                  <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
+                    {t("Calculated prize pools")}
+                  </Typography>
+                  <Stack spacing={0.5}>
+                    {(session.actualPrizePools ?? []).map((prize, index) => (
+                      <Typography key={`${prize.prizeType}-${index}`} variant="body2">
+                        {translateAdminValue(prize.prizeType, t)} — {formatCurrency(prize.amount, session.currency)}
+                      </Typography>
+                    ))}
+                    {(session.actualPrizePools ?? []).length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">{t("Not available")}</Typography>
                     ) : null}
                   </Stack>
                   {session.funding ? (

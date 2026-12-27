@@ -49,7 +49,7 @@ final walletTransactionsProvider = FutureProvider.autoDispose
     .family<PageResult<WalletTransaction>, int>((ref, page) async {
       return ref
           .read(walletRepositoryProvider)
-          .getTransactions(page: page, size: 10);
+          .getTransactions(page: page, size: 50);
     });
 
 final walletDepositsProvider = FutureProvider.autoDispose
@@ -2800,9 +2800,12 @@ class _TransactionsPane extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 8),
-                        for (final entry in result.content)
+                        for (final displayGroup in groupWalletTransactions(
+                          result.content,
+                        ))
                           Builder(
                             builder: (context) {
+                              final entry = displayGroup.transaction;
                               final campaignReward = isWalletCampaignReward(
                                 entry.transactionType,
                               );
@@ -2851,11 +2854,12 @@ class _TransactionsPane extends StatelessWidget {
                                       : walletTransactionDisplayLabel(
                                           localizations,
                                           entry,
+                                          ticketCount: displayGroup.ticketCount,
                                         ),
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 subtitle: Text(
-                                  '${formatCurrencyAmount(entry.amount, entry.currency, localizations.localeName)} · $transactionDate',
+                                  '${formatCurrencyAmount(displayGroup.amount, entry.currency, localizations.localeName)} · $transactionDate',
                                 ),
                                 trailing: Text(
                                   formatCurrencyAmount(
