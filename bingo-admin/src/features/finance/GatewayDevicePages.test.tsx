@@ -318,8 +318,14 @@ describe("Payment Gateway device pages", () => {
     renderPage("/payment-gateways/devices/gateway%2Fqa-01");
 
     expect(await screen.findByRole("heading", { name: "QA Gateway" })).toBeInTheDocument();
+    expect(document.querySelector(".admin-table-page")).not.toBeInTheDocument();
     expect(screen.getByText("12", { selector: "h5" })).toBeInTheDocument();
     expect(screen.getByText("EXTENDED_OFFLINE")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Gateway device sections" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Receiving account and SIM assignment" }))
+      .toHaveAttribute("href", "#gateway-device-assignment");
+    expect(screen.getByRole("link", { name: "Audit history" }))
+      .toHaveAttribute("href", "#gateway-device-audit");
     expect(screen.getByRole("link", { name: "View received payments" }))
       .toHaveAttribute("href", "/payment-gateways/payments?deviceIdentifier=gateway%2Fqa-01");
   });
