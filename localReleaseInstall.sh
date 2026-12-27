@@ -430,7 +430,7 @@ if [[ "$install_android" == true ]]; then
       continue
     fi
     if [[ "$device_type" != "physical device" ]] &&
-      ! adb -s "$serial" shell am start -n "$ANDROID_PACKAGE/$ANDROID_PACKAGE.MainActivity" >/dev/null; then
+      ! adb -s "$serial" shell am start -n "$ANDROID_PACKAGE/com.bakaroo.bingo_app.MainActivity" >/dev/null; then
       failures+=("Android $serial: app launch failed")
       continue
     fi
