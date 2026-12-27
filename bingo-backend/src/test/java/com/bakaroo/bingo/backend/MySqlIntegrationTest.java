@@ -88,7 +88,11 @@ public abstract class MySqlIntegrationTest {
         try (var statement = connection.createStatement();
                 var result = statement.executeQuery("SHOW GRANTS FOR CURRENT_USER()")) {
             while (result.next()) {
-                String grant = result.getString(1).replace("`", "").toUpperCase(Locale.ROOT);
+                String grant = result.getString(1)
+                        .replace("`", "")
+                        .replace("\\_", "_")
+                        .replace("\\%", "%")
+                        .toUpperCase(Locale.ROOT);
                 if (!grant.startsWith("GRANT USAGE ON *.*")
                         && !grant.contains(" ON " + DATABASE.toUpperCase(Locale.ROOT) + ".* ")) {
                     throw new IllegalStateException(

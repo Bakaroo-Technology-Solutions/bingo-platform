@@ -63,6 +63,8 @@ const claim: WinClaimResponse = {
   claimedPattern: "LINE",
   status: "PENDING_REVIEW",
   serverValidationPassed: true,
+  playerInitiated: false,
+  winningDrawSequence: 2,
   serverValidationCode: "WINNING_PATTERN_CONFIRMED",
   serverValidationMessage: null,
   drawSequenceSnapshot: 3,
@@ -192,6 +194,8 @@ describe("WinClaimReviewPage", () => {
     expect(await screen.findByRole("heading", { name: "Review claim #21" })).toBeInTheDocument();
     expect(await screen.findByText(/Friday Bingo \(#15\)/)).toBeInTheDocument();
     expect(await screen.findByText(/Main Hall \(#4\)/)).toBeInTheDocument();
+    expect(screen.getByText("Automatically submitted by the system")).toBeInTheDocument();
+    expect(screen.getByText("Winning draw sequence").parentElement).toHaveTextContent("2");
     expect(screen.getByText("TK-81 (#81)")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Bingo ticket numbers" })).toBeInTheDocument();
     expect(screen.getByText("Draw history through claim")).toBeInTheDocument();

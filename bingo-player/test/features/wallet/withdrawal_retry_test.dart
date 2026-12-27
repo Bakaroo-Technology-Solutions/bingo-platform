@@ -51,7 +51,7 @@ void main() {
     expect(repository.calls, 1);
     expect(storage.values[7], isNotNull);
     final pending = await storage.read(7);
-    expect(pending?.request.amount, 25.50);
+    expect(pending?.request.amount, '25.50');
     expect(pending?.request.accountName, 'Player');
     expect(find.text('Retry pending withdrawal'), findsOneWidget);
 
@@ -96,9 +96,9 @@ Widget _app(
       (ref) async => WalletBalance(
         walletId: 1,
         currency: 'ETB',
-        availableBalance: 100,
-        promotionalBalance: 0,
-        totalBalance: 100,
+        availableBalance: '100',
+        promotionalBalance: '0',
+        totalBalance: '100',
         updatedAt: DateTime.utc(2026),
       ),
     ),

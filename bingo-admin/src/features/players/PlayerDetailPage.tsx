@@ -42,7 +42,11 @@ import {
   ListRefreshError,
 } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
-import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
+import {
+  isDecimalAmountAtLeast,
+  isValidMoneyInput,
+  useAdminCurrencyFormatter,
+} from "../../utils/moneyFormatting";
 import {
   PlayerActivityDialog,
   type PlayerActivityType,
@@ -88,6 +92,10 @@ function adjustmentReason(draft: AdjustmentDraft) {
   const reason = draft.reason.trim();
   const reference = draft.reference.trim();
   return reference ? `${reason} (Reference: ${reference})` : reason;
+}
+
+function isValidAdjustmentAmount(value: string) {
+  return isValidMoneyInput(value) && isDecimalAmountAtLeast(value, "0.01");
 }
 
 function PlayerActivityCard({
@@ -215,8 +223,7 @@ export function PlayerDetailPage() {
   const adjustmentMutation = useMutation({
     mutationFn: async (body: AdjustmentDraft) => {
       const request = {
-        amount:
-          Math.abs(Number(body.amount)) * (body.direction === "DEBIT" ? -1 : 1),
+        amount: `${body.direction === "DEBIT" ? "-" : ""}${body.amount.trim()}`,
         currency: player?.walletCurrency ?? body.currency,
         reason: body.reason.trim(),
         supportingReference: body.reference.trim(),
@@ -964,23 +971,21 @@ export function PlayerDetailPage() {
             </TextField>
             <TextField
               label={t("Amount")}
-              type="number"
+              type="text"
               value={draft?.amount ?? ""}
               onChange={(event) =>
                 draft && setDraft({ ...draft, amount: event.target.value })
               }
-              inputProps={{ min: 0.01, step: 0.01 }}
+              inputProps={{ inputMode: "decimal" }}
               fullWidth
               required
               error={Boolean(
                 draft?.amount &&
-                (!Number.isFinite(Number(draft.amount)) ||
-                  Number(draft.amount) <= 0),
+                !isValidAdjustmentAmount(draft.amount),
               )}
               helperText={
                 draft?.amount &&
-                (!Number.isFinite(Number(draft.amount)) ||
-                  Number(draft.amount) <= 0)
+                !isValidAdjustmentAmount(draft.amount)
                   ? t("Enter an amount greater than zero.")
                   : t(
                       "Enter a positive amount; direction determines whether it is credited or debited.",
@@ -1036,8 +1041,8 @@ export function PlayerDetailPage() {
             disabled={
               !draft?.reason.trim() ||
               !draft?.reference.trim() ||
-              !Number.isFinite(Number(draft?.amount)) ||
-              Number(draft?.amount) <= 0 ||
+              !draft ||
+              !isValidAdjustmentAmount(draft.amount) ||
               Boolean(draft && adjustmentReason(draft).length > 500) ||
               adjustmentMutation.isPending
             }

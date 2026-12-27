@@ -56,6 +56,8 @@ describe("ClaimsPage", () => {
           claimedPattern: "LINE",
           status: "PENDING_REVIEW",
           serverValidationPassed: true,
+          playerInitiated: false,
+          winningDrawSequence: 5,
           serverValidationCode: null,
           serverValidationMessage: null,
           drawSequenceSnapshot: 42,
@@ -88,6 +90,8 @@ describe("ClaimsPage", () => {
 
     expect(await screen.findByTestId("claim-row-21")).toBeInTheDocument();
     expect(screen.getByText("Ticket 81")).toBeInTheDocument();
+    expect(screen.getByText(/Automatically submitted/)).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
     const reviewButton = screen.getByTestId("claim-review-21");
     expect(reviewButton).toHaveTextContent("Review & approve");
     expect(reviewButton).toHaveAttribute("href", "/claims/21");
@@ -143,7 +147,7 @@ describe("ClaimsPage", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: "Unclaimed eligible wins" }));
     expect(await screen.findByText("Provisional (draw in progress)")).toBeInTheDocument();
-    expect(screen.getByText("Winning tickets are submitted automatically after the game closes. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")).toBeInTheDocument();
+    expect(screen.getByText("Winning tickets are evaluated and submitted automatically after committed draws. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")).toBeInTheDocument();
     expect(screen.getByText("Available after session closure")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record expired disposition" })).toBeDisabled();
   });
@@ -231,6 +235,8 @@ describe("ClaimsPage", () => {
           claimedPattern: "LINE",
           status: "FAILED_SERVER_VALIDATION",
           serverValidationPassed: false,
+          playerInitiated: false,
+          winningDrawSequence: null,
           serverValidationCode: "INVALID_PATTERN",
           serverValidationMessage: "The claim does not match the draw.",
           drawSequenceSnapshot: 42,

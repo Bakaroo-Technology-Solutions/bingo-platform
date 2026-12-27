@@ -31,20 +31,15 @@ String depositClaimStatusLabel(
 ) {
   switch (deposit.status) {
     case 'APPROVED':
-      return localizations.depositStatusApproved;
+      return localizations.depositStatusSuccessful;
     case 'REJECTED':
       return localizations.depositStatusRejected;
     case 'COMPLETION_PENDING':
-      return localizations.depositStatusAwaitingFinalApproval;
+      return localizations.depositStatusProcessing;
     case 'PENDING':
-      return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
-          ? localizations.depositStatusAdditionalReview
-          : deposit.paymentProgress == 'PAYMENT_MATCHED' ||
-                deposit.verificationMode == 'SMS_ASSISTED'
-          ? localizations.depositStatusPaymentMatched
-          : localizations.depositStatusWaitingForPayment;
+      return localizations.depositStatusProcessing;
     default:
-      return localizations.statusPending;
+      return localizations.depositStatusProcessing;
   }
 }
 

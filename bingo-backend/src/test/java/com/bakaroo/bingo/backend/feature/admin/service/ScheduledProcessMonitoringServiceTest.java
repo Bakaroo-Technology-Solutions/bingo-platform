@@ -32,7 +32,7 @@ class ScheduledProcessMonitoringServiceTest {
         var store = mock(AutomaticClaimSweepFailureStore.class);
         when(store.snapshot()).thenReturn(new AutomaticClaimSweepFailureStore.Snapshot(
                 1, 1, 1L, failure.firstFailedAt(), 1, 0, java.util.List.of(failure)));
-        health.recordAutomaticClaimSweep(4, 3, 1, 2, 1L, 1, 24, 33,
+        health.recordAutomaticClaimSweep(4, 3, 1, 2, 10, 1L, 1, 24, 33,
                 Instant.now(), Instant.now().minusSeconds(10));
         var service = new ScheduledProcessMonitoringService(health, controls, jdbc, environment, store);
 
@@ -43,6 +43,7 @@ class ScheduledProcessMonitoringServiceTest {
         assertThat(draw.automaticClaimSweep().status()).isEqualTo("FAILED");
         assertThat(draw.automaticClaimSweep().sessionsEvaluated()).isEqualTo(4);
         assertThat(draw.automaticClaimSweep().automaticClaimsCreated()).isEqualTo(2);
+        assertThat(draw.automaticClaimSweep().ticketsEvaluated()).isEqualTo(10);
         assertThat(draw.automaticClaimSweep().persistentFailureSessionCount()).isEqualTo(1);
         assertThat(draw.automaticClaimSweep().failedSessions()).singleElement()
                 .extracting(item -> item.errorCode()).isEqualTo("SESSION_PROCESSING_FAILED");

@@ -102,7 +102,7 @@ class PrivateGameInvitationDetails {
 
   final PrivateGame game;
   final String hostDisplayName;
-  final double ticketPrice;
+  final String ticketPrice;
   final String currency;
   final int maxTicketsPerPlayer;
   final List<String> winningPatterns;
@@ -113,7 +113,8 @@ class PrivateGameInvitationDetails {
           Map<String, dynamic>.from(json['game'] as Map),
         ),
         hostDisplayName: json['hostDisplayName'] as String? ?? '',
-        ticketPrice: (json['ticketPrice'] as num).toDouble(),
+        ticketPrice:
+            (json['ticketPriceExact'] ?? json['ticketPrice'])?.toString() ?? '0',
         currency: json['currency'] as String? ?? 'ETB',
         maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num).toInt(),
         winningPatterns: (json['winningPatterns'] as List? ?? const [])
@@ -200,13 +201,19 @@ class PrivateGamePolicy {
     required this.minimumPlatformFee,
   });
 
-  final double winnerPayoutPercentage;
-  final double minimumPlatformFee;
+  final String winnerPayoutPercentage;
+  final String minimumPlatformFee;
 
   factory PrivateGamePolicy.fromJson(Map<String, dynamic> j) =>
       PrivateGamePolicy(
-        winnerPayoutPercentage: (j['winnerPayoutPercentage'] as num).toDouble(),
-        minimumPlatformFee: (j['minimumPlatformFee'] as num).toDouble(),
+        winnerPayoutPercentage:
+            (j['winnerPayoutPercentageExact'] ?? j['winnerPayoutPercentage'])
+                    ?.toString() ??
+                '0',
+        minimumPlatformFee:
+            (j['minimumPlatformFeeExact'] ?? j['minimumPlatformFee'])
+                    ?.toString() ??
+                '0',
       );
 }
 

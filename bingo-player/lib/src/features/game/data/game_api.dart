@@ -15,7 +15,7 @@ class GameApi {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async {
     try {
@@ -46,7 +46,7 @@ class GameApi {
     int count,
     String idempotencyKey, {
     String strategy = 'auto',
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async {
     if (strategy == 'sequential') {
@@ -104,7 +104,7 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey,
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   ) async {
     try {
@@ -135,7 +135,7 @@ class GameApi {
     int sessionId,
     int count,
     String idempotencyKey,
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   ) async {
     final tickets = <TicketResponse>[];
@@ -160,14 +160,12 @@ class GameApi {
 
   Map<String, String> _purchaseHeaders(
     String idempotencyKey,
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   ) {
     final headers = <String, String>{'Idempotency-Key': idempotencyKey};
     if (expectedTicketPrice != null && expectedCurrency != null) {
-      headers['X-Expected-Ticket-Price'] = expectedTicketPrice.toStringAsFixed(
-        2,
-      );
+      headers['X-Expected-Ticket-Price'] = expectedTicketPrice;
       headers['X-Expected-Currency'] = expectedCurrency;
     }
     return headers;

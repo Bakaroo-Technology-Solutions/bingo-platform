@@ -375,7 +375,7 @@ describe("RoomsPage", () => {
       within(calculation).getByRole("textbox", { name: "Ticket price" }),
     ).toBeInTheDocument();
     expect(
-      within(calculation).getByRole("spinbutton", {
+      within(calculation).getByRole("textbox", {
         name: "Prize percentage (%)",
       }),
     ).toBeInTheDocument();
@@ -383,7 +383,7 @@ describe("RoomsPage", () => {
       within(calculation).getByRole("textbox", { name: "Session capacity" }),
     ).toBeInTheDocument();
     expect(
-      within(calculation).getByRole("spinbutton", { name: "Prize amount" }),
+      within(calculation).getByRole("textbox", { name: "Prize amount" }),
     ).toHaveAttribute("readonly");
   });
 
@@ -451,7 +451,7 @@ describe("RoomsPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
       target: { value: "1.00" },
     });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Prize percentage (%)" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Prize percentage (%)" }), {
       target: { value: "60" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Timezone" }), {
@@ -465,21 +465,21 @@ describe("RoomsPage", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Max tickets per player" }), {
       target: { value: "4" },
     });
-    const prizeAmount = screen.getByRole("spinbutton", { name: "Prize amount" });
-    expect(prizeAmount).toHaveValue(60);
+    const prizeAmount = screen.getByRole("textbox", { name: "Prize amount" });
+    expect(prizeAmount).toHaveValue("60.00");
     expect(prizeAmount).toHaveAttribute("readonly");
     expect(screen.queryByRole("button", { name: "Add prize" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
       target: { value: "2.00" },
     });
-    expect(prizeAmount).toHaveValue(120);
+    expect(prizeAmount).toHaveValue("120.00");
     fireEvent.change(screen.getByRole("textbox", { name: "Ticket price" }), {
       target: { value: "1.00" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
       target: { value: "50" },
     });
-    expect(prizeAmount).toHaveValue(30);
+    expect(prizeAmount).toHaveValue("30.00");
     fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
       target: { value: "100" },
     });
@@ -495,7 +495,7 @@ describe("RoomsPage", () => {
           name: "New Room",
           description: null,
           ticketPrice: "1.00",
-          prizePercentage: 60,
+          prizePercentage: "60",
           currency: "ETB",
           timezone: "UTC",
           scheduleRule: "MONTHLY",
@@ -508,7 +508,7 @@ describe("RoomsPage", () => {
           configuredPrizes: [
             {
               prizeType: "TWO_LINES",
-              amount: 60,
+              amount: "60.00",
               settlementPath: "PLAYER_WALLET",
             },
           ],
@@ -546,7 +546,7 @@ describe("RoomsPage", () => {
     render(<RoomsPage />, { wrapper: createWrapperFor("/rooms/new") });
 
     await screen.findByRole("textbox", { name: "Room name" });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Prize percentage (%)" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Prize percentage (%)" }), {
       target: { value: "60" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: "Session capacity" }), {
@@ -572,7 +572,7 @@ describe("RoomsPage", () => {
     ).not.toBeInTheDocument();
     await user.type(await screen.findByRole("textbox", { name: "Room name" }), "Updated");
     expect(
-      screen.getByRole("spinbutton", { name: "Prize amount" }),
+      screen.getByRole("textbox", { name: "Prize amount" }),
     ).not.toHaveAttribute("readonly");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await user.click(await screen.findByRole("button", { name: "Confirm" }));

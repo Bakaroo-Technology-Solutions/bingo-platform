@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/src/core/network/api_provider.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/platform/external_link.dart';
@@ -22,7 +23,6 @@ import 'package:bingo_player/src/features/wallet/data/wallet_repository.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -1092,12 +1092,8 @@ class _ProfileBalanceCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
     final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
-    final locale = Localizations.localeOf(context).languageCode;
-    final number = NumberFormat(
-      '#,##0.00',
-      NumberFormat.localeExists(locale) ? locale : 'en',
-    );
-    Widget detail(String label, num amount, {bool highlight = false}) =>
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    Widget detail(String label, String amount, {bool highlight = false}) =>
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1110,7 +1106,14 @@ class _ProfileBalanceCard extends ConsumerWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                hideBalances ? '••••' : number.format(amount),
+                hideBalances
+                    ? '••••'
+                    : formatCurrencyAmount(
+                        amount,
+                        null,
+                        locale,
+                        minimumFractionDigits: 2,
+                      ),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: highlight ? theme.colorScheme.primary : null,
@@ -1152,7 +1155,14 @@ class _ProfileBalanceCard extends ConsumerWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                hideBalances ? '••••' : number.format(balance.totalBalance),
+                hideBalances
+                    ? '••••'
+                    : formatCurrencyAmount(
+                        balance.totalBalance,
+                        null,
+                        locale,
+                        minimumFractionDigits: 2,
+                      ),
                 style: theme.textTheme.headlineLarge?.copyWith(
                   color: theme.colorScheme.onSurface,
                   fontWeight: FontWeight.w800,

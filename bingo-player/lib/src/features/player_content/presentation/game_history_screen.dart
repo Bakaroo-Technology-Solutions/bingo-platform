@@ -181,9 +181,15 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
             .where((claim) => claim.serverValidationPassed)
             .map((claim) => claim.sessionId)
             .toSet();
-        final winnings = claims
+        final winningsMinor = claims
             .where((claim) => claim.prizeStatus == 'SETTLED')
-            .fold<num>(0, (sum, claim) => sum + (claim.prizeAmount ?? 0));
+            .fold<BigInt>(
+              BigInt.zero,
+              (sum, claim) =>
+                  sum +
+                  (parseAmountMinorUnits(claim.prizeAmount) ?? BigInt.zero),
+            );
+        final winnings = minorUnitsToAmount(winningsMinor);
         final currency = claims
             .where((claim) => claim.prizeCurrency?.isNotEmpty == true)
             .map((claim) => claim.prizeCurrency!)

@@ -1,5 +1,6 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 
 String formatTicketDisplayCode(String publicTicketCode, {int? fallbackId}) {
   final digits = publicTicketCode.replaceAll(RegExp(r'[^0-9]'), '');
@@ -32,29 +33,30 @@ class TicketResponse {
   final List<List<int>> grid;
   final DateTime purchasedAt;
   final List<String> eligibleClaimPatterns;
-  final Map<String, num> winningPrizeAmounts;
+  final Map<String, String> winningPrizeAmounts;
   final String prizeCurrency;
   final bool disqualified;
 
-  Map<String, num> get confirmedPrizes => Map.fromEntries(
-    winningPrizeAmounts.entries.where(
-      (entry) =>
-          eligibleClaimPatterns.contains(entry.key) &&
-          entry.value.isFinite &&
-          entry.value >= 0,
-    ),
+  Map<String, String> get confirmedPrizes => Map.fromEntries(
+    winningPrizeAmounts.entries.where((entry) {
+      final amount = parseAmountMinorUnits(entry.value);
+      return eligibleClaimPatterns.contains(entry.key) &&
+          amount != null &&
+          !amount.isNegative;
+    }),
   );
-  int get totalWinningMinor => confirmedPrizes.values.fold(
-    0,
-    (sum, amount) => sum + (amount * 100).round(),
+  BigInt get totalWinningMinor => confirmedPrizes.values.fold(
+    BigInt.zero,
+    (sum, amount) => sum + (parseAmountMinorUnits(amount) ?? BigInt.zero),
   );
 
   factory TicketResponse.fromJson(Map<String, dynamic> json) {
     return TicketResponse(
-      winningPrizeAmounts: Map<String, num>.fromEntries(
-        (json['winningPrizeAmounts'] as Map? ?? const {}).entries
-            .where((entry) => entry.value is num)
-            .map((entry) => MapEntry(entry.key.toString(), entry.value as num)),
+      winningPrizeAmounts: Map<String, String>.fromEntries(
+        ((json['winningPrizeAmountsExact'] ?? json['winningPrizeAmounts']) as Map? ??
+                const {})
+            .entries
+            .map((entry) => MapEntry(entry.key.toString(), entry.value.toString())),
       ),
       prizeCurrency: json['prizeCurrency']?.toString() ?? '',
       disqualified: json['disqualified'] == true,
@@ -104,7 +106,7 @@ class TicketBulkPurchaseResponse {
   });
 
   final List<TicketResponse> tickets;
-  final int? chargedAmountMinor;
+  final BigInt? chargedAmountMinor;
   final String? currency;
 
   /// Set only when a compatibility fallback confirmed some tickets but a
@@ -120,10 +122,9 @@ class TicketBulkPurchaseResponse {
                 TicketResponse.fromJson(Map<String, dynamic>.from(ticket)),
           )
           .toList(growable: false),
-      chargedAmountMinor: json['chargedAmount'] == null
-          ? null
-          : ((double.tryParse(json['chargedAmount'].toString()) ?? 0) * 100)
-                .round(),
+      chargedAmountMinor: parseAmountMinorUnits(
+        json['chargedAmountExact'] ?? json['chargedAmount'],
+      ),
       currency: json['currency']?.toString(),
     );
   }

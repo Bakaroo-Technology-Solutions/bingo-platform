@@ -268,6 +268,21 @@ describe("PaymentGatewayManagementPage", () => {
     await waitFor(() => expect(runDailyReportMock).toHaveBeenCalledWith(undefined));
   });
 
+  it("shows a drill-down metric for deposits awaiting processing", async () => {
+    overviewMock.mockResolvedValue({
+      processingDeposits: 3,
+      generatedAt: "2026-04-15T12:30:00Z",
+      healthIndicators: [],
+      openOperationalAlerts: [],
+    });
+    renderPage("/payment-gateways/overview");
+
+    expect(await screen.findByText("Processing deposits")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Processing deposits/ }))
+      .toHaveAttribute("href", "/deposits?status=PENDING");
+  });
+
   it("renders a contextual heading for every existing gateway route without horizontal tabs", () => {
     const routes = [
       ["/payment-gateways/overview", "Overview"],

@@ -67,7 +67,8 @@ public class GameScheduledJobs {
             int claimsCreated = result.automaticClaimsCreated();
             processHealth.recordAutomaticClaimSweep(
                     result.sessionsEvaluated(), result.successfulSessionEvaluations(),
-                    result.failedSessionEvaluations(), claimsCreated, result.eligibleClaimsAwaitingCreation(),
+                    result.failedSessionEvaluations(), claimsCreated, result.ticketsEvaluated(),
+                    result.eligibleClaimsAwaitingCreation(),
                     result.incompleteClosedSessionSweeps(), result.lastEvaluatedDrawSequence(),
                     result.durationMillis(), completedAt, result.lastSuccessfulProcessingAt());
             if (result.failedSessionEvaluations() == 0) {

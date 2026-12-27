@@ -172,6 +172,7 @@ function OverviewPanel() {
         ["Verified payments (all time)", data.verifiedPayments, "payments"],
         ["Automatically approved deposits (all time)", data.automaticallyApprovedDeposits, "payments"],
         ["Pending verification", data.pendingVerification, "payments?verificationStatus=UNVERIFIED"],
+        ["Processing deposits", data.processingDeposits, "/deposits?status=PENDING"],
         ["Unmatched payments", data.unmatchedPayments, "unmatched"],
         ["Equivalent duplicate deliveries (all time)", data.duplicatePaymentDeliveries, "payments?duplicateOnly=true"],
         ["Conflicting payment deliveries (all time)", data.conflictingPaymentDeliveries, "payments?conflictingOnly=true"],
@@ -204,7 +205,8 @@ function OverviewPanel() {
           <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(190px, 1fr))" gap={1.5}>
             {visibleMetrics.map(([label, value, target]) => (
               <Card key={String(label)} variant="outlined" component={RouterLink}
-                to={`/payment-gateways/${target}`} sx={{ color: "inherit", textDecoration: "none" }}>
+                to={String(target).startsWith("/") ? String(target) : `/payment-gateways/${target}`}
+                sx={{ color: "inherit", textDecoration: "none" }}>
                 <CardContent>
                   <Typography color="text.secondary" variant="body2">{t(String(label))}</Typography>
                   <Typography variant="h4" fontWeight={700}>

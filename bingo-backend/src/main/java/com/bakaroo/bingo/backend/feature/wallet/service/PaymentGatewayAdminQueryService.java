@@ -180,6 +180,7 @@ public class PaymentGatewayAdminQueryService {
                       on v.payment_event_id=m.payment_event_id and v.outcome='MATCHED'
                     where m.matching_result='EXACT' and d.status in ('PENDING','COMPLETION_PENDING')
                       and v.id is null) as pending_verification,
+                  (select count(*) from deposit_claims where status='PENDING') as processing_deposits,
                   (select count(*) from payment_gateway_events
                     where event_kind='PAYMENT' and matching_status='UNMATCHED') as unmatched_payments,
                   (select coalesce(sum(duplicate_delivery_count), 0) from payment_gateway_events)
@@ -219,6 +220,7 @@ public class PaymentGatewayAdminQueryService {
                 row.getLong("verified_payments"),
                 row.getLong("automatically_approved_deposits"),
                 row.getLong("pending_verification"),
+                row.getLong("processing_deposits"),
                 row.getLong("unmatched_payments"),
                 row.getLong("duplicate_payment_deliveries"),
                 row.getLong("conflicting_payment_deliveries"),
@@ -260,7 +262,7 @@ public class PaymentGatewayAdminQueryService {
                 counts.paymentsMatchedToday(), counts.paymentsVerifiedToday(),
                 counts.automaticallyApprovedAndPostedDepositsToday(), counts.matchedPayments(),
                 counts.verifiedPayments(), counts.automaticallyApprovedDeposits(), counts.pendingVerification(),
-                counts.unmatchedPayments(), counts.duplicatePaymentDeliveries(),
+                counts.processingDeposits(), counts.unmatchedPayments(), counts.duplicatePaymentDeliveries(),
                 counts.conflictingPaymentDeliveries(), counts.verificationExceptions(),
                 counts.processingBacklog(), counts.scheduledProcessingRetries(), counts.dueProcessingBacklog(),
                 counts.overdueProcessingBacklog(), counts.failedProcessingEvents(),
@@ -291,7 +293,8 @@ public class PaymentGatewayAdminQueryService {
             long revokedDevices, long paymentsReceivedToday, long paymentsMatchedToday,
             long paymentsVerifiedToday, long automaticallyApprovedAndPostedDepositsToday, long acceptedEventsLastHour,
             long parserFailuresLastHour, long matchedPayments, long verifiedPayments,
-            long automaticallyApprovedDeposits, long pendingVerification, long unmatchedPayments,
+            long automaticallyApprovedDeposits, long pendingVerification, long processingDeposits,
+            long unmatchedPayments,
             long duplicatePaymentDeliveries, long conflictingPaymentDeliveries, long verificationExceptions,
             long processingBacklog, long scheduledProcessingRetries, long dueProcessingBacklog,
             long overdueProcessingBacklog, long failedProcessingEvents,

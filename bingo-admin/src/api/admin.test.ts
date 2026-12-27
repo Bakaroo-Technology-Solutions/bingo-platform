@@ -381,7 +381,7 @@ describe("admin API client", () => {
     await verifyDeposit(41, 81, "verify-key");
     await verifyDeposit(41, "TXN-8842", "reference-verify-key");
     await submitWalletAdjustmentRequest(6, {
-      amount: -12.5,
+      amount: "-12.50",
       currency: "ETB",
       reason: "Correction",
       supportingReference: "CASE-18",
@@ -407,7 +407,7 @@ describe("admin API client", () => {
       3,
       "/api/v1/admin/players/6/wallet-adjustments/requests",
       {
-        amount: -12.5,
+        amount: "-12.50",
         currency: "ETB",
         reason: "Correction",
         supportingReference: "CASE-18",
@@ -492,13 +492,13 @@ describe("admin API client", () => {
   it("uses authoritative wallet endpoints and sends idempotency keys for money operations", async () => {
     await playerWalletTransactions(6, 3, 25);
     await adjustWallet(6, {
-      amount: -20,
+      amount: "-20",
       currency: "ETB",
       reason: "Support correction",
       idempotencyKey: "wallet-key",
     });
     await submitWalletTransfer(
-      { recipientPhoneNumber: "251911000001", amount: 5, currency: "ETB", note: "Transfer" },
+      { recipientPhoneNumber: "251911000001", amount: "5", currency: "ETB", note: "Transfer" },
       "transfer-key",
     );
 
@@ -508,13 +508,13 @@ describe("admin API client", () => {
     expect(httpMock.post).toHaveBeenNthCalledWith(
       1,
       "/api/v1/admin/players/6/wallet-adjustments",
-      { amount: -20, currency: "ETB", reason: "Support correction" },
+      { amount: "-20", currency: "ETB", reason: "Support correction" },
       { headers: { "Idempotency-Key": "wallet-key" } },
     );
     expect(httpMock.post).toHaveBeenNthCalledWith(
       2,
       "/api/v1/wallet/transfers",
-      { recipientPhoneNumber: "251911000001", amount: 5, currency: "ETB", note: "Transfer" },
+      { recipientPhoneNumber: "251911000001", amount: "5", currency: "ETB", note: "Transfer" },
       { headers: { "Idempotency-Key": "transfer-key" } },
     );
   });
@@ -684,7 +684,7 @@ describe("admin API client", () => {
   });
 
   it("loads, versions, and activates admin withdrawal policies", async () => {
-    const policy = { enabled: true, minimumAmount: 25, maximumAmount: 100, dailyAmountLimit: 500, dailyRequestLimit: 4, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
+    const policy = { enabled: true, minimumAmount: "25", maximumAmount: "100", dailyAmountLimit: "500", dailyRequestLimit: 4, currency: "ETB", effectiveFrom: "2026-12-03T12:00:00Z", reason: "fixture" };
     await currentWalletWithdrawalPolicy();
     await walletWithdrawalPolicyHistory(1, 10, true);
     await saveWalletWithdrawalPolicy(policy, "save-key");

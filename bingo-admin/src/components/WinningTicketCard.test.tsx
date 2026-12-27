@@ -11,7 +11,7 @@ const ticket = {
 };
 const claim = {
   id: 12, ticketId: 42, sessionId: 15, claimantId: 17, claimedPattern: "FOUR_CORNERS", status: "PENDING_REVIEW",
-  serverValidationPassed: true, serverValidationCode: "VALID", serverValidationMessage: "Validated", drawSequenceSnapshot: 20,
+  serverValidationPassed: true, playerInitiated: false, winningDrawSequence: 20, serverValidationCode: "VALID", serverValidationMessage: "Validated", drawSequenceSnapshot: 20,
   calledNumbersSnapshot: [5, 63, 15, 61, 17], evidenceJson: null, operationId: "claim-op", reviewNote: null,
   reviewedBy: null, reviewedAt: null, entitlementId: null, prizeCreditEnabled: true,
   createdAt: "2026-10-20T00:00:00Z", updatedAt: "2026-10-20T00:00:00Z",

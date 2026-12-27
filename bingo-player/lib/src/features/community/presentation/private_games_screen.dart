@@ -916,24 +916,37 @@ class _CreatePrivateGameScreenState
   }
 
   String? _validationMessage(AppLocalizations l, PrivateGamePolicy policy) {
-    final price = double.tryParse(_ticketPrice.text.trim());
+    final priceMinor = parseAmountMinorUnits(_ticketPrice.text.trim());
     if (_name.text.trim().isEmpty) return l.requiredField;
-    if (price == null ||
-        !price.isFinite ||
-        price <= 0 ||
+    if (priceMinor == null ||
+        priceMinor <= BigInt.zero ||
         !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(_ticketPrice.text.trim())) {
       return l.privateInvalidTicketPrice;
     }
     if (_selectedInvitees.length > _capacity - 1) {
       return l.privateInviteesExceedCapacity;
     }
-    final minimumSales = price * 2;
-    final availableAfterFee = minimumSales - policy.minimumPlatformFee;
-    final percentagePrize = minimumSales * policy.winnerPayoutPercentage / 100;
-    final estimate = availableAfterFee < percentagePrize
-        ? availableAfterFee
-        : percentagePrize;
-    if (estimate < 0.02 || price * policy.winnerPayoutPercentage / 100 < 0.01) {
+    final minimumFeeMinor = parseAmountMinorUnits(policy.minimumPlatformFee);
+    final minimumSalesMinor = priceMinor * BigInt.from(2);
+    final percentagePrizeMinor = percentageOfMinorUnits(
+      minimumSalesMinor,
+      policy.winnerPayoutPercentage,
+    );
+    final oneTicketPrizeMinor = percentageOfMinorUnits(
+      priceMinor,
+      policy.winnerPayoutPercentage,
+    );
+    if (minimumFeeMinor == null ||
+        percentagePrizeMinor == null ||
+        oneTicketPrizeMinor == null) {
+      return l.privateInvalidTicketPrice;
+    }
+    final availableAfterFeeMinor = minimumSalesMinor - minimumFeeMinor;
+    final estimateMinor = availableAfterFeeMinor < percentagePrizeMinor
+        ? availableAfterFeeMinor
+        : percentagePrizeMinor;
+    if (estimateMinor < BigInt.from(2) ||
+        oneTicketPrizeMinor < BigInt.one) {
       return l.privateTicketPriceTooLow;
     }
     return null;
@@ -959,7 +972,7 @@ class _CreatePrivateGameScreenState
           .read(communityRepositoryProvider)
           .create(
             name: _name.text.trim(),
-            ticketPrice: double.parse(_ticketPrice.text.trim()),
+            ticketPrice: _ticketPrice.text.trim(),
             sessionCapacity: _capacity,
             maxTicketsPerPlayer: _ticketsPerPlayer,
             winningPattern: _pattern,
@@ -1326,8 +1339,18 @@ class _CreatePrivateGameScreenState
                         const SizedBox(height: PlayerSpacing.sm),
                         Text(
                           l.privatePayoutPolicySummary(
-                            policy.winnerPayoutPercentage.toStringAsFixed(2),
-                            policy.minimumPlatformFee.toStringAsFixed(2),
+                            formatCurrencyAmount(
+                              policy.winnerPayoutPercentage,
+                              null,
+                              Localizations.localeOf(context).toLanguageTag(),
+                              minimumFractionDigits: 2,
+                            ),
+                            formatCurrencyAmount(
+                              policy.minimumPlatformFee,
+                              null,
+                              Localizations.localeOf(context).toLanguageTag(),
+                              minimumFractionDigits: 2,
+                            ),
                           ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),

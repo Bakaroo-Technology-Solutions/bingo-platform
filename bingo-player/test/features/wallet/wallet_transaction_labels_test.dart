@@ -7,18 +7,21 @@ import 'package:flutter/widgets.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('deposit statuses show only pending, approved, or rejected', () {
+  test('deposit statuses expose only processing, successful, or rejected', () {
     DepositClaim depositWithStatus(String status) =>
         DepositClaim.fromJson({'status': status});
 
-    expect(depositWithStatus('PENDING').displayStatus, 'PENDING');
-    expect(depositWithStatus('AWAITING_VERIFICATION').displayStatus, 'PENDING');
-    expect(depositWithStatus('VERIFIED').displayStatus, 'PENDING');
+    expect(depositWithStatus('PENDING').displayStatus, 'PROCESSING');
+    expect(
+      depositWithStatus('AWAITING_VERIFICATION').displayStatus,
+      'PROCESSING',
+    );
+    expect(depositWithStatus('VERIFIED').displayStatus, 'PROCESSING');
     expect(
       depositWithStatus('VERIFICATION_EXCEPTION').displayStatus,
-      'PENDING',
+      'PROCESSING',
     );
-    expect(depositWithStatus('APPROVED').displayStatus, 'APPROVED');
+    expect(depositWithStatus('APPROVED').displayStatus, 'SUCCESSFUL');
     expect(depositWithStatus('REJECTED').displayStatus, 'REJECTED');
   });
 
@@ -45,11 +48,11 @@ void main() {
 
         expect(
           depositClaimStatusLabel(localizations, claim('PENDING')),
-          localizations.depositStatusWaitingForPayment,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusLabel(localizations, smsMatched),
-          localizations.depositStatusPaymentMatched,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(localizations, smsMatched),
@@ -57,7 +60,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, reviewRequired),
-          localizations.depositStatusAdditionalReview,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(localizations, reviewRequired),
@@ -65,7 +68,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, claim('COMPLETION_PENDING')),
-          localizations.depositStatusAwaitingFinalApproval,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(
@@ -76,7 +79,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, claim('APPROVED')),
-          localizations.depositStatusApproved,
+          localizations.depositStatusSuccessful,
         );
         expect(
           depositClaimStatusLabel(localizations, claim('REJECTED')),

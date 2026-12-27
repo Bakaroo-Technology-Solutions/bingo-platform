@@ -110,10 +110,10 @@ void main() {
         id: 1,
         operationId: 'deposit-matched',
         playerId: 7,
-        submittedCashAmount: 25,
+        submittedCashAmount: '25',
         currency: 'ETB',
-        conversionRateSnapshot: 1,
-        calculatedCreditAmount: 25,
+        conversionRateSnapshot: '1',
+        calculatedCreditAmount: '25',
         normalizedTelebirrReference: 'AB••23',
         status: 'PENDING',
         verificationMode: 'SMS_ASSISTED',
@@ -123,10 +123,10 @@ void main() {
         id: 2,
         operationId: 'deposit-approved',
         playerId: 7,
-        submittedCashAmount: 50,
+        submittedCashAmount: '50',
         currency: 'ETB',
-        conversionRateSnapshot: 1,
-        calculatedCreditAmount: 50,
+        conversionRateSnapshot: '1',
+        calculatedCreditAmount: '50',
         normalizedTelebirrReference: 'CD••45',
         status: 'APPROVED',
         submittedAt: DateTime.utc(2026, 12, 20, 13),
@@ -151,15 +151,12 @@ void main() {
         tester.element(find.byType(WalletScreen)),
       )!;
 
-      expect(
-        find.text(localizations.depositStatusPaymentMatched),
-        findsOneWidget,
-      );
+      expect(find.text(localizations.depositStatusProcessing), findsOneWidget);
       expect(
         find.textContaining(localizations.depositStatusMatchedDescription),
         findsOneWidget,
       );
-      expect(find.text(localizations.depositStatusApproved), findsOneWidget);
+      expect(find.text(localizations.depositStatusSuccessful), findsOneWidget);
       expect(
         find.textContaining(localizations.depositStatusApprovedDescription),
         findsOneWidget,
@@ -338,7 +335,7 @@ You have transferred ETB 25.00 to Sunset Bingo
       await tester.pumpAndSettle();
 
       final request = repository.requests.single;
-      expect(request.submittedCashAmount, 25);
+      expect(request.submittedCashAmount, '25.00');
       expect(request.telebirrReference, 'TBR-SUPPORT-123');
       expect(request.recipientAccountSuffix, '8903');
       expect(request.playerTransactionAt, DateTime.utc(2026, 1, 1, 7, 20, 30));
@@ -424,7 +421,7 @@ Ethio telecom
       await tester.pumpAndSettle();
 
       expect(repository.calls, 1);
-      expect(repository.requests.single.submittedCashAmount, 30);
+      expect(repository.requests.single.submittedCashAmount, '30.00');
       expect(repository.requests.single.telebirrReference, 'TBR-MANUAL');
       expect(repository.requests.single.submissionMethod, 'MANUAL');
       expect(
@@ -472,7 +469,7 @@ Ethio telecom
     await tester.pumpAndSettle();
 
     expect(repository.calls, 1);
-    expect(repository.requests.single.submittedCashAmount, 12.50);
+    expect(repository.requests.single.submittedCashAmount, '12.50');
     expect(repository.requests.single.telebirrReference, 'TBR-MANUAL');
   });
 
@@ -492,9 +489,9 @@ Ethio telecom
                 transactionType: index.isEven
                     ? 'DEPOSIT_CREDIT'
                     : 'TRANSFER_DEBIT',
-                amount: index + 1,
-                balanceBefore: index,
-                balanceAfter: index + 1,
+                amount: '${index + 1}',
+                balanceBefore: '$index',
+                balanceAfter: '${index + 1}',
                 currency: 'ETB',
                 createdAt: DateTime.utc(2026, 1, index + 1),
                 note: index == 0 ? 'campaign reward' : null,
@@ -601,7 +598,7 @@ Ethio telecom
     expect(repository.calls, 2);
     expect(repository.keys.first, isNotEmpty);
     expect(repository.keys[1], repository.keys[0]);
-    expect(repository.requests[0].submittedCashAmount, 5.25);
+    expect(repository.requests[0].submittedCashAmount, '5.25');
     expect(repository.requests[0].telebirrReference, 'TBR-123');
     expect(repository.requests[0].receivingBankAccountId, isNull);
     expect(
@@ -853,7 +850,7 @@ Ethio telecom
 
     expect(repository.calls, 1);
     expect(repository.requests.single.recipientPhoneNumber, '251911000088');
-    expect(repository.requests.single.amount, 20);
+    expect(repository.requests.single.amount, '20');
   });
 
   testWidgets('deposit field validation is localized in Amharic', (
@@ -1089,9 +1086,9 @@ class _DepositRepository extends WalletRepository {
     return WalletBalance(
       walletId: 1,
       currency: 'ETB',
-      availableBalance: 0,
-      promotionalBalance: 0,
-      totalBalance: 0,
+      availableBalance: '0',
+      promotionalBalance: '0',
+      totalBalance: '0',
       updatedAt: DateTime.utc(2026),
       minimumDepositAmount: '1.00',
       maximumDepositAmount: maximum,
@@ -1113,10 +1110,10 @@ class _DepositRepository extends WalletRepository {
       id: 4,
       operationId: 'deposit-4',
       playerId: 1,
-      submittedCashAmount: 5.25,
+      submittedCashAmount: '5.25',
       currency: 'ETB',
-      conversionRateSnapshot: 1,
-      calculatedCreditAmount: 5.25,
+      conversionRateSnapshot: '1',
+      calculatedCreditAmount: '5.25',
       normalizedTelebirrReference: 'TBR123',
       status: 'PENDING',
       submittedAt: DateTime.utc(2026),
@@ -1145,9 +1142,9 @@ class _TransferRepository extends WalletRepository {
   Future<WalletBalance> getBalance() async => WalletBalance(
     walletId: 7,
     currency: 'ETB',
-    availableBalance: 100,
-    promotionalBalance: 0,
-    totalBalance: 100,
+    availableBalance: '100',
+    promotionalBalance: '0',
+    totalBalance: '100',
     updatedAt: DateTime.utc(2026),
   );
 
@@ -1180,10 +1177,10 @@ class _TransferRepository extends WalletRepository {
       amount: request.amount,
       currency: request.currency,
       status: 'COMPLETED',
-      senderBalanceBefore: 100,
-      senderBalanceAfter: 90,
-      recipientBalanceBefore: 0,
-      recipientBalanceAfter: 10,
+      senderBalanceBefore: '100',
+      senderBalanceAfter: '90',
+      recipientBalanceBefore: '0',
+      recipientBalanceAfter: '10',
       createdAt: DateTime.utc(2026),
     );
   }
