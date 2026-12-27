@@ -11,12 +11,16 @@ import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.notification.controller.AdminNotificationController;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationChannel;
+import com.bakaroo.bingo.backend.feature.notification.service.NoopPushNotificationSender;
+import com.bakaroo.bingo.backend.feature.notification.service.NotificationDeliverySender;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 class AdminNotificationControllerTest {
@@ -67,5 +71,38 @@ class AdminNotificationControllerTest {
                 ()->controller.retry(7,new AdminNotificationController.RetryRequest("  "),null));
         assertEquals(HttpStatus.BAD_REQUEST,error.getStatusCode());
         verify(jdbc,never()).update(anyString(),org.mockito.ArgumentMatchers.<Object[]>any());
+    }
+
+    @Test
+    void pushHealthDoesNotReportConfiguredWhenOnlyTheDisabledNoopSenderExists() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        when(jdbc.queryForMap(anyString())).thenReturn(Map.of());
+        when(jdbc.queryForList(anyString())).thenReturn(List.of());
+        AdminNotificationController controller=new AdminNotificationController(jdbc,mock(AuditLogService.class));
+        ReflectionTestUtils.setField(controller,"externalDeliveryEnabled",true);
+        ReflectionTestUtils.setField(controller,"deliverySenders",List.of(new NoopPushNotificationSender()));
+
+        @SuppressWarnings("unchecked")
+        Map<String,Object> health=(Map<String,Object>)controller.overview().get("health");
+
+        assertEquals("UNAVAILABLE",health.get("pushProvider"));
+    }
+
+    @Test
+    void pushHealthReportsConfiguredOnlyForAnAvailablePushSender() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        when(jdbc.queryForMap(anyString())).thenReturn(Map.of());
+        when(jdbc.queryForList(anyString())).thenReturn(List.of());
+        NotificationDeliverySender sender=mock(NotificationDeliverySender.class);
+        when(sender.channel()).thenReturn(NotificationChannel.PUSH);
+        when(sender.isAvailable()).thenReturn(true);
+        AdminNotificationController controller=new AdminNotificationController(jdbc,mock(AuditLogService.class));
+        ReflectionTestUtils.setField(controller,"externalDeliveryEnabled",true);
+        ReflectionTestUtils.setField(controller,"deliverySenders",List.of(sender));
+
+        @SuppressWarnings("unchecked")
+        Map<String,Object> health=(Map<String,Object>)controller.overview().get("health");
+
+        assertEquals("CONFIGURED",health.get("pushProvider"));
     }
 }

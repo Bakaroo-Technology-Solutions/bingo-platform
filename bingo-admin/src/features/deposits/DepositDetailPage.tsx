@@ -266,7 +266,7 @@ export function DepositDetailPage() {
       : []),
     [t("Submitted cash"), formatCurrency(depositClaim.submittedCashAmount, depositClaim.currency)],
     [t("Credit"), formatCurrency(depositClaim.calculatedCreditAmount, depositClaim.currency)],
-    [t("Conversion rate"), depositClaim.conversionRateSnapshot],
+    [t("Conversion rate"), String(depositClaim.conversionRateSnapshot)],
     [t("Submitted"), formatDualCalendarDateTime(depositClaim.submittedAt)],
     [t("Operation ID"), depositClaim.operationId],
     ...(depositClaim.approvalPaymentReference

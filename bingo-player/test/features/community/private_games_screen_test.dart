@@ -59,7 +59,7 @@ void main() {
 
       expect(repository.creation, isNotNull);
       expect(repository.creation!['name'], 'Family game');
-      expect(repository.creation!['ticketPrice'], 10.0);
+      expect(repository.creation!['ticketPrice'], '10.00');
       expect(repository.creation!['sessionCapacity'], 20);
       expect(repository.creation!['maxTicketsPerPlayer'], 5);
       expect(repository.creation!['winningPattern'], 'FULL_HOUSE');
@@ -217,21 +217,7 @@ void main() {
       lessThanOrEqualTo(gridRect.bottom),
     );
     final colors = Theme.of(tester.element(grid)).colorScheme;
-    for (final index in [
-      0,
-      1,
-      2,
-      3,
-      4,
-      8,
-      12,
-      16,
-      20,
-      21,
-      22,
-      23,
-      24,
-    ]) {
+    for (final index in [0, 1, 2, 3, 4, 8, 12, 16, 20, 21, 22, 23, 24]) {
       final cell = tester.widget<Container>(
         find.byKey(ValueKey('private-pattern-preview-cell-$index')),
       );
@@ -297,15 +283,15 @@ class _RecordingCommunityRepository extends CommunityRepository {
   @override
   Future<PrivateGamePolicy> privateGamePolicy() async =>
       const PrivateGamePolicy(
-        winnerPayoutPercentage: 80,
-        minimumPlatformFee: 5,
-        minimumTicketPrice: 7.25,
+        winnerPayoutPercentage: '80',
+        minimumPlatformFee: '5',
+        minimumTicketPrice: '7.25',
       );
 
   @override
   Future<Map<String, dynamic>> create({
     required String name,
-    required double ticketPrice,
+    required String ticketPrice,
     required int sessionCapacity,
     required int maxTicketsPerPlayer,
     required String winningPattern,

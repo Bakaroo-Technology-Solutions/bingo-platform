@@ -160,7 +160,7 @@ public class GameLiveDrawService {
         int currentSequence = lastDraw.map(DrawEvent::getSequenceNo).orElse(0);
 
         if (currentSequence >= 75) {
-            if (winClaims != null && snapshots != null && hasPlayerClaimForEveryPattern(session, currentSequence)) {
+            if (winClaims != null && snapshots != null && hasClaimForEveryPattern(session, currentSequence)) {
                 closeFinishedSession(session, now);
                 publishStateChangeIfNeeded(session, initialState);
                 return Optional.empty();
@@ -187,7 +187,7 @@ public class GameLiveDrawService {
         }
 
         if (currentSequence > 0 && winClaims != null && snapshots != null) {
-            if (hasPlayerClaimForEveryPattern(session, currentSequence)) {
+            if (hasClaimForEveryPattern(session, currentSequence)) {
                 closeFinishedSession(session, now);
                 publishStateChangeIfNeeded(session, initialState);
                 return Optional.empty();
@@ -226,10 +226,10 @@ public class GameLiveDrawService {
         return Optional.of(response);
     }
 
-    private boolean hasPlayerClaimForEveryPattern(GameSession session, int currentSequence) {
+    private boolean hasClaimForEveryPattern(GameSession session, int currentSequence) {
         List<com.bakaroo.bingo.backend.feature.game.entity.WinClaim> accepted =
                 winClaims.findBySessionIdOrderByCreatedAtDesc(session.getId()).stream()
-                        .filter(claim -> claim.isPlayerInitiated() && claim.isServerValidationPassed()
+                        .filter(claim -> claim.isServerValidationPassed()
                                 && (claim.getStatus() == WinClaimStatus.PENDING_REVIEW
                                         || claim.getStatus() == WinClaimStatus.APPROVED))
                         .toList();

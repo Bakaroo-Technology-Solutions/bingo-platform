@@ -213,7 +213,8 @@ class StaffRoleServiceAuthorizationTest {
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyCollection(),
+                anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -272,7 +273,8 @@ class StaffRoleServiceAuthorizationTest {
                     .hasMessageContaining("pending or active staff account");
         }
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyCollection(),
+                anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -297,7 +299,7 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L)).thenReturn(Set.of(
                 "FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"));
         when(requests.submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
                 .thenReturn(pending);
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
@@ -309,7 +311,7 @@ class StaffRoleServiceAuthorizationTest {
         assertThat(target.getStaffRoleKeys()).isEmpty();
         verify(users, never()).saveAndFlush(any(User.class));
         verify(requests).submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(),
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(),
                 eq(StaffRoleAssignmentReason.RESPONSIBILITY_CHANGE), eq(null),
                 eq("Change in job responsibilities"), eq("cid"));
         verifyNoInteractions(audit);
@@ -339,7 +341,7 @@ class StaffRoleServiceAuthorizationTest {
         when(roles.findDelegatedPermissionKeysForUser(10L))
                 .thenReturn(Set.of("FINANCE_DEPOSIT_CONFIRM"));
         when(requests.submitAssignment(eq(actor), eq(target), anyCollection(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any()))
                 .thenReturn(pending);
 
         StaffRoleAssignmentResponse result = service.assignRoles(12L, new BingoUserPrincipal(actor),
@@ -371,7 +373,8 @@ class StaffRoleServiceAuthorizationTest {
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyCollection(),
+                anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -394,7 +397,8 @@ class StaffRoleServiceAuthorizationTest {
                 .isInstanceOf(com.bakaroo.bingo.backend.common.exception.ConflictException.class)
                 .hasMessageContaining("cannot change your own");
         verify(requests, never()).submitAssignment(any(), any(), anyCollection(), anyCollection(),
-                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyMap(), any(), any(), any(), any());
+                anyCollection(), anyCollection(), anyCollection(), anyCollection(), anyCollection(),
+                anyMap(), any(), any(), any(), any());
         verifyNoInteractions(audit);
     }
 
@@ -433,7 +437,7 @@ class StaffRoleServiceAuthorizationTest {
                 List.of(), List.of(), List.of("FINANCE_MANAGER"), List.of(),
                 List.of("FINANCE_DEPOSIT_CONFIRM", "FINANCE_WITHDRAWAL_CONFIRM"),
                 10L, "Actor", null, null, "Finance coverage", null, null, status,
-                Instant.now(), null, null, null, null, null);
+                Instant.now(), null, null, null, null, null, null);
     }
 
     private static void setId(User user, Long id) {

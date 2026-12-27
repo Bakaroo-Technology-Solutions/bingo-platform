@@ -126,12 +126,12 @@ describe("SessionCreatePage", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      within(prizeCalculation).getByRole("spinbutton", {
+      within(prizeCalculation).getByRole("textbox", {
         name: "Prize amount (ETB)",
       }),
     ).toBeInTheDocument();
     expect(
-      within(prizeCalculation).getByRole("spinbutton", {
+      within(prizeCalculation).getByRole("textbox", {
         name: "Ticket price (ETB)",
       }),
     ).toBeInTheDocument();
@@ -146,13 +146,13 @@ describe("SessionCreatePage", () => {
     await user.clear(nameInput);
     await user.type(nameInput, "Friday Draw");
     const prizePercentage = screen.getByRole("spinbutton", { name: "Prize percentage (%)" });
-    const ticketPrice = screen.getByRole("spinbutton", { name: "Ticket price (ETB)" });
+    const ticketPrice = screen.getByRole("textbox", { name: "Ticket price (ETB)" });
     const sessionCapacity = screen.getByRole("spinbutton", { name: "Session capacity override" });
     const maxTicketsPerPlayer = screen.getByRole("spinbutton", {
       name: "Maximum tickets per player override",
     });
     expect(prizePercentage).toHaveValue(12.5);
-    expect(ticketPrice).toHaveValue(10);
+    expect(ticketPrice).toHaveValue("10.00");
     expect(sessionCapacity).toHaveValue(100);
     expect(maxTicketsPerPlayer).toHaveValue(5);
     await user.clear(prizePercentage);
@@ -173,8 +173,8 @@ describe("SessionCreatePage", () => {
           sessionName: "Friday Draw",
           state: "OPEN",
           scheduledStartAt: expect.any(String),
-          ticketPrice: 12.5,
-          prizePercentage: 20.25,
+          ticketPrice: "12.50",
+          prizePercentage: "20.25",
           currency: "USD",
           sessionCapacity: 90,
           maxTicketsPerPlayer: 8,
@@ -242,7 +242,7 @@ describe("SessionCreatePage", () => {
         4,
         expect.objectContaining({
           configuredPrizes: [
-            { prizeType: "LINE", amount: 100, settlementPath: "PLAYER_WALLET" },
+            { prizeType: "LINE", amount: "100", settlementPath: "PLAYER_WALLET" },
           ],
         }),
         expect.any(String),

@@ -29,6 +29,12 @@ import {
   getDeviceTimeZone,
 } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
+import {
+  compareDecimalAmounts,
+  isDecimalAmountAtLeast,
+  isValidMoneyInput,
+  minorUnitsToDecimal,
+} from "../../utils/moneyFormatting";
 import { getDefaultEthiopianScheduleTime, resolveEthiopianScheduleTime } from "./sessionScheduleTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 import {
@@ -132,8 +138,8 @@ export function SessionCreatePage() {
         sessionName: body.sessionName,
         scheduledStartAt: resolvedStart.instant.toISOString(),
         state: body.state,
-        ticketPrice: body.ticketPrice ? Number(body.ticketPrice) : undefined,
-        prizePercentage: Number(body.prizePercentage),
+        ticketPrice: body.ticketPrice || undefined,
+        prizePercentage: body.prizePercentage,
         currency: body.currency.trim() || undefined,
         sessionCapacity: body.sessionCapacity ? Number(body.sessionCapacity) : undefined,
         maxTicketsPerPlayer: body.maxTicketsPerPlayer ? Number(body.maxTicketsPerPlayer) : undefined,
@@ -142,7 +148,7 @@ export function SessionCreatePage() {
         configuredPatterns: body.configuredPrizes.map((prize) => prize.prizeType),
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
-          amount: Number(prize.amount),
+          amount: prize.amount,
           settlementPath: "PLAYER_WALLET",
         })),
       };
@@ -157,16 +163,24 @@ export function SessionCreatePage() {
     },
   });
 
+  const minimumPrizeAmount = selectedRoom
+    ? minorUnitsToDecimal(selectedRoom.sessionCapacity)
+    : null;
+  const ticketPriceComparison = compareDecimalAmounts(draft.ticketPrice, "0.01");
+  const prizePercentageLowerComparison = compareDecimalAmounts(draft.prizePercentage, "0");
+  const prizePercentageUpperComparison = compareDecimalAmounts(draft.prizePercentage, "100");
   const isDraftValid = Boolean(
     selectedRoom
     && draft.sessionName.trim()
     && draft.sessionName.trim().length <= 120
     && draft.scheduledDate
     && draft.scheduledTime
-    && (!draft.ticketPrice || (/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice) && Number(draft.ticketPrice) >= 0.01))
-    && /^\d+(\.\d{1,2})?$/.test(draft.prizePercentage)
-    && Number(draft.prizePercentage) >= 0
-    && Number(draft.prizePercentage) <= 100
+    && (!draft.ticketPrice || isValidMoneyInput(draft.ticketPrice) && ticketPriceComparison !== null && ticketPriceComparison >= 0)
+    && isValidMoneyInput(draft.prizePercentage)
+    && prizePercentageLowerComparison !== null
+    && prizePercentageUpperComparison !== null
+    && prizePercentageLowerComparison >= 0
+    && prizePercentageUpperComparison <= 0
     && (!draft.currency.trim() || /^[A-Z]{3}$/.test(draft.currency.trim()))
     && (!draft.sessionCapacity || (/^\d+$/.test(draft.sessionCapacity) && Number(draft.sessionCapacity) > 0 && Number(draft.sessionCapacity) <= selectedRoom.sessionCapacity))
     && (!draft.maxTicketsPerPlayer || (/^\d+$/.test(draft.maxTicketsPerPlayer) && Number(draft.maxTicketsPerPlayer) > 0))
@@ -175,8 +189,12 @@ export function SessionCreatePage() {
       draft.configuredPrizes.length
     && draft.configuredPrizes.every(
       (prize) =>
-        /^\d+(\.\d{1,2})?$/.test(prize.amount) &&
-        Number(prize.amount) >= (draft.sessionCapacity ? Number(draft.sessionCapacity) : selectedRoom.sessionCapacity) / 100,
+        isValidMoneyInput(prize.amount) &&
+        minimumPrizeAmount !== null &&
+        isDecimalAmountAtLeast(
+          prize.amount,
+          minorUnitsToDecimal(BigInt(draft.sessionCapacity || selectedRoom.sessionCapacity)),
+        ),
     )
     && scheduleTime.instant
     && initialSessionStates.includes(draft.state),
@@ -368,12 +386,12 @@ export function SessionCreatePage() {
                         <Grid item xs={12} md={3}>
                           <TextField
                             label={`${t("Ticket price")} (${draft.currency.trim() || selectedRoom.currency})`}
-                            type="number"
+                            type="text"
                             value={draft.ticketPrice}
                             onChange={(event) =>
                               updateDraft({ ticketPrice: event.target.value })
                             }
-                            inputProps={{ min: 0.01, step: 0.01 }}
+                            inputProps={{ inputMode: "decimal" }}
                             fullWidth
                             helperText={t(
                               "Inherited from the room and editable for this session.",
@@ -409,7 +427,7 @@ export function SessionCreatePage() {
                             onChange={(event) =>
                               updateDraft({ prizePercentage: event.target.value })
                             }
-                            inputProps={{ min: 0, max: 100, step: 0.01 }}
+                            inputProps={{ inputMode: "decimal" }}
                             fullWidth
                             helperText={t(
                               "Inherited from the room and editable for this session.",
@@ -492,7 +510,7 @@ export function SessionCreatePage() {
                               <Grid item xs={12} sm={6}>
                                 <TextField
                                   label={`${t("Prize amount")} (${selectedRoom.currency})`}
-                                  type="number"
+                                  type="text"
                                   value={prize.amount}
                                   onChange={(event) =>
                                     updatePrize(index, {
@@ -500,18 +518,16 @@ export function SessionCreatePage() {
                                     })
                                   }
                                   inputProps={{
-                                    min: selectedRoom.sessionCapacity / 100,
-                                    step: 0.01,
+                                    inputMode: "decimal",
                                   }}
                                   error={
-                                    !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
-                                    Number(prize.amount) <
-                                      selectedRoom.sessionCapacity / 100
+                                    !isDecimalAmountAtLeast(
+                                      prize.amount,
+                                      minimumPrizeAmount ?? "0",
+                                    )
                                   }
                                   helperText={t("Minimum {{amount}} {{currency}}", {
-                                    amount: (
-                                      selectedRoom.sessionCapacity / 100
-                                    ).toFixed(2),
+                                    amount: minimumPrizeAmount,
                                     currency: selectedRoom.currency,
                                   })}
                                   fullWidth

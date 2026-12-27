@@ -302,6 +302,11 @@ export function WinClaimReviewPage() {
                 <ReviewField label={t("Player")}>
                   {claim.claimantDisplayName ?? unavailable} (#{claim.claimantId})
                 </ReviewField>
+                <ReviewField label={t("Claim source")}>
+                  {claim.playerInitiated
+                    ? t("Player initiated")
+                    : t("Automatically submitted by the system")}
+                </ReviewField>
                 <ReviewField label={t("Phone")}>
                   {claim.claimantPhoneNumber ?? unavailable}
                 </ReviewField>
@@ -318,6 +323,9 @@ export function WinClaimReviewPage() {
                 ) : null}
                 <ReviewField label={t("Draw sequence at claim")}>
                   {claim.drawSequenceSnapshot}
+                </ReviewField>
+                <ReviewField label={t("Winning draw sequence")}>
+                  {claim.winningDrawSequence ?? unavailable}
                 </ReviewField>
                 <ReviewField label={t("Server validation")}>
                   <Chip

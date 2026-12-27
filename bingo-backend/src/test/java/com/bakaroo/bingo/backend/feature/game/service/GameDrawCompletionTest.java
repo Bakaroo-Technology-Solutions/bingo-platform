@@ -62,6 +62,41 @@ class GameDrawCompletionTest {
         verify(events).publishEvent(new GameSessionStateChangedEvent(42L, GameSessionState.DRAWING));
     }
 
+    @Test void automaticWinningClaimsForEveryPatternCloseTheSessionBeforeAnotherDraw() {
+        DrawEvent previous = new DrawEvent();
+        previous.setSession(game);
+        previous.setSequenceNo(1);
+        previous.setNumberDrawn(1);
+        previous.setDrawnAt(now.minusSeconds(30));
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.of(previous));
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(List.of(previous));
+        WinClaim automaticClaim = new WinClaim();
+        automaticClaim.setClaimedPattern(BingoPatternType.LINE);
+        automaticClaim.setStatus(WinClaimStatus.PENDING_REVIEW);
+        automaticClaim.setServerValidationPassed(true);
+        automaticClaim.setPlayerInitiated(false);
+        automaticClaim.setDrawSequenceSnapshot(1);
+        WinClaimRepository claims = mock(WinClaimRepository.class);
+        when(claims.findBySessionIdOrderByCreatedAtDesc(42L)).thenReturn(List.of(automaticClaim));
+        var manager = mock(PlatformTransactionManager.class);
+        when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        var serviceWithClaims = new GameLiveDrawService(
+                sessions,
+                draws,
+                events,
+                mock(AuditLogService.class),
+                manager,
+                mock(RoomSessionCadenceService.class),
+                mock(com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService.class),
+                claims,
+                new GameSnapshotMapper(new com.fasterxml.jackson.databind.ObjectMapper()));
+
+        assertTrue(serviceWithClaims.advanceSessionDrawIfDue(42L, now).isEmpty());
+        assertEquals(GameSessionState.CLOSED, game.getState());
+        assertEquals(now, game.getEndedAt());
+        verify(draws, never()).save(any(DrawEvent.class));
+    }
+
     @Test void theSeventyFifthNumberKeepsTheGameOpenForItsConfiguredClaimWindow() {
         List<DrawEvent> previousDraws = new ArrayList<>();
         for (int number = 1; number <= 74; number++) {

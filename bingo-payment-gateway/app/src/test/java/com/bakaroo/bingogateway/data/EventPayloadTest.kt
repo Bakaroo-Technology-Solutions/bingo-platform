@@ -5,6 +5,20 @@ import org.junit.Test
 
 class EventPayloadTest {
     @Test
+    fun encodeAndDecodePreserveLargeExactDecimalAmounts() {
+        val original = EventPayload(
+            providerReference = "TX-LARGE",
+            normalizedReference = "TXLARGE",
+            amount = "99999999999999999.99",
+            currency = "ETB",
+            providerTimestampUtc = null,
+            smsReceivedTimestampUtc = 1_700_000_001_000L,
+        )
+
+        assertEquals(original, EventPayload.decode(original.encode()))
+    }
+
+    @Test
     fun encodeAndDecodePreserveOptionalAndAssignmentFields() {
         val original = EventPayload(
             providerReference = "TX-123456",

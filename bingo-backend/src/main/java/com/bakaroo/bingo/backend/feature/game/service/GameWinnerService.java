@@ -58,7 +58,6 @@ public class GameWinnerService {
     private WinClaim firstAcceptedPlayerClaim(Long sessionId, BingoPatternType pattern) {
         if (claims == null) return null;
         return claims.findBySessionIdOrderByCreatedAtDesc(sessionId).stream()
-                .filter(WinClaim::isPlayerInitiated)
                 .filter(WinClaim::isServerValidationPassed)
                 .filter(claim -> claim.getClaimedPattern() == pattern)
                 .filter(claim -> claim.getStatus() == WinClaimStatus.PENDING_REVIEW

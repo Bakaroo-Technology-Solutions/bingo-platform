@@ -160,7 +160,7 @@ class PlayerPrizeEntitlement {
   final String prizeType;
   final String status;
   final String claimStatus;
-  final num amount;
+  final String amount;
   final String currency;
   final String? settlementPath;
 
@@ -172,7 +172,7 @@ class PlayerPrizeEntitlement {
         prizeType: json['prizeType']?.toString() ?? '',
         status: json['status']?.toString() ?? '',
         claimStatus: json['claimStatus']?.toString() ?? '',
-        amount: (json['amount'] as num?) ?? 0,
+        amount: (json['amountExact'] ?? json['amount'])?.toString() ?? '0',
         currency: json['currency']?.toString() ?? '',
         settlementPath: json['settlementPath']?.toString(),
       );

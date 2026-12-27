@@ -217,6 +217,8 @@ describe("PlayerActivityDialog", () => {
           claimedPattern: "LINE",
           status: "PENDING",
           serverValidationPassed: false,
+          playerInitiated: false,
+          winningDrawSequence: null,
           serverValidationCode: null,
           serverValidationMessage: null,
           drawSequenceSnapshot: 10,

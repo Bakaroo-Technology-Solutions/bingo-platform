@@ -56,11 +56,16 @@ import {
   isValidCampaignDateRange as isValidRewardDateRange,
   todayCampaignDateValue as getTodayDateValue,
 } from "./campaignDates";
-import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
+import {
+  isDecimalAmountAtLeast,
+  isValidMoneyInput,
+  useAdminCurrencyFormatter,
+} from "../../utils/moneyFormatting";
 
 function isValidRewardAmount(value: string | number) {
   const amount = String(value).trim();
-  return /^\d{1,17}(?:\.\d{1,2})?$/.test(amount) && Number(amount) >= 0.01;
+  return /^\d{1,17}(?:\.\d{1,2})?$/.test(amount) &&
+    isValidMoneyInput(amount) && isDecimalAmountAtLeast(amount, "0.01");
 }
 
 function formatPolicyDate(value: string | null, inclusiveEnd = false) {
@@ -200,8 +205,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
       setTransferDraft({
         enabled: transferQuery.data.enabled,
         limitPeriod: transferQuery.data.limitPeriod ?? "DAILY",
-        maxSingleTransferAmount: transferQuery.data.maxSingleTransferAmount,
-        periodOutgoingLimitAmount: transferQuery.data.periodOutgoingLimitAmount,
+        maxSingleTransferAmount: String(transferQuery.data.maxSingleTransferAmount),
+        periodOutgoingLimitAmount: String(transferQuery.data.periodOutgoingLimitAmount),
         currency: transferQuery.data.currency,
       });
     }
@@ -213,8 +218,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
         name: rewardDraft.name,
         triggerType: rewardDraft.triggerType,
         enabled: rewardDraft.enabled,
-        rewardAmount: Number(rewardDraft.rewardAmount),
-        thresholdAmount: rewardDraft.triggerType === "WALLET_CREDIT" ? Number(rewardDraft.thresholdAmount) : null,
+        rewardAmount: rewardDraft.rewardAmount,
+        thresholdAmount: rewardDraft.triggerType === "WALLET_CREDIT" ? rewardDraft.thresholdAmount : null,
         currency: rewardDraft.currency,
         effectiveFrom: campaignStartIso(rewardDraft.effectiveFrom),
         effectiveUntil: rewardDraft.effectiveUntil
@@ -231,10 +236,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
     mutationFn: async () =>
       saveWalletTransferSettings({
         enabled: transferDraft.enabled,
-        maxSingleTransferAmount: Number(transferDraft.maxSingleTransferAmount),
-        periodOutgoingLimitAmount: Number(
-          transferDraft.periodOutgoingLimitAmount,
-        ),
+        maxSingleTransferAmount: transferDraft.maxSingleTransferAmount,
+        periodOutgoingLimitAmount: transferDraft.periodOutgoingLimitAmount,
         limitPeriod: transferDraft.limitPeriod,
         currency: transferDraft.currency,
         effectiveFrom: new Date().toISOString(),
@@ -245,6 +248,11 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
       navigate(listPath);
     },
   });
+  const validTransferAmounts =
+    isValidMoneyInput(transferDraft.maxSingleTransferAmount) &&
+    isValidMoneyInput(transferDraft.periodOutgoingLimitAmount) &&
+    isDecimalAmountAtLeast(transferDraft.maxSingleTransferAmount, "0.01") &&
+    isDecimalAmountAtLeast(transferDraft.periodOutgoingLimitAmount, "0.01");
 
   const rewardStatusMutation = useMutation({
     mutationFn: ({
@@ -371,8 +379,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                     <Grid item xs={12} sm={6}>
                       <TextField
                         label={t("Reward amount")}
-                        type="number"
-                        inputProps={{ min: 0.01, step: 0.01 }}
+                        type="text"
+                        inputProps={{ inputMode: "decimal" }}
                         value={rewardDraft.rewardAmount}
                         onChange={(event) =>
                           setRewardDraft({
@@ -385,9 +393,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                     </Grid>
                     {rewardDraft.triggerType === "WALLET_CREDIT" ? (
                       <Grid item xs={12} sm={6}>
-                        <TextField label={t("Qualifying wallet credits")} type="number" value={rewardDraft.thresholdAmount}
+                        <TextField label={t("Qualifying wallet credits")} type="text" inputProps={{ inputMode: "decimal" }} value={rewardDraft.thresholdAmount}
                           onChange={(event) => setRewardDraft({ ...rewardDraft, thresholdAmount: event.target.value })}
-                          inputProps={{ min: 0.01, step: 0.01 }}
                           helperText={t("Reward is granted once verified ETB deposits posted during the campaign reach this amount.")} fullWidth />
                       </Grid>
                     ) : null}
@@ -538,7 +545,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                     <Grid item xs={12} sm={6}>
                       <TextField
                         label={t("Max single transfer")}
-                        type="number"
+                        type="text"
+                        inputProps={{ inputMode: "decimal" }}
                         value={transferDraft.maxSingleTransferAmount}
                         onChange={(event) =>
                           setTransferDraft({
@@ -552,7 +560,8 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                     <Grid item xs={12} sm={6}>
                       <TextField
                         label={t("Outgoing limit per period")}
-                        type="number"
+                        type="text"
+                        inputProps={{ inputMode: "decimal" }}
                         value={transferDraft.periodOutgoingLimitAmount}
                         onChange={(event) =>
                           setTransferDraft({
@@ -586,7 +595,7 @@ export function WalletPoliciesPage({ showHeader = true }: { showHeader?: boolean
                     <Button
                       variant="contained"
                       onClick={() => saveTransferMutation.mutate()}
-                      disabled={saveTransferMutation.isPending}
+                      disabled={saveTransferMutation.isPending || !validTransferAmounts}
                     >
                       {t("Save transfer policy")}
                     </Button>

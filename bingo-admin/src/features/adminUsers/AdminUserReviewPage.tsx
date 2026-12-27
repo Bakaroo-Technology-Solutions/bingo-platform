@@ -99,6 +99,7 @@ export function AdminUserReviewPage() {
   const [selectedStaffRoles, setSelectedStaffRoles] = useState<string[]>([]);
   const [staffRoleReasonCode, setStaffRoleReasonCode] = useState("");
   const [staffRoleReasonDetails, setStaffRoleReasonDetails] = useState("");
+  const [staffRoleReplaceConfirmOpen, setStaffRoleReplaceConfirmOpen] = useState(false);
   const userQuery = useQuery({
     queryKey: ["admin-user", userId],
     queryFn: () => adminUserDetail(userId),
@@ -814,7 +815,7 @@ export function AdminUserReviewPage() {
                               JSON.stringify([...selectedStaffRoles].sort()) ===
                                 JSON.stringify([...(user.staffRoles ?? [])].sort())
                             }
-                            onClick={() => staffRoleAssignmentMutation.mutate()}
+                            onClick={() => setStaffRoleReplaceConfirmOpen(true)}
                           >
                             {staffRoleAssignmentMutation.isPending ? t("Saving...") : t("Save staff roles")}
                           </Button>
@@ -997,6 +998,22 @@ export function AdminUserReviewPage() {
             setResetError(null);
           }}
           onConfirm={() => resetPasswordMutation.mutate()}
+        />
+        <ConfirmDialog
+          open={staffRoleReplaceConfirmOpen}
+          title={t("Replace pending role request?")}
+          description={t(
+            "Saving a new role assignment can supersede an existing pending request for this staff member. The older request will move to History and cannot be approved. Continue?",
+          )}
+          confirmLabel={t("Continue")}
+          cancelLabel={t("Go back")}
+          confirming={staffRoleAssignmentMutation.isPending}
+          onCancel={() => setStaffRoleReplaceConfirmOpen(false)}
+          onConfirm={() => {
+            if (staffRoleAssignmentMutation.isPending) return;
+            staffRoleAssignmentMutation.mutate();
+            setStaffRoleReplaceConfirmOpen(false);
+          }}
         />
       </Stack>
     </Box>

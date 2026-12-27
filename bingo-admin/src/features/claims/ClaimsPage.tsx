@@ -205,7 +205,7 @@ export function ClaimsPage() {
         >
           <Typography variant="h6" sx={{ mb: 1 }}>{t("Unclaimed eligible wins")}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {t("Winning tickets are submitted automatically after the game closes. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")}
+            {t("Winning tickets are evaluated and submitted automatically after committed draws. Do not record an expired disposition while automatic claim processing or historical recovery is incomplete.")}
           </Typography>
           <TextField size="small" label={t("Expired win disposition reason")} value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} sx={{ mb: 1, minWidth: 320 }} />
           {unclaimedQuery.isLoading ? (
@@ -355,6 +355,10 @@ export function ClaimsPage() {
                         {claim.operationId}
                       </Link>
                       <Typography variant="caption" color="text.secondary">
+                        {claim.playerInitiated
+                          ? t("Player initiated")
+                          : t("Automatically submitted")}
+                        {" · "}
                         {claim.serverValidationCode ?? t("No validation code")}
                       </Typography>
                     </Stack>
@@ -443,7 +447,7 @@ export function ClaimsPage() {
                     )}
                   </TableCell>
                   <TableCell align="right">
-                    {claim.drawSequenceSnapshot}
+                    {claim.winningDrawSequence ?? claim.drawSequenceSnapshot}
                   </TableCell>
                   <TableCell>
                     {formatEthiopianDateTime(claim.createdAt)}

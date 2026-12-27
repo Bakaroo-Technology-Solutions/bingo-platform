@@ -50,7 +50,7 @@ GameSession game({
       ? DateTime.now().subtract(const Duration(minutes: 1))
       : null,
   claimWindowSeconds: 3600,
-  ticketPrice: 5,
+  ticketPrice: '5',
   currency: 'ETB',
   sessionCapacity: sessionCapacity,
   maxTicketsPerPlayer: maxTicketsPerPlayer,
@@ -63,12 +63,12 @@ GameSession game({
       const [
         BingoPrizeConfig(
           prizeType: 'LINE',
-          amount: 100,
+          amount: '100',
           settlementPath: 'WALLET',
         ),
         BingoPrizeConfig(
           prizeType: 'FULL_HOUSE',
-          amount: 1600,
+          amount: '1600',
           settlementPath: 'WALLET',
         ),
       ],
@@ -801,7 +801,7 @@ void main() {
       configuredPrizes: const [
         BingoPrizeConfig(
           prizeType: 'BIG_Z',
-          amount: 800,
+          amount: '800',
           settlementPath: 'WALLET',
         ),
       ],
@@ -2233,75 +2233,7 @@ void main() {
     },
   );
 
-  testWidgets('winning status presents the manual Bingo claim action', (
-    tester,
-  ) async {
-    final controller = await mount(
-      tester,
-      count: 0,
-      authState: _playerAuthState(),
-    );
-    final losingTicket = TicketResponse.fromJson({
-      'id': 101,
-      'sessionId': 42,
-      'grid': ticket().grid,
-      'eligibleClaimPatterns': <String>[],
-    });
-    for (final count in [0, 5, 21]) {
-      controller.state = state(count).copyWith(
-        ticketPage: PageResult(
-          content: [losingTicket],
-          page: 0,
-          size: 10,
-          totalElements: 1,
-          totalPages: 1,
-          first: true,
-          last: true,
-        ),
-      );
-      await tester.pump();
-      expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('winning-ticket-message')),
-        findsNothing,
-      );
-    }
-    final winningTicket = TicketResponse.fromJson({
-      'id': 101,
-      'ownerId': 7,
-      'grid': ticket().grid,
-      'eligibleClaimPatterns': ['LINE'],
-      'winningPrizeAmounts': {'LINE': 200},
-    });
-    controller.state = state(21).copyWith(
-      allTickets: [winningTicket],
-      ticketPage: PageResult(
-        content: [winningTicket],
-        page: 0,
-        size: 10,
-        totalElements: 1,
-        totalPages: 1,
-        first: true,
-        last: true,
-      ),
-      winningTickets: [winningTicket],
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(
-      find.byKey(const ValueKey('ticket-bingo-button-101')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('winner-celebration-dialog')),
-      findsNothing,
-    );
-    expect(find.textContaining('Press Bingo before'), findsNothing);
-    expect(find.text('200 ETB'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('validated prize claim locks only that ticket and prize', (
+  testWidgets('automatically displays every ticket claim and its status', (
     tester,
   ) async {
     final controller = await mount(
@@ -2309,122 +2241,56 @@ void main() {
       count: 21,
       authState: _playerAuthState(),
     );
-    final claim = WinClaimRecord.fromJson({
-      'id': 900,
-      'ticketId': 101,
-      'sessionId': 42,
-      'claimantId': 7,
-      'claimedPattern': 'LINE',
-      'status': 'PENDING_REVIEW',
-      'serverValidationPassed': true,
-      'playerInitiated': true,
-      'drawSequenceSnapshot': 20,
-    });
-    controller.state = state(21).copyWith(
-      claimPage: PageResult(
-        content: [claim],
-        page: 0,
-        size: 20,
-        totalElements: 1,
-        totalPages: 1,
-        first: true,
-        last: true,
-      ),
-    );
-    await tester.pump();
-    expect(controller.selectedClaimAlreadySubmitted, isTrue);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('ticket-bingo-button-101')),
-          )
-          .onPressed,
-      isNull,
-    );
-    expect(
-      find.byKey(const ValueKey('claim-already-submitted-dialog')),
-      findsNothing,
-    );
-    final approvedClaim = WinClaimRecord.fromJson({
-      'id': 901,
-      'ticketId': 101,
-      'sessionId': 42,
-      'claimedPattern': 'LINE',
-      'status': 'APPROVED',
-      'serverValidationPassed': true,
-      'playerInitiated': true,
-      'prizeStatus': 'SETTLED',
-      'drawSequenceSnapshot': 20,
-    });
-    controller.state = state(21).copyWith(
-      claimPage: PageResult(
-        content: [approvedClaim],
-        page: 0,
-        size: 20,
-        totalElements: 1,
-        totalPages: 1,
-        first: true,
-        last: true,
-      ),
-    );
-    await tester.pump();
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('ticket-bingo-button-101')),
-          )
-          .onPressed,
-      isNull,
-    );
-
-    final rejectedClaim = WinClaimRecord.fromJson({
-      'id': 902,
-      'ticketId': 101,
-      'sessionId': 42,
-      'claimedPattern': 'LINE',
-      'status': 'REJECTED',
-      'serverValidationPassed': true,
-      'playerInitiated': true,
-      'drawSequenceSnapshot': 20,
-    });
-    controller.state = state(21).copyWith(
-      claimPage: PageResult(
-        content: [rejectedClaim],
-        page: 0,
-        size: 20,
-        totalElements: 1,
-        totalPages: 1,
-        first: true,
-        last: true,
-      ),
-    );
-    await tester.pump();
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('ticket-bingo-button-101')),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('same-ball tie candidate can claim after game closes', (
-    tester,
-  ) async {
-    final controller = await mount(tester, count: 21, initialStatus: 'CLOSED');
-    final tiedTicket = ticket(id: 101, eligibleClaimPatterns: const ['LINE']);
-    final laterTicket = ticket(id: 102, eligibleClaimPatterns: const []);
-    controller.state = state(21, status: 'CLOSED', ownedCount: 2).copyWith(
-      session: game(
-        status: 'CLOSED',
-        allowMultipleWinnersPerPrize: true,
-        ticketCount: 2,
-      ),
-      allTickets: [tiedTicket, laterTicket],
+    final firstTicket = ticket(id: 101);
+    final secondTicket = ticket(id: 102);
+    final claims = [
+      WinClaimRecord.fromJson({
+        'id': 900,
+        'ticketId': 101,
+        'sessionId': 42,
+        'claimantId': 7,
+        'publicTicketCode': 'TK-101',
+        'claimedPattern': 'LINE',
+        'status': 'PENDING_REVIEW',
+        'serverValidationPassed': true,
+        'playerInitiated': false,
+        'winningDrawSequence': 20,
+        'drawSequenceSnapshot': 20,
+      }),
+      WinClaimRecord.fromJson({
+        'id': 901,
+        'ticketId': 101,
+        'sessionId': 42,
+        'claimantId': 7,
+        'publicTicketCode': 'TK-101',
+        'claimedPattern': 'FULL_HOUSE',
+        'status': 'APPROVED',
+        'serverValidationPassed': true,
+        'playerInitiated': false,
+        'winningDrawSequence': 21,
+        'prizeStatus': 'SETTLED',
+        'prizeAmount': 200,
+        'prizeCurrency': 'ETB',
+        'drawSequenceSnapshot': 21,
+      }),
+      WinClaimRecord.fromJson({
+        'id': 902,
+        'ticketId': 102,
+        'sessionId': 42,
+        'claimantId': 7,
+        'publicTicketCode': 'TK-102',
+        'claimedPattern': 'LINE',
+        'status': 'REJECTED',
+        'serverValidationPassed': true,
+        'playerInitiated': false,
+        'winningDrawSequence': 20,
+        'drawSequenceSnapshot': 20,
+      }),
+    ];
+    controller.state = state(21, ownedCount: 2).copyWith(
+      allTickets: [firstTicket, secondTicket],
       ticketPage: PageResult(
-        content: [tiedTicket, laterTicket],
+        content: [firstTicket, secondTicket],
         page: 0,
         size: 10,
         totalElements: 2,
@@ -2432,66 +2298,29 @@ void main() {
         first: true,
         last: true,
       ),
+      claimPage: PageResult(
+        content: claims,
+        page: 0,
+        size: 100,
+        totalElements: claims.length,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
     );
     await tester.pump();
 
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('ticket-bingo-button-101')),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey('ticket-bingo-button-102')),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.byKey(const ValueKey('player-win-claim-900')), findsOneWidget);
+    expect(find.byKey(const ValueKey('player-win-claim-901')), findsOneWidget);
+    expect(find.byKey(const ValueKey('player-win-claim-902')), findsOneWidget);
+    expect(find.text('Pending review'), findsOneWidget);
+    expect(find.text('Paid'), findsOneWidget);
+    expect(find.text('Rejected'), findsOneWidget);
+    expect(find.text('200 ETB'), findsOneWidget);
+    expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
+    expect(find.byKey(const ValueKey('ticket-bingo-button-101')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-
-  testWidgets(
-    'claiming one prize keeps ticket Bingo action available for other patterns',
-    (tester) async {
-      final controller = await mount(tester, count: 21);
-      final lineClaim = WinClaimRecord.fromJson({
-        'id': 903,
-        'ticketId': 101,
-        'sessionId': 42,
-        'claimantId': 7,
-        'claimedPattern': 'LINE',
-        'status': 'PENDING_REVIEW',
-        'serverValidationPassed': true,
-        'playerInitiated': true,
-        'drawSequenceSnapshot': 20,
-      });
-      controller.state = state(21).copyWith(
-        session: game(configuredPatterns: const ['LINE', 'FULL_HOUSE']),
-        claimPage: PageResult(
-          content: [lineClaim],
-          page: 0,
-          size: 20,
-          totalElements: 1,
-          totalPages: 1,
-          first: true,
-          last: true,
-        ),
-      );
-      await tester.pump();
-
-      final bingoButton = find.byKey(const ValueKey('ticket-bingo-button-101'));
-      expect(controller.state.session?.configuredPatterns, [
-        'LINE',
-        'FULL_HOUSE',
-      ]);
-      expect(tester.widget<FilledButton>(bingoButton).onPressed, isNotNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 
   testWidgets('live play scrolls tickets and keeps details in a sheet', (
     tester,

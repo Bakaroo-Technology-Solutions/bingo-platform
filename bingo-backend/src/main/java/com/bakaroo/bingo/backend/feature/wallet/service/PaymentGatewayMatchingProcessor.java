@@ -129,8 +129,20 @@ public class PaymentGatewayMatchingProcessor {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public List<Long> requeueCompletedUnmatchedForClaim(long claimId) {
-        List<Long> ids = jdbc.query("""
+    public List<Long> pendingMatchesForClaim(long claimId) {
+        List<Long> due = jdbc.query("""
+                select o.id
+                from payment_gateway_matching_outbox o
+                join payment_gateway_events e on e.id=o.payment_event_id
+                join deposit_claims d
+                  on d.payment_provider=e.payment_provider
+                 and d.normalized_payment_reference=e.normalized_transaction_reference
+                where d.id=? and e.matching_status='UNMATCHED'
+                  and o.status in ('PENDING','RETRY') and o.available_at<=utc_timestamp(6)
+                  and e.event_kind='PAYMENT'
+                order by o.id
+                """, (result, row) -> result.getLong(1), claimId);
+        List<Long> completed = jdbc.query("""
                 select o.id
                 from payment_gateway_matching_outbox o
                 join payment_gateway_events e on e.id=o.payment_event_id
@@ -141,7 +153,9 @@ public class PaymentGatewayMatchingProcessor {
                   and e.event_kind='PAYMENT'
                 order by o.id
                 """, (result, row) -> result.getLong(1), claimId);
-        return requeueCompleted(ids);
+        List<Long> ready = new ArrayList<>(due);
+        ready.addAll(requeueCompleted(completed));
+        return ready.stream().distinct().sorted().toList();
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

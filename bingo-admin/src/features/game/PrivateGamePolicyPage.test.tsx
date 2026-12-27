@@ -87,8 +87,8 @@ describe("PrivateGamePolicyPage", () => {
     const percentage = await screen.findByLabelText("Winner payout (%)");
     const fee = screen.getByLabelText("Minimum platform fee (ETB)");
     await waitFor(() => {
-      expect(percentage).toHaveValue(80);
-      expect(fee).toHaveValue(5);
+      expect(percentage).toHaveValue("80.00");
+      expect(fee).toHaveValue("5.00");
     });
     expect(await screen.findByRole("heading", { name: "Create draft" })).toBeVisible();
     expect(await screen.findByRole("heading", { name: "Policies" })).toBeVisible();
@@ -109,8 +109,8 @@ describe("PrivateGamePolicyPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalledWith(
-      75,
-      4.5,
+      "75",
+      "4.5",
       "Adjust private game economics",
       expect.any(String),
     ));

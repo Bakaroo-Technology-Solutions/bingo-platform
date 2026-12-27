@@ -96,7 +96,7 @@ GameSession _session({
     startedAt: DateTime.utc(2026, 1, 1, 12),
     endedAt: state == 'CLOSED' ? endedAt ?? DateTime.now().toUtc() : null,
     claimWindowSeconds: claimWindowSeconds,
-    ticketPrice: 100,
+    ticketPrice: '100',
     currency: 'ETB',
     sessionCapacity: 20,
     maxTicketsPerPlayer: 5,
@@ -187,7 +187,10 @@ void main() {
       expect(controller.state.ticketPage?.content, hasLength(10));
       expect(controller.state.ticketPage?.totalElements, 11);
       expect(controller.state.winningTickets.map((ticket) => ticket.id), [111]);
-      expect(controller.state.winningTickets.single.totalWinningMinor, 501);
+      expect(
+        controller.state.winningTickets.single.totalWinningMinor,
+        BigInt.from(501),
+      );
     },
   );
 
@@ -691,7 +694,7 @@ class FakeLiveGameRepository implements LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) {
     throw UnimplementedError();
@@ -702,7 +705,7 @@ class FakeLiveGameRepository implements LiveGameRepository {
     int sessionId,
     int count,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async => TicketBulkPurchaseResponse(tickets: const []);
 
@@ -712,7 +715,7 @@ class FakeLiveGameRepository implements LiveGameRepository {
     int count,
     String idempotencyKey, {
     String strategy = 'auto',
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) => purchaseTickets(
     sessionId,

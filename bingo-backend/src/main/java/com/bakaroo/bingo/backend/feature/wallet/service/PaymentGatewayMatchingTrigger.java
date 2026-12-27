@@ -23,7 +23,7 @@ public class PaymentGatewayMatchingTrigger {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onDepositSubmitted(PaymentGatewayDepositSubmitted event) {
         try {
-            for (Long outboxId : processor.requeueCompletedUnmatchedForClaim(event.depositClaimId())) {
+            for (Long outboxId : processor.pendingMatchesForClaim(event.depositClaimId())) {
                 process(outboxId, "deposit:" + event.depositClaimId());
             }
         } catch (RuntimeException failure) {

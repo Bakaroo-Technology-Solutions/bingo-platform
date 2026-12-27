@@ -19,7 +19,7 @@ public class ScheduledProcessHealthRegistry {
     private final ConcurrentHashMap<String, ProcessDefinition> definitions = new ConcurrentHashMap<>();
     private final AtomicReference<OverdueWinSnapshot> overdueWins = new AtomicReference<>();
     private final AtomicReference<AutomaticClaimSweepSnapshot> automaticClaimSweep =
-            new AtomicReference<>(new AutomaticClaimSweepSnapshot(null, 0, 0, 0, 0, 0L,
+            new AtomicReference<>(new AutomaticClaimSweepSnapshot(null, 0, 0, 0, 0, 0, 0L,
                     0, 0, 0L, null, null));
 
     public Heartbeat heartbeat(String process) {
@@ -84,7 +84,8 @@ public class ScheduledProcessHealthRegistry {
     }
 
     public void recordAutomaticClaimSweep(int sessionsEvaluated, int successfulSessionEvaluations,
-            int failedSessionEvaluations, int claimsCreated, Long eligibleClaimsAwaitingCreation,
+            int failedSessionEvaluations, int claimsCreated, long ticketsEvaluated,
+            Long eligibleClaimsAwaitingCreation,
             int incompleteClosedSessionSweeps, int lastEvaluatedDrawSequence, long durationMillis, Instant completedAt,
             Instant lastSuccessfulProcessingAt) {
         automaticClaimSweep.updateAndGet(current -> new AutomaticClaimSweepSnapshot(
@@ -93,6 +94,7 @@ public class ScheduledProcessHealthRegistry {
                 successfulSessionEvaluations,
                 failedSessionEvaluations,
                 claimsCreated,
+                ticketsEvaluated,
                 eligibleClaimsAwaitingCreation,
                 incompleteClosedSessionSweeps,
                 lastEvaluatedDrawSequence,
@@ -135,6 +137,6 @@ public class ScheduledProcessHealthRegistry {
 
     public record AutomaticClaimSweepSnapshot(Instant completedAt, int sessionsEvaluated,
             int successfulSessionEvaluations, int failedSessionEvaluations, int claimsCreated,
-            Long eligibleClaimsAwaitingCreation, int incompleteClosedSessionSweeps,
+            long ticketsEvaluated, Long eligibleClaimsAwaitingCreation, int incompleteClosedSessionSweeps,
             int lastEvaluatedDrawSequence, long durationMillis, Instant lastSuccessfulProcessingAt, String status) { }
 }

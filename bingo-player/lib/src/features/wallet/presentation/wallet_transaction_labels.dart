@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 
 String walletTransactionTypeLabel(
@@ -31,20 +32,15 @@ String depositClaimStatusLabel(
 ) {
   switch (deposit.status) {
     case 'APPROVED':
-      return localizations.depositStatusApproved;
+      return localizations.depositStatusSuccessful;
     case 'REJECTED':
       return localizations.depositStatusRejected;
     case 'COMPLETION_PENDING':
-      return localizations.depositStatusAwaitingFinalApproval;
+      return localizations.depositStatusProcessing;
     case 'PENDING':
-      return deposit.paymentProgress == 'ADDITIONAL_REVIEW_REQUIRED'
-          ? localizations.depositStatusAdditionalReview
-          : deposit.paymentProgress == 'PAYMENT_MATCHED' ||
-                deposit.verificationMode == 'SMS_ASSISTED'
-          ? localizations.depositStatusPaymentMatched
-          : localizations.depositStatusWaitingForPayment;
+      return localizations.depositStatusProcessing;
     default:
-      return localizations.statusPending;
+      return localizations.depositStatusProcessing;
   }
 }
 
@@ -132,7 +128,7 @@ class WalletTransactionDisplayGroup {
   });
 
   final WalletTransaction transaction;
-  final num amount;
+  final String amount;
   final int ticketCount;
 }
 
@@ -180,11 +176,25 @@ List<WalletTransactionDisplayGroup> groupWalletTransactions(
       );
       continue;
     }
+    final amountMinor = batch.fold<BigInt?>(BigInt.zero, (total, item) {
+      final itemMinor = parseAmountMinorUnits(item.amount);
+      return total == null || itemMinor == null ? null : total + itemMinor;
+    });
+    if (amountMinor == null) {
+      grouped.add(
+        WalletTransactionDisplayGroup(
+          transaction: transaction,
+          amount: transaction.amount,
+          ticketCount: 1,
+        ),
+      );
+      continue;
+    }
     if (!emittedBatches.add(batchId)) continue;
     grouped.add(
       WalletTransactionDisplayGroup(
         transaction: transaction,
-        amount: batch.fold<num>(0, (total, item) => total + item.amount),
+        amount: minorUnitsToAmount(amountMinor),
         ticketCount: expectedCount,
       ),
     );

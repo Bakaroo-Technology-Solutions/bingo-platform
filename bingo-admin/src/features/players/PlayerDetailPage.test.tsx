@@ -278,7 +278,7 @@ describe("PlayerDetailPage", () => {
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
     await user.click(screen.getByRole("combobox", { name: "Direction" }));
     await user.click(await screen.findByRole("option", { name: "Debit" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "12.50");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "12.50");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Support correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-18");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -286,7 +286,7 @@ describe("PlayerDetailPage", () => {
 
     await waitFor(() =>
       expect(submitWalletAdjustmentRequestMock).toHaveBeenCalledWith(6, expect.objectContaining({
-        amount: -12.5,
+        amount: "-12.50",
         currency: "ETB",
         reason: "Support correction",
         supportingReference: "CASE-18",
@@ -312,7 +312,7 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "25.75");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "25.75");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Approved correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-25");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -320,7 +320,7 @@ describe("PlayerDetailPage", () => {
 
     await waitFor(() =>
       expect(submitWalletAdjustmentRequestMock).toHaveBeenCalledWith(6, expect.objectContaining({
-        amount: 25.75,
+        amount: "25.75",
         currency: "ETB",
         reason: "Approved correction",
         supportingReference: "CASE-25",
@@ -378,12 +378,12 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "0");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "0");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Invalid adjustment");
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
 
-    await user.clear(screen.getByRole("spinbutton", { name: "Amount" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "4");
+    await user.clear(screen.getByRole("textbox", { name: "Amount" }));
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "4");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-4");
     await user.click(screen.getByRole("button", { name: "Review" }));
     await user.click(await screen.findByRole("button", { name: "Submit request" }));
@@ -399,7 +399,7 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "5");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "5");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Pending adjustment");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-5");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -420,7 +420,7 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "5");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "5");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Retry correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-90");
     await user.click(screen.getByRole("button", { name: "Review" }));

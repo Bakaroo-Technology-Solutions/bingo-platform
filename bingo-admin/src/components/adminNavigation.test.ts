@@ -105,6 +105,8 @@ describe("admin navigation metadata", () => {
       .toBe("/payment-gateways/receiving-accounts/new");
     expect(visibleItems([]).some((item) => item.id === "staffRoles")).toBe(false);
     expect(visibleItems(["ADMIN_ROLE_VIEW"]).some((item) => item.id === "staffRoles")).toBe(true);
+    expect(visibleItems(["ADMIN_ROLE_ASSIGN"]).some((item) => item.id === "staffRoleAccessRequests")).toBe(true);
+    expect(visibleItems(["ADMIN_ROLE_VIEW"]).some((item) => item.id === "staffRoleAccessRequests")).toBe(false);
   });
 
   it("maps nested pages to one active navigation owner", () => {
@@ -120,6 +122,8 @@ describe("admin navigation metadata", () => {
     expect(getAdminRouteMetadata("/payment-gateways/providers/bank")?.navigationId)
       .toBe("gatewayProviders");
     expect(getAdminRouteMetadata("/staff-roles")?.navigationId).toBe("staffRoles");
+    expect(getAdminRouteMetadata("/staff-role-access-requests")?.navigationId)
+      .toBe("staffRoleAccessRequests");
   });
 
   it("preserves only relevant route query parameters when building links", () => {

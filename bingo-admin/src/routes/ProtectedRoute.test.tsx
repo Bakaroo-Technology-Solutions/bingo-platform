@@ -129,6 +129,67 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("promotional reward grants page")).toBeInTheDocument();
   });
 
+  it("allows staff with role-assignment permission to open access requests", () => {
+    writeSession({
+      accessToken: "role-assign-token",
+      tokenType: "Bearer",
+      user: {
+        id: 18,
+        displayName: "Role Assign Staff",
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["ADMIN_ROLE_ASSIGN"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/staff-role-access-requests"]}>
+        <Routes>
+          <Route element={<ProtectedRoute requiredPermission="ADMIN_ROLE_ASSIGN" />}>
+            <Route path="/staff-role-access-requests" element={<div>role access requests page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("role access requests page")).toBeInTheDocument();
+  });
+
+  it("denies role access requests to staff without role-assignment permission", () => {
+    writeSession({
+      accessToken: "role-view-token",
+      tokenType: "Bearer",
+      user: {
+        id: 19,
+        displayName: "Role Viewer",
+        phoneNumber: null,
+        roles: [],
+        identityType: "STAFF",
+        effectivePermissions: ["ADMIN_ROLE_VIEW"],
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/staff-role-access-requests"]}>
+        <Routes>
+          <Route element={<ProtectedRoute requiredPermission="ADMIN_ROLE_ASSIGN" />}>
+            <Route path="/staff-role-access-requests" element={<div>role access requests page</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Access denied")).toBeInTheDocument();
+    expect(screen.queryByText("role access requests page")).not.toBeInTheDocument();
+  });
+
   it("denies staff without the page permission", () => {
     writeSession({
       accessToken: "support-token",

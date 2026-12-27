@@ -19,6 +19,7 @@ Future<int?> showTicketQuantityDialog({
         final quantity = int.tryParse(quantityInput);
         final isQuantityValid =
             quantity != null && quantity >= 1 && quantity <= maxQuantity;
+        final ticketPriceMinor = parseAmountMinorUnits(session.ticketPrice);
         final colors = Theme.of(context).colorScheme;
 
         return AlertDialog(
@@ -72,7 +73,11 @@ Future<int?> showTicketQuantityDialog({
                           child: Text(
                             localizations.purchaseTotalLabel(
                               formatCurrencyAmount(
-                                session.ticketPrice * quantity,
+                                ticketPriceMinor == null
+                                    ? null
+                                    : minorUnitsToAmount(
+                                        ticketPriceMinor * BigInt.from(quantity),
+                                      ),
                                 null,
                                 localizations.localeName,
                                 minimumFractionDigits: 2,

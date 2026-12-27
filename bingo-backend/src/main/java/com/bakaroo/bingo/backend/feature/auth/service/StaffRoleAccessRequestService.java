@@ -65,6 +65,7 @@ public class StaffRoleAccessRequestService {
     public StaffRoleAccessRequestResponse submitAssignment(
             User requester,
             User target,
+            Collection<Long> previouslyStaledRequestIds,
             Collection<String> previousRoleKeys,
             Collection<String> expectedRoleKeys,
             Collection<String> proposedRoleKeys,
@@ -78,7 +79,7 @@ public class StaffRoleAccessRequestService {
             String correlationId) {
         return submitRequest(requester, target, previousRoleKeys, expectedRoleKeys, proposedRoleKeys,
                 previousPermissions, expectedPermissions, proposedPermissions, roleVersions,
-                assignmentReason, reasonDetails, reason, correlationId);
+                previouslyStaledRequestIds, assignmentReason, reasonDetails, reason, correlationId);
     }
 
     private StaffRoleAccessRequestResponse submitRequest(
@@ -91,12 +92,15 @@ public class StaffRoleAccessRequestService {
             Collection<String> expectedPermissions,
             Collection<String> proposedPermissions,
             Map<String, Long> roleVersions,
+            Collection<Long> previouslyStaledRequestIds,
             StaffRoleAssignmentReason assignmentReason,
             String reasonDetails,
             String reason,
             String correlationId) {
-        stalePendingRequests(target, requester, expectedRoleKeys, expectedPermissions,
-                "Superseded by a newer role assignment request", correlationId);
+        List<Long> supersededRequestIds = new ArrayList<>(previouslyStaledRequestIds);
+        supersededRequestIds.addAll(stalePendingRequests(target, requester, expectedRoleKeys, expectedPermissions,
+                "Superseded by a newer role assignment request", correlationId));
+        supersededRequestIds = supersededRequestIds.stream().distinct().toList();
         Instant now = Instant.now();
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -129,6 +133,17 @@ public class StaffRoleAccessRequestService {
             throw new IllegalStateException("MySQL did not return an ID for the staff role access request");
         }
         Long requestId = generatedId.longValue();
+        for (Long supersededRequestId : supersededRequestIds) {
+            int linked = jdbc.update("""
+                    update staff_role_access_requests
+                    set superseded_by_request_id=?
+                    where id=? and target_user_id=? and status='STALE'
+                    """, requestId, supersededRequestId, target.getId());
+            if (linked != 1) {
+                throw new ConflictException("STAFF_ROLE_ACCESS_REQUEST_LINK_CONFLICT",
+                        "A superseded access request could not be linked to its replacement");
+            }
+        }
         Map<String, Object> auditMetadata = new LinkedHashMap<>(assignmentReason.auditMetadata(reasonDetails));
         auditMetadata.putAll(Map.of(
                 "schemaVersion", 1,
@@ -139,6 +154,7 @@ public class StaffRoleAccessRequestService {
                 "proposedRoleKeys", sorted(proposedRoleKeys),
                 "proposedPermissions", sorted(proposedPermissions),
                 "reason", reason));
+        auditMetadata.put("supersedesRequestIds", supersededRequestIds);
         audit.record(requester, "STAFF_ROLE_ACCESS_REQUESTED", "STAFF_ROLE_ACCESS_REQUEST", requestId, reason,
                 correlationId, auditMetadata);
         return findResponse(requestId);
@@ -338,7 +354,7 @@ public class StaffRoleAccessRequestService {
     }
 
     @Transactional
-    public void stalePendingRequests(User target, User actor, Collection<String> finalRoleKeys,
+    public List<Long> stalePendingRequests(User target, User actor, Collection<String> finalRoleKeys,
             Collection<String> finalPermissions, String reason, String correlationId) {
         List<RequestSnapshot> pending = jdbc.query("""
                 select id, target_user_id, requester_user_id, status, request_version,
@@ -352,6 +368,7 @@ public class StaffRoleAccessRequestService {
                 where target_user_id=? and status='PENDING'
                 for update
                 """, this::mapRequest, target.getId());
+        List<Long> staleRequestIds = new ArrayList<>();
         for (RequestSnapshot request : pending) {
             int updated = jdbc.update("""
                     update staff_role_access_requests
@@ -371,7 +388,9 @@ public class StaffRoleAccessRequestService {
                             "requesterUserId", request.requesterUserId(),
                             "proposedRoleKeys", request.proposedRoleKeys(),
                             "finalRoleKeys", sorted(finalRoleKeys)));
+            staleRequestIds.add(request.id());
         }
+        return staleRequestIds;
     }
 
     private String validateForApproval(RequestSnapshot request, User requester, User target, User approver) {
@@ -593,7 +612,8 @@ public class StaffRoleAccessRequestService {
                 row.getString("decision_reason"),
                 parseNullableStringList(row.getString("final_role_keys")),
                 parseNullableStringList(row.getString("final_permissions")),
-                row.getString("outcome"));
+                row.getString("outcome"),
+                nullableLong(row, "superseded_by_request_id"));
     }
 
     private static String responseSelect() {
@@ -607,7 +627,7 @@ public class StaffRoleAccessRequestService {
                        request.reason, request.reason_code, request.reason_details,
                        request.status, request.submitted_at, request.decided_at,
                        request.decision_reason, request.final_role_keys, request.final_permissions,
-                       request.outcome
+                       request.outcome, request.superseded_by_request_id
                 from staff_role_access_requests request
                 join users target on target.id=request.target_user_id
                 join users requester on requester.id=request.requester_user_id

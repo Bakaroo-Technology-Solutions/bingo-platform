@@ -19,7 +19,7 @@ export function WalletDepositPolicyPage() {
   const history = useQuery({ queryKey: ["wallet-deposit-policy", "history"], queryFn: () => walletDepositPolicyHistory() });
   const [maximumAmount, setMaximumAmount] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const maximumInput = maximumAmount ?? current.data?.maximumAmount ?? "10000.00";
+  const maximumInput = maximumAmount ?? String(current.data?.maximumAmount ?? "10000.00");
   const maximumAmountValid = depositMaximumPattern.test(maximumInput) && /[1-9]/.test(maximumInput);
   const save = useMutation({
     mutationFn: ({ request, idempotencyKey }: SavePolicyVariables) =>

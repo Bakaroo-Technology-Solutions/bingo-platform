@@ -55,7 +55,7 @@ GameSession _session({String state = 'OPEN'}) => GameSession(
   sessionName: 'Friday Night',
   state: state,
   scheduledStartAt: DateTime.utc(2030),
-  ticketPrice: 10,
+  ticketPrice: '10',
   currency: 'ETB',
   sessionCapacity: 100,
   ticketCount: 0,

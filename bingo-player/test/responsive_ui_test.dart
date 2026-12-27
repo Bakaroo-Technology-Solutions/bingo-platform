@@ -408,7 +408,7 @@ class _TransferConfirmationRepository extends WalletRepository {
         id: 3,
         operationId: 'wallet-transfer-3',
         recipientPhoneNumber: '251992030395',
-        amount: 25,
+        amount: '25',
         currency: 'ETB',
         status: 'COMPLETED',
         createdAt: DateTime.utc(2026, 11, 17, 11),
@@ -446,10 +446,10 @@ class _TransferConfirmationRepository extends WalletRepository {
       amount: request.amount,
       currency: request.currency,
       status: 'COMPLETED',
-      senderBalanceBefore: 100,
-      senderBalanceAfter: 50,
-      recipientBalanceBefore: 0,
-      recipientBalanceAfter: 50,
+      senderBalanceBefore: '100',
+      senderBalanceAfter: '50',
+      recipientBalanceBefore: '0',
+      recipientBalanceAfter: '50',
       createdAt: DateTime.utc(2026),
     );
   }

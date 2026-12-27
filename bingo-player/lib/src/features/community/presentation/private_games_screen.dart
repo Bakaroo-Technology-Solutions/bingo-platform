@@ -487,8 +487,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                 )
                 .toList();
             final sessionStatus = session.state.toUpperCase();
-            final myTicketCount =
-                (data['myTicketCount'] as num? ?? 0).toInt();
+            final myTicketCount = (data['myTicketCount'] as num? ?? 0).toInt();
             final canOpenLiveGame = const {
               'STARTED',
               'DRAWING',
@@ -910,21 +909,52 @@ class _CreatePrivateGameScreenState
   }
 
   String? _validationMessage(AppLocalizations l, PrivateGamePolicy policy) {
-    final price = double.tryParse(_ticketPrice.text.trim());
+    final priceMinor = parseAmountMinorUnits(_ticketPrice.text.trim());
     if (_name.text.trim().isEmpty) return l.requiredField;
-    if (price == null ||
-        !price.isFinite ||
-        price <= 0 ||
+    if (priceMinor == null ||
+        priceMinor <= BigInt.zero ||
         !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(_ticketPrice.text.trim())) {
       return l.privateInvalidTicketPrice;
     }
     if (_selectedInvitees.length > _capacity - 1) {
       return l.privateInviteesExceedCapacity;
     }
-    if (price < policy.minimumTicketPrice) {
-      return l.privateTicketPriceTooLow(
-        policy.minimumTicketPrice.toStringAsFixed(2),
-      );
+    final minimumTicketPriceMinor = parseAmountMinorUnits(
+      policy.minimumTicketPrice,
+    );
+    if (minimumTicketPriceMinor == null) {
+      return l.privateInvalidTicketPrice;
+    }
+    final minimum = formatCurrencyAmount(
+      policy.minimumTicketPrice,
+      null,
+      Localizations.localeOf(context).toLanguageTag(),
+      minimumFractionDigits: 2,
+    );
+    if (priceMinor < minimumTicketPriceMinor) {
+      return l.privateTicketPriceTooLow(minimum);
+    }
+    final minimumFeeMinor = parseAmountMinorUnits(policy.minimumPlatformFee);
+    final minimumSalesMinor = priceMinor * BigInt.from(2);
+    final percentagePrizeMinor = percentageOfMinorUnits(
+      minimumSalesMinor,
+      policy.winnerPayoutPercentage,
+    );
+    final oneTicketPrizeMinor = percentageOfMinorUnits(
+      priceMinor,
+      policy.winnerPayoutPercentage,
+    );
+    if (minimumFeeMinor == null ||
+        percentagePrizeMinor == null ||
+        oneTicketPrizeMinor == null) {
+      return l.privateInvalidTicketPrice;
+    }
+    final availableAfterFeeMinor = minimumSalesMinor - minimumFeeMinor;
+    final estimateMinor = availableAfterFeeMinor < percentagePrizeMinor
+        ? availableAfterFeeMinor
+        : percentagePrizeMinor;
+    if (estimateMinor < BigInt.from(2) || oneTicketPrizeMinor < BigInt.one) {
+      return l.privateTicketPriceTooLow(minimum);
     }
     return null;
   }
@@ -949,7 +979,7 @@ class _CreatePrivateGameScreenState
           .read(communityRepositoryProvider)
           .create(
             name: _name.text.trim(),
-            ticketPrice: double.parse(_ticketPrice.text.trim()),
+            ticketPrice: _ticketPrice.text.trim(),
             sessionCapacity: _capacity,
             maxTicketsPerPlayer: _ticketsPerPlayer,
             winningPattern: _pattern,
@@ -966,12 +996,16 @@ class _CreatePrivateGameScreenState
       if (mounted) {
         final strings = AppLocalizations.of(context)!;
         setState(
-          () => _error =
-              _isTicketPriceTooLow(error)
-                  ? strings.privateTicketPriceTooLow(
-                      policy.minimumTicketPrice.toStringAsFixed(2),
-                    )
-                  : userFacingApiError(error, strings) ?? strings.errorGeneric,
+          () => _error = _isTicketPriceTooLow(error)
+              ? strings.privateTicketPriceTooLow(
+                  formatCurrencyAmount(
+                    policy.minimumTicketPrice,
+                    null,
+                    Localizations.localeOf(context).toLanguageTag(),
+                    minimumFractionDigits: 2,
+                  ),
+                )
+              : userFacingApiError(error, strings) ?? strings.errorGeneric,
         );
       }
     } finally {

@@ -509,7 +509,7 @@ void main() {
       await tap(t, 'Create game');
       final r = s.calls('POST', '/api/v1/private-games').single;
       expect(r.data['name'], 'Weekend friends');
-      expect(r.data['ticketPrice'], 10);
+      expect(r.data['ticketPrice'], '10.00');
       expect(r.data['sessionCapacity'], 20);
       expect(r.data['maxTicketsPerPlayer'], 5);
       expect(r.data['winningPattern'], 'FULL_HOUSE');
