@@ -27,5 +27,6 @@ public record StaffRoleAccessRequestResponse(
         String decisionReason,
         List<String> finalRoleKeys,
         List<String> finalPermissions,
-        String outcome) {
+        String outcome,
+        Long supersededByRequestId) {
 }

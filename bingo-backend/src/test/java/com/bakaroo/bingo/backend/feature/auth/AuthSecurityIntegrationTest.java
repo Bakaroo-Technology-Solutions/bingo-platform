@@ -799,6 +799,22 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                 assertEquals(1, jdbcTemplate.queryForObject(
                                 "select count(*) from staff_role_access_requests where target_user_id=? and status='STALE'",
                                 Integer.class, target.getId()));
+                Long pendingRequestId = jdbcTemplate.queryForObject(
+                                "select id from staff_role_access_requests where target_user_id=? and status='PENDING'",
+                                Long.class, target.getId());
+                Long staleRequestId = jdbcTemplate.queryForObject(
+                                "select id from staff_role_access_requests where target_user_id=? and status='STALE'",
+                                Long.class, target.getId());
+                Long supersedingRequestId = jdbcTemplate.queryForObject(
+                                "select superseded_by_request_id from staff_role_access_requests "
+                                                + "where target_user_id=? and status='STALE'",
+                                Long.class, target.getId());
+                assertEquals(pendingRequestId, supersedingRequestId);
+                mockMvc.perform(get("/api/v1/admin/roles/access-requests")
+                                .header("Authorization", "Bearer " + adminToken))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$[?(@.id == " + staleRequestId
+                                                + ")][0].supersededByRequestId").value(pendingRequestId.intValue()));
         }
 
         @Test

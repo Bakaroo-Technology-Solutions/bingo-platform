@@ -113,10 +113,11 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
 
   { id: "adminUsers", groupId: "administration", order: 0, label: "nav.adminUsers", to: "/admin-users", icon: "adminUsers", requiredPermissions: ["ADMIN_USER_VIEW", "ADMIN_USER_CREATE"], searchKeywords: ["admin users", "administrators"] },
   { id: "staffRoles", groupId: "administration", order: 1, label: "nav.staffRoles", to: "/staff-roles", icon: "staffRoles", requiredPermissions: ["ADMIN_ROLE_VIEW"], searchKeywords: ["staff roles", "permissions", "role management"] },
-  { id: "playerApp", groupId: "administration", order: 2, label: "nav.playerApp", to: "/player-app", icon: "adminUsers", requiredPermissions: ["ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["player app", "app information", "carousel slides", "messages and announcements"] },
-  { id: "playerApk", groupId: "administration", order: 3, label: "nav.playerApk", to: "/player-app/apk", icon: "adminUsers", requiredPermissions: ["ADMIN_APK_MANAGE"], searchKeywords: ["android apk", "player app release"] },
-  { id: "scheduledProcesses", groupId: "administration", order: 4, label: "nav.scheduledProcesses", to: "/scheduled-processes", icon: "sessions", requiredPermissions: ["ADMIN_SCHEDULER_MANAGE"], searchKeywords: ["scheduled processes", "jobs"] },
-  { id: "auditLogs", groupId: "administration", order: 5, label: "nav.audit", to: "/audit-logs", icon: "audit", requiredPermissions: ["ADMIN_AUDIT_VIEW"], searchKeywords: ["audit logs", "audit trail"] },
+  { id: "staffRoleAccessRequests", groupId: "administration", order: 2, label: "nav.staffRoleAccessRequests", to: "/staff-role-access-requests", icon: "staffRoles", requiredPermissions: ["ADMIN_ROLE_ASSIGN"], searchKeywords: ["role access requests", "role approvals", "sensitive access", "role assignment approval"] },
+  { id: "playerApp", groupId: "administration", order: 3, label: "nav.playerApp", to: "/player-app", icon: "adminUsers", requiredPermissions: ["ADMIN_PLAYER_APP_MANAGE"], searchKeywords: ["player app", "app information", "carousel slides", "messages and announcements"] },
+  { id: "playerApk", groupId: "administration", order: 4, label: "nav.playerApk", to: "/player-app/apk", icon: "adminUsers", requiredPermissions: ["ADMIN_APK_MANAGE"], searchKeywords: ["android apk", "player app release"] },
+  { id: "scheduledProcesses", groupId: "administration", order: 5, label: "nav.scheduledProcesses", to: "/scheduled-processes", icon: "sessions", requiredPermissions: ["ADMIN_SCHEDULER_MANAGE"], searchKeywords: ["scheduled processes", "jobs"] },
+  { id: "auditLogs", groupId: "administration", order: 6, label: "nav.audit", to: "/audit-logs", icon: "audit", requiredPermissions: ["ADMIN_AUDIT_VIEW"], searchKeywords: ["audit logs", "audit trail"] },
 ];
 
 export interface VisibleNavigationGroup extends AdminNavigationGroup {

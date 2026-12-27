@@ -3079,6 +3079,7 @@ export interface StaffRoleAccessRequestResponse {
   finalRoleKeys: string[] | null;
   finalPermissions: string[] | null;
   outcome: string | null;
+  supersededByRequestId?: number | null;
 }
 
 export interface StaffRoleAssignmentResponse {

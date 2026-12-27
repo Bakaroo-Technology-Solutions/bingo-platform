@@ -308,13 +308,14 @@ public class StaffRoleService {
         boolean immediateChange = !previousRoleKeys.equals(immediateRoleKeys);
         target.replaceStaffRoles(new LinkedHashSet<>(immediateRoles));
         User saved = immediateChange ? userRepository.saveAndFlush(target) : target;
+        List<Long> supersededRequestIds = List.of();
         if (immediateChange) {
             Set<String> resultingPermissions = saved.getEffectiveStaffPermissions();
             Set<String> addedPermissions = new TreeSet<>(resultingPermissions);
             addedPermissions.removeAll(permissionKeys(previousPermissions));
             Set<String> removedPermissions = new TreeSet<>(permissionKeys(previousPermissions));
             removedPermissions.removeAll(resultingPermissions);
-            accessRequestService.stalePendingRequests(saved, actorUser, saved.getStaffRoleKeys(),
+            supersededRequestIds = accessRequestService.stalePendingRequests(saved, actorUser, saved.getStaffRoleKeys(),
                     saved.getEffectiveStaffPermissions(), "Target roles changed before approval", correlationId);
             Map<String, Object> auditMetadata = new LinkedHashMap<>(
                     assignmentReason.auditMetadata(reasonDetails));
@@ -344,6 +345,7 @@ public class StaffRoleService {
         StaffRoleAccessRequestResponse accessRequest = accessRequestService.submitAssignment(
                 actorUser,
                 saved,
+                supersededRequestIds,
                 previousRoleKeys,
                 saved.getStaffRoleKeys(),
                 request.roleKeys(),

@@ -14,7 +14,7 @@ import {
   type StaffRoleResponse,
 } from "../../api/admin";
 import i18n from "../../i18n";
-import { StaffRolesPage } from "./StaffRolesPage";
+import { StaffRoleAccessRequestsPage, StaffRolesPage } from "./StaffRolesPage";
 
 vi.mock("../../api/admin", () => ({
   createStaffRole: vi.fn(),
@@ -97,6 +97,7 @@ const accessRequest: StaffRoleAccessRequestResponse = {
   finalRoleKeys: null,
   finalPermissions: null,
   outcome: null,
+  supersededByRequestId: null,
 };
 
 describe("StaffRolesPage", () => {
@@ -130,6 +131,8 @@ describe("StaffRolesPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Staff roles" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sensitive access requests" })).not.toBeInTheDocument();
+    expect(accessRequestsMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox", { name: "Role name" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create role" }));
     await user.type(screen.getByRole("textbox", { name: "Role name" }), "Game Viewer");
@@ -215,17 +218,20 @@ describe("StaffRolesPage", () => {
     expect(screen.queryByText("Archived roles")).not.toBeInTheDocument();
   });
 
-  it("requires a reason and submits an independent approval decision", async () => {
+  it("requires a reason and submits an independent approval decision from the dedicated page", async () => {
     accessRequestsMock.mockResolvedValue([accessRequest]);
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <StaffRolesPage />
+        <StaffRoleAccessRequestsPage />
       </QueryClientProvider>,
     );
 
+    expect(await screen.findByRole("heading", { name: "Role access requests" })).toBeInTheDocument();
     expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    expect(screen.getByText("Current roles")).toBeInTheDocument();
+    expect(screen.getByText("Requested roles")).toBeInTheDocument();
     expect(screen.queryByText(/FINANCE_APPROVER/)).not.toBeInTheDocument();
     const approveButton = screen.getByRole("button", { name: "Approve" });
     expect(approveButton).toBeDisabled();
@@ -238,25 +244,118 @@ describe("StaffRolesPage", () => {
     }));
   });
 
-  it("cancels a pending request with a required reason and request version", async () => {
+  it("cancels a pending request with a selected reason and request version", async () => {
     accessRequestsMock.mockResolvedValue([accessRequest]);
     cancelAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "CANCELLED" });
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <StaffRolesPage />
+        <StaffRoleAccessRequestsPage />
       </QueryClientProvider>,
     );
 
     expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Request superseded");
+    await user.click(screen.getByRole("combobox", { name: "Reason for cancellation" }));
+    await user.click(screen.getByRole("option", { name: "Submitted in error" }));
     await user.click(screen.getByRole("button", { name: "Cancel request" }));
 
     await waitFor(() => expect(cancelAccessRequestMock).toHaveBeenCalledWith(41, {
       expectedRequestVersion: 0,
-      reason: "Request superseded",
+      reason: "Submitted in error",
     }));
+  });
+
+  it("requires details when Other is selected as the cancellation reason", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    cancelAccessRequestMock.mockResolvedValue({ ...accessRequest, status: "CANCELLED" });
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRoleAccessRequestsPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Target Staff · target@example.test");
+    await user.click(screen.getByRole("combobox", { name: "Reason for cancellation" }));
+    await user.click(screen.getByRole("option", { name: "Other" }));
+    const cancelButton = screen.getByRole("button", { name: "Cancel request" });
+    expect(cancelButton).toBeDisabled();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Additional details" }),
+      "Duplicate assignment",
+    );
+    await user.click(cancelButton);
+
+    await waitFor(() => expect(cancelAccessRequestMock).toHaveBeenCalledWith(41, {
+      expectedRequestVersion: 0,
+      reason: "Other: Duplicate assignment",
+    }));
+  });
+
+  it("separates pending requests from retained stale request history", async () => {
+    accessRequestsMock.mockResolvedValue([
+      accessRequest,
+      {
+        ...accessRequest,
+        id: 42,
+        targetDisplayName: "Former Staff",
+        targetEmail: "former@example.test",
+        status: "STALE",
+        outcome: "SUPERSEDED",
+      },
+    ]);
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRoleAccessRequestsPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Target Staff · target@example.test")).toBeInTheDocument();
+    expect(screen.queryByText("Former Staff · former@example.test")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /^History/ }));
+
+    expect(await screen.findByText("Former Staff · former@example.test")).toBeInTheDocument();
+    expect(screen.queryByText("Target Staff · target@example.test")).not.toBeInTheDocument();
+  });
+
+  it("explains superseded requests and opens their replacement", async () => {
+    const replacementRequest: StaffRoleAccessRequestResponse = {
+      ...accessRequest,
+      id: 43,
+      requesterDisplayName: "Replacement Requester",
+      submittedAt: "2026-01-02T10:00:00Z",
+    };
+    const supersededRequest: StaffRoleAccessRequestResponse = {
+      ...accessRequest,
+      id: 42,
+      status: "STALE",
+      decisionReason: "Superseded by a newer role assignment request",
+      supersededByRequestId: replacementRequest.id,
+    };
+    accessRequestsMock.mockResolvedValue([replacementRequest, supersededRequest]);
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRoleAccessRequestsPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Target Staff · target@example.test");
+    await user.click(screen.getByRole("tab", { name: /^History/ }));
+
+    expect(await screen.findByText("Superseded")).toBeInTheDocument();
+    expect(screen.getByText(/replaced by a newer role assignment request from Replacement Requester/))
+      .toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "View newer request" }));
+
+    expect(await screen.findByText(/Replacement Requester/)).toBeInTheDocument();
+    expect(screen.queryByText("Superseded")).not.toBeInTheDocument();
   });
 
 });
