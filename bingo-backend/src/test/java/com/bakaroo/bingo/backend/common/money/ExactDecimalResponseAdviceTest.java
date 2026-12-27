@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.common.money;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import tools.jackson.databind.json.JsonMapper;
 
 class ExactDecimalResponseAdviceTest {
 
@@ -17,12 +19,16 @@ class ExactDecimalResponseAdviceTest {
     private final ExactDecimalResponseAdvice advice = new ExactDecimalResponseAdvice(mapper);
 
     @Test
-    void preservesLegacyNumbersAndAddsExactDecimalStringsRecursively() {
-        JsonNode response = transform(new WalletResponse(
+    void preservesLegacyNumbersAndAddsExactDecimalStringsRecursively() throws Exception {
+        Object transformed = transform(new WalletResponse(
                 new BigDecimal("99999999999999999.99"),
                 new BigDecimal("0.01"),
                 List.of(new Transaction(new BigDecimal("125.10"))),
                 Map.of("BINGO", new BigDecimal("9007199254740993.01"))));
+        assertFalse(transformed instanceof JsonNode);
+        String responseJson = JsonMapper.builder().build().writeValueAsString(transformed);
+        assertTrue(responseJson.contains("\"availableBalance\":99999999999999999.99"));
+        JsonNode response = mapper.readTree(responseJson);
 
         assertTrue(response.get("availableBalance").isNumber());
         assertEquals("99999999999999999.99", response.get("availableBalanceExact").asText());
@@ -39,8 +45,8 @@ class ExactDecimalResponseAdviceTest {
         assertEquals(new BigDecimal("0.01"), request.amount());
     }
 
-    private JsonNode transform(Object body) {
-        return (JsonNode) advice.beforeBodyWrite(
+    private Object transform(Object body) {
+        return advice.beforeBodyWrite(
                 body,
                 null,
                 MediaType.APPLICATION_JSON,

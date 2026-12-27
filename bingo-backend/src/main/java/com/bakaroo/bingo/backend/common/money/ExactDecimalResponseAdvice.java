@@ -9,9 +9,11 @@ import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.core.MethodParameter;
@@ -51,10 +53,49 @@ public class ExactDecimalResponseAdvice implements ResponseBodyAdvice<Object> {
         if (body == null) {
             return null;
         }
+        if (request != null && request.getURI().getPath().startsWith("/actuator/")) {
+            return body;
+        }
 
         JsonNode tree = objectMapper.valueToTree(body);
         addExactFields(body, tree, Collections.newSetFromMap(new IdentityHashMap<>()));
-        return tree;
+        return toPlainValue(tree);
+    }
+
+    private static Object toPlainValue(JsonNode value) {
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (value.isObject()) {
+            Map<String, Object> object = new LinkedHashMap<>();
+            value.fields().forEachRemaining(field -> object.put(field.getKey(), toPlainValue(field.getValue())));
+            return object;
+        }
+        if (value.isArray()) {
+            List<Object> array = new ArrayList<>(value.size());
+            value.forEach(item -> array.add(toPlainValue(item)));
+            return array;
+        }
+        if (value.isNumber()) {
+            return value.numberValue();
+        }
+        if (value.isBoolean()) {
+            return value.booleanValue();
+        }
+        if (value.isTextual()) {
+            return value.textValue();
+        }
+        if (value.isBinary()) {
+            try {
+                return value.binaryValue();
+            } catch (java.io.IOException exception) {
+                throw new IllegalStateException("Could not read binary exact-decimal response value", exception);
+            }
+        }
+        if (value.isPojo()) {
+            return ((com.fasterxml.jackson.databind.node.POJONode) value).getPojo();
+        }
+        return value.asText();
     }
 
     private void addExactFields(Object value, JsonNode json, Set<Object> ancestors) {

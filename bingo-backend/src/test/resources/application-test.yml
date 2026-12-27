@@ -1,7 +1,4 @@
 spring:
-  task:
-    scheduling:
-      enabled: false
   datasource:
     url: ${BINGO_MAVEN_MYSQL_URL:}
     username: ${BINGO_MAVEN_MYSQL_USERNAME:}
