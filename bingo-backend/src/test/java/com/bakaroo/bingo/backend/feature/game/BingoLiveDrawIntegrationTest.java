@@ -110,6 +110,16 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
     void arrangePrizeEligibility() {
         org.mockito.Mockito.when(winners.winners(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new com.bakaroo.bingo.backend.feature.game.service.GameWinnerService.Winners(0, java.util.List.of()));
+        org.mockito.Mockito.when(winners.prizePool(org.mockito.ArgumentMatchers.any(GameSession.class),
+                org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> {
+                    GameSession session = invocation.getArgument(0);
+                    long soldTickets = ticketRepository.countBySessionId(session.getId());
+                    int capacity = session.getSessionCapacitySnapshot();
+                    if (capacity <= 0) return new BigDecimal("10.00");
+                    return new BigDecimal("10.00").multiply(BigDecimal.valueOf(soldTickets))
+                            .divide(BigDecimal.valueOf(capacity), 2, java.math.RoundingMode.HALF_UP);
+                });
     }
 
 

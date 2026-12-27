@@ -72,10 +72,15 @@ class GameDrawCompletionTest {
             previous.setDrawnAt(now.minusSeconds((75 - number) * 10L));
             previousDraws.add(previous);
         }
-        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenReturn(previousDraws);
-        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenReturn(Optional.of(previousDraws.getLast()));
-        when(draws.countBySessionId(42L)).thenReturn(74L);
-        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(draws.findBySessionIdOrderBySequenceNoAsc(42L)).thenAnswer(i -> List.copyOf(previousDraws));
+        when(draws.findTopBySessionIdOrderBySequenceNoDesc(42L)).thenAnswer(i ->
+                previousDraws.isEmpty() ? Optional.empty() : Optional.of(previousDraws.getLast()));
+        when(draws.countBySessionId(42L)).thenAnswer(i -> (long) previousDraws.size());
+        when(draws.save(any(DrawEvent.class))).thenAnswer(invocation -> {
+            DrawEvent event = invocation.getArgument(0);
+            previousDraws.add(event);
+            return event;
+        });
         game.setClaimWindowSeconds(30L);
 
         assertTrue(service.advanceSessionDrawIfDue(42L,now).isPresent());
