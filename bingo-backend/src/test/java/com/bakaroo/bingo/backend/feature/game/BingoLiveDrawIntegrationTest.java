@@ -594,7 +594,16 @@ class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
                                 .allMatch(draw -> draw.getSession().getId().equals(session.getId())));
                 assertTrue(drawEventRepository.findBySessionIdOrderBySequenceNoAsc(session.getId()).stream()
                                 .allMatch(draw -> draw.getDrawnAt() != null));
-                gameLiveDrawService.advanceSessionDrawIfDue(session.getId(), nextDueAt);
+                assertTrue(gameLiveDrawService.advanceSessionDrawIfDue(session.getId(), nextDueAt).isEmpty());
+                assertEquals(GameSessionState.DRAWING,
+                                gameSessionRepository.findById(session.getId()).orElseThrow().getState());
+                var finalDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
+                                .orElseThrow();
+                Instant finalClaimDeadline = finalDraw.getDrawnAt()
+                                .plusSeconds(session.getClaimWindowSeconds() == null
+                                                ? session.getDrawIntervalSeconds()
+                                                : session.getClaimWindowSeconds());
+                gameLiveDrawService.advanceSessionDrawIfDue(session.getId(), finalClaimDeadline);
                 assertEquals(GameSessionState.CLOSED,
                                 gameSessionRepository.findById(session.getId()).orElseThrow().getState());
                 assertFalse(gameLiveDrawService

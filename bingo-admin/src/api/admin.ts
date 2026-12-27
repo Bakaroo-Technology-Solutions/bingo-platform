@@ -911,6 +911,7 @@ export interface GameSessionResponse {
   allowMultipleWinnersPerPrize: boolean;
   configuredPatterns: string[];
   configuredPrizes: BingoPatternConfig[];
+  actualPrizePools?: BingoPatternConfig[];
   ticketCount: number;
   drawCount: number;
   createdAt: string;

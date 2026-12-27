@@ -144,14 +144,29 @@ class LiveGameState {
   bool get isClaimWindowOpen {
     final game = session;
     if (game == null) return false;
-    if (game.state == 'STARTED' || game.state == 'DRAWING') return true;
-    if (game.state != 'CLOSED' ||
-        game.endedAt == null ||
-        game.claimWindowSeconds == null) {
+    final serverDeadline = game.finalClaimDeadline;
+    if (serverDeadline != null) {
+      return DateTime.now().isBefore(serverDeadline);
+    }
+    final state = game.state.toUpperCase();
+    if (state == 'STARTED' || state == 'DRAWING') {
+      final finalDraw = draws
+          .where((draw) => draw.sequenceNo == 75)
+          .firstOrNull;
+      if (finalDraw == null) return true;
+      final claimWindowSeconds =
+          game.claimWindowSeconds ?? game.drawIntervalSeconds;
+      return DateTime.now().isBefore(
+        finalDraw.drawnAt.add(Duration(seconds: claimWindowSeconds)),
+      );
+    }
+    if (state != 'CLOSED' || game.endedAt == null) {
       return false;
     }
+    final claimWindowSeconds =
+        game.claimWindowSeconds ?? game.drawIntervalSeconds;
     return DateTime.now().isBefore(
-      game.endedAt!.add(Duration(seconds: game.claimWindowSeconds!)),
+      game.endedAt!.add(Duration(seconds: claimWindowSeconds)),
     );
   }
 

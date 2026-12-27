@@ -1705,4 +1705,6 @@ export const adminUiTigrinya = {
   "A server-side claim validation failed; the session will be retried.": "ኣብ ሰርቨር ዝተገብረ ምርግጋጽ ሕቶ ዓወት ፈሺሉ፤ እቲ ጸወታ ዳግማይ ክፍተን እዩ።",
   "Automatic claim processing failed; the session will be retried.": "ኣውቶማቲክ ምምሕዳር ሕቶ ዓወት ፈሺሉ፤ እቲ ጸወታ ዳግማይ ክፍተን እዩ።",
   "Closed-session claim reconciliation found unresolved records.": "ምርግጋጽ ሕቶ ዓወት ዝተዓጽወ ጸወታ ዘይተፈትሑ መዝገባት ረኺቡ።",
+  "Claim payout": "ክፍሊት ሕቶ",
+  "Calculated prize pools": "ዝተሰልዐ ገንዘብ ሽልማት",
 } as const;
