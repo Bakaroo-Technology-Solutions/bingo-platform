@@ -769,11 +769,12 @@ void main() {
       await mount(t, CommunityServer(), const PrivateGamesScreen());
       await tap(t, 'Create game');
       await t.pumpAndSettle();
-      expect(find.text('Access method'), findsOneWidget);
+      expect(find.text('Access method'), findsNothing);
       expect(find.text('Invitation code'), findsNothing);
       expect(find.text('Inherited from selected room'), findsNothing);
+      expect(find.text('Invite players'), findsOneWidget);
       expect(find.text('Ticket price'), findsOneWidget);
-      expect(find.text('Maximum players'), findsOneWidget);
+      expect(find.text('Capacity'), findsOneWidget);
       expect(find.text('Tickets per player'), findsOneWidget);
       await t.scrollUntilVisible(
         find.text('Winning patterns'),
@@ -781,7 +782,6 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Winning patterns'), findsOneWidget);
-      expect(find.text('Invited players only'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

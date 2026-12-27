@@ -168,15 +168,17 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
         : currentBallColor.computeLuminance() > 0.179
         ? Colors.black
         : Colors.white;
+    final currentCallAreaHeight =
+        80 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     if (claimSecondsRemaining > 0) {
       return Column(
         key: const ValueKey('live-call-panel'),
         children: [
           SizedBox(
             key: const ValueKey('current-call-area'),
-            height: 76,
+            height: currentCallAreaHeight,
             child: SectionCard(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Semantics(
                 liveRegion: true,
                 label: l.bingoClaimWindowTimeLeft,
@@ -258,7 +260,7 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
       children: [
         SizedBox(
           key: const ValueKey('current-call-area'),
-          height: 76,
+          height: currentCallAreaHeight,
           child: SectionCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Center(
