@@ -32,6 +32,16 @@ const AdminUserReviewPage = lazy(() =>
 const StaffRolesPage = lazy(() =>
   import("../features/adminUsers/StaffRolesPage").then((module) => ({ default: module.StaffRolesPage })),
 );
+const StaffRoleAccessRequestsPage = lazy(() =>
+  import("../features/adminUsers/StaffRolesPage").then((module) => ({
+    default: module.StaffRoleAccessRequestsPage,
+  })),
+);
+const StaffRoleAccessRequestDetailsPage = lazy(() =>
+  import("../features/adminUsers/StaffRolesPage").then((module) => ({
+    default: module.StaffRoleAccessRequestDetailsPage,
+  })),
+);
 
 function AdminUserEditRedirect() {
   const { userId } = useParams();
@@ -321,6 +331,13 @@ export function AppRouter() {
             </Route>
             <Route element={<ProtectedRoute requiredPermission="ADMIN_ROLE_VIEW" />}>
               <Route path="staff-roles" element={<StaffRolesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredPermission="ADMIN_ROLE_ASSIGN" />}>
+              <Route
+                path="staff-role-access-requests/:requestId"
+                element={<StaffRoleAccessRequestDetailsPage />}
+              />
+              <Route path="staff-role-access-requests" element={<StaffRoleAccessRequestsPage />} />
             </Route>
             <Route element={<ProtectedRoute requiredPermission="FINANCE_DEPOSIT_VIEW" />}>
               <Route path="deposits/:depositId" element={<DepositDetailPage />} />

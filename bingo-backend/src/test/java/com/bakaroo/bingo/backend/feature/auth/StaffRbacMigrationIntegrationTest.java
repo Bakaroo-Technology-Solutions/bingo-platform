@@ -762,7 +762,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         assertUserPreserved(fixture.suspendedSupport(), 1L);
         assertUserPreserved(fixture.otherAdmin(), 0L);
         assertUserPreserved(fixture.conflicting(), 0L);
-        assertUserPreserved(fixture.mixedPlayer(), 0L);
+        assertUserPreserved(fixture.mixedPlayer(), 0L, UserRole.PLAYER);
         assertUserPreserved(fixture.ledger(), 0L);
 
         assertStaffRole(fixture.admin().id(), "SYSTEM_ADMIN");
@@ -783,7 +783,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from user_roles where user_id=? and role='PLAYER'",
                 Integer.class, fixture.mixedPlayer().id())).isEqualTo(1);
-        var rejectedLegacyRole = assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+        var rejectedLegacyRole = assertThrows(org.springframework.dao.DataAccessException.class,
                 () -> jdbc.update("insert into user_roles (user_id, role) values (?, ?)",
                         fixture.admin().id(), "ADMIN"));
         assertThat(causeMessages(rejectedLegacyRole)).contains("chk_user_roles_player_only");
@@ -803,7 +803,8 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 .isEqualTo(AccountStatus.SUSPENDED);
     }
 
-    private void assertUserPreserved(SeededUser expected, long securityTokenVersion) {
+    private void assertUserPreserved(
+            SeededUser expected, long securityTokenVersion, UserRole... expectedPlayerRoles) {
         User user = users.findByEmailIgnoreCase(expected.email()).orElseThrow();
         assertThat(user.getId()).isEqualTo(expected.id());
         assertThat(user.getPasswordHash()).isEqualTo(expected.passwordHash());
@@ -811,7 +812,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         assertThat(user.getCreatedAt()).isEqualTo(CREATED_AT);
         assertThat(user.getUpdatedAt()).isEqualTo(UPDATED_AT);
         assertThat(user.getSecurityTokenVersion()).isEqualTo(securityTokenVersion);
-        assertThat(user.getRoles()).isEmpty();
+        assertThat(user.getRoles()).containsExactlyInAnyOrder(expectedPlayerRoles);
     }
 
     private void assertStaffRole(long userId, String roleKey) {
@@ -864,7 +865,16 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
                 """, fixture.admin().id()));
         assertThat(jdbc.queryForList(
                 "select role_key from user_staff_roles where user_id=?", String.class, fixture.activeSupport().id()))
-                .containsExactlyInAnyOrder("FINANCE_OFFICER", "GAME_OPERATOR");
+                .containsExactly("GAME_OPERATOR");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from staff_finance_role_consolidation_impact
+                where migration_version='165' and user_id=?
+                  and migration_outcome='APPROVAL_REQUIRED'
+                  and review_status_at_capture='OPEN'
+                  and json_contains(approval_required_role_keys, json_quote('FINANCE_OFFICER'))
+                  and json_contains(proposed_role_keys, json_quote('FINANCE_OFFICER'))
+                  and json_contains(applied_role_keys, json_quote('GAME_OPERATOR'))
+                """, Integer.class, fixture.activeSupport().id())).isEqualTo(1);
         assertThat(jdbc.queryForObject(
                 "select status from users where id=?", String.class, fixture.suspendedSupport().id()))
                 .isEqualTo("DISABLED");

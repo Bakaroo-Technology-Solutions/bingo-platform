@@ -227,8 +227,8 @@ export async function privateGamePolicyHistory(page = 0, size = 20) {
 }
 
 export async function createPrivateGamePolicy(
-  winnerPayoutPercentage: number,
-  minimumPlatformFee: number,
+  winnerPayoutPercentage: number | string,
+  minimumPlatformFee: number | string,
   reason: string,
   idempotencyKey: string,
 ) {
@@ -477,10 +477,10 @@ export interface DashboardAnalyticsResponse {
 
 export interface DashboardFinancialTrendDay {
   date: string;
-  verifiedDeposits: string | null;
-  completedWithdrawals: string | null;
-  ticketSales: string | null;
-  prizesPaid: string | null;
+  verifiedDeposits: string | number | null;
+  completedWithdrawals: string | number | null;
+  ticketSales: string | number | null;
+  prizesPaid: string | number | null;
 }
 
 export interface DashboardFinancialTrendsResponse {
@@ -522,7 +522,7 @@ export interface DashboardGameOperationsResponse {
 
 export interface DashboardFinancialMetric {
   count: number;
-  amount: string;
+  amount: string | number;
 }
 
 export interface DashboardFinancialOverviewResponse {
@@ -535,10 +535,10 @@ export interface DashboardFinancialOverviewResponse {
   prizesPaidToday: DashboardFinancialMetric;
   refundsToday: DashboardFinancialMetric;
   pendingWithdrawals: DashboardFinancialMetric;
-  playerWalletBalance: string;
-  transferableWalletBalance: string;
-  promotionalWalletBalance: string;
-  grossGamingRevenue: string;
+  playerWalletBalance: string | number;
+  transferableWalletBalance: string | number;
+  promotionalWalletBalance: string | number;
+  grossGamingRevenue: string | number;
   grossGamingRevenueBasis: string;
 }
 
@@ -594,16 +594,18 @@ export interface AutomaticClaimSessionFailureResponse {
 }
 
 export interface AutomaticClaimSweepMetricsResponse {
-  status: "HEALTHY" | "DEGRADED" | "FAILED" | "DISABLED";
+  status: "HEALTHY" | "DEGRADED" | "FAILED" | "DISABLED" | "NOT_STARTED";
   sessionsEvaluated: number;
   successfulSessionEvaluations: number;
   failedSessionEvaluations: number;
   automaticClaimsCreated: number;
+  ticketsEvaluated: number;
   eligibleClaimsAwaitingCreation: number | null;
   incompleteClosedSessionSweeps: number;
   oldestOutstandingAutomaticClaimAt: string | null;
   oldestOutstandingAutomaticClaimAgeMillis: number | null;
   lastSuccessfulProcessingAt: string | null;
+  processingDelayMillis: number | null;
   durationMillis: number | null;
   lastEvaluatedDrawSequence: number;
   pendingHistoricalClaimRecoveryCount: number;
@@ -683,8 +685,8 @@ export interface PlayerVerificationReviewResponse {
 export interface DepositReportResponse {
   id: number;
   playerId: number;
-  submittedCashAmount: string;
-  calculatedCreditAmount: string;
+  submittedCashAmount: string | number;
+  calculatedCreditAmount: string | number;
   currency: string;
   status: string;
   submittedAt: string;
@@ -702,8 +704,8 @@ export interface AdminPlayerDetailResponse {
   createdAt: string;
   updatedAt: string;
   walletCurrency: string | null;
-  walletAvailableBalance: string | null;
-  walletPromotionalBalance: string | null;
+  walletAvailableBalance: string | number | null;
+  walletPromotionalBalance: string | number | null;
   walletTransactionCount: number;
   depositClaimCount: number;
   supportTicketCount: number;
@@ -911,7 +913,7 @@ export interface AdminAuditLogDetailResponse extends AdminAuditLogSummaryRespons
 
 export interface BingoPatternConfig {
   prizeType: string;
-  amount: number;
+  amount: number | string;
   settlementPath: string;
 }
 
@@ -939,11 +941,11 @@ export interface BingoRoomResponse {
 }
 
 export interface GameFundingSummary {
-  ticketSalesRevenue: string;
-  prizeLiability: string;
-  costReserve: string;
-  requiredHouseRetention: string;
-  totalRequired: string;
+  ticketSalesRevenue: string | number;
+  prizeLiability: string | number;
+  costReserve: string | number;
+  requiredHouseRetention: string | number;
+  totalRequired: string | number;
   funded: boolean;
 }
 
@@ -1017,7 +1019,7 @@ export interface TicketResponse {
 }
 
 export interface WinClaimResponse {
-  prizeAmount?: string | null;
+  prizeAmount?: string | number | null;
   prizeCurrency?: string | null;
   prizeStatus?: string | null;
   settlementPath?: string | null;
@@ -1035,6 +1037,8 @@ export interface WinClaimResponse {
   claimedPattern: string;
   status: string;
   serverValidationPassed: boolean;
+  playerInitiated: boolean;
+  winningDrawSequence: number | null;
   serverValidationCode: string | null;
   serverValidationMessage: string | null;
   drawSequenceSnapshot: number;
@@ -1062,7 +1066,7 @@ export interface UnclaimedWinResponse {
   playerId: number;
   playerName: string;
   pattern: string;
-  prizeAmount: string;
+  prizeAmount: string | number;
   currency: string;
   claimDeadline: string | null;
   sessionState: "DRAWING" | "CLOSED";
@@ -1098,7 +1102,7 @@ export interface PrizeEntitlementResponse {
   prizeType: string;
   settlementPath: string;
   status: string;
-  prizeAmount: string;
+  prizeAmount: string | number;
   currency: string;
   operationId: string;
   createdAt: string;
@@ -1116,17 +1120,17 @@ export interface AdminGamePerformanceSessionResponse {
   startedAt: string;
   currency: string;
   netTicketCount: number;
-  netTicketSales: string;
-  settledPrizes: string;
-  requiredPlatformRetention: string;
+  netTicketSales: string | number;
+  settledPrizes: string | number;
+  requiredPlatformRetention: string | number;
 }
 
 export interface AdminGamePerformanceCurrencyTotals {
   currency: string;
   netTicketCount: number;
-  netTicketSales: string;
-  settledPrizes: string;
-  requiredPlatformRetention: string;
+  netTicketSales: string | number;
+  settledPrizes: string | number;
+  requiredPlatformRetention: string | number;
 }
 
 export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerformanceSessionResponse> & {
@@ -1136,9 +1140,9 @@ export type AdminGamePerformanceReportResponse = PageResponse<AdminGamePerforman
 export interface WalletBalanceResponse {
   walletId: number;
   currency: string;
-  availableBalance: string;
-  promotionalBalance: string;
-  totalBalance: string;
+  availableBalance: string | number;
+  promotionalBalance: string | number;
+  totalBalance: string | number;
   updatedAt: string;
 }
 
@@ -1146,13 +1150,13 @@ export interface WalletTransactionResponse {
   id: number;
   operationId: string;
   transactionType: string;
-  amount: string;
-  balanceBefore: string;
-  balanceAfter: string;
-  transferableBalanceBefore: string | null;
-  transferableBalanceAfter: string | null;
-  promotionalBalanceBefore: string | null;
-  promotionalBalanceAfter: string | null;
+  amount: string | number;
+  balanceBefore: string | number;
+  balanceAfter: string | number;
+  transferableBalanceBefore: string | number | null;
+  transferableBalanceAfter: string | number | null;
+  promotionalBalanceBefore: string | number | null;
+  promotionalBalanceAfter: string | number | null;
   currency: string;
   referenceType: string;
   referenceId: number | null;
@@ -1169,7 +1173,7 @@ export interface WalletRecipientLookupResponse {
 
 export interface WalletTransferRequest {
   recipientPhoneNumber: string;
-  amount: number;
+  amount: string;
   currency: string;
   note?: string | null;
 }
@@ -1181,14 +1185,14 @@ export interface WalletTransferResponse {
   senderPhoneNumber: string;
   recipientId: number;
   recipientPhoneNumber: string;
-  amount: string;
+  amount: string | number;
   currency: string;
   note: string | null;
   status: string;
-  senderBalanceBefore: string;
-  senderBalanceAfter: string;
-  recipientBalanceBefore: string;
-  recipientBalanceAfter: string;
+  senderBalanceBefore: string | number;
+  senderBalanceAfter: string | number;
+  recipientBalanceBefore: string | number;
+  recipientBalanceAfter: string | number;
   createdAt: string;
   completedAt: string | null;
   failureReason: string | null;
@@ -1201,9 +1205,9 @@ export interface WalletTransferLedgerEntryResponse {
   walletOwnerDisplayName: string;
   operationId: string;
   transactionType: string;
-  amount: string;
-  balanceBefore: string;
-  balanceAfter: string;
+  amount: string | number;
+  balanceBefore: string | number;
+  balanceAfter: string | number;
   currency: string;
   referenceType: string | null;
   referenceId: number | null;
@@ -1342,7 +1346,7 @@ export interface SignupRewardSettingsResponse {
 
 export interface SignupRewardSettingsRequest {
   enabled: boolean;
-  rewardAmount: number;
+  rewardAmount: string;
   currency: string;
   effectiveFrom: string;
   effectiveUntil?: string | null;
@@ -1356,7 +1360,7 @@ export interface SignupRewardGrantResponse {
   playerPhoneNumber: string;
   policyId: number;
   operationId: string;
-  rewardAmount: string;
+  rewardAmount: string | number;
   currency: string;
   awardedAt: string;
 }
@@ -1372,7 +1376,7 @@ export interface PromotionalRewardCampaignResponse extends SignupRewardSettingsR
 export interface PromotionalRewardCampaignRequest extends SignupRewardSettingsRequest {
   name: string;
   triggerType: PromotionalRewardTrigger;
-  thresholdAmount?: number | null;
+  thresholdAmount?: string | null;
 }
 
 export interface PromotionalRewardGrantResponse extends SignupRewardGrantResponse {
@@ -1384,8 +1388,8 @@ export interface PromotionalRewardGrantResponse extends SignupRewardGrantRespons
 export interface WalletTransferSettingsResponse {
   id: number;
   enabled: boolean;
-  maxSingleTransferAmount: string;
-  periodOutgoingLimitAmount: string;
+  maxSingleTransferAmount: string | number;
+  periodOutgoingLimitAmount: string | number;
   limitPeriod: "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   currency: string;
   effectiveFrom: string;
@@ -1399,8 +1403,8 @@ export interface WalletTransferSettingsResponse {
 
 export interface WalletTransferSettingsRequest {
   enabled: boolean;
-  maxSingleTransferAmount: number;
-  periodOutgoingLimitAmount: number;
+  maxSingleTransferAmount: string;
+  periodOutgoingLimitAmount: string;
   limitPeriod: "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
   currency: string;
   effectiveFrom: string;
@@ -1409,18 +1413,18 @@ export interface WalletTransferSettingsRequest {
 }
 
 export interface WalletWithdrawalPolicyResponse {
-  id: number | null; enabled: boolean; minimumAmount: string; maximumAmount: string; dailyAmountLimit: string; dailyRequestLimit: number; currency: string;
+  id: number | null; enabled: boolean; minimumAmount: string | number; maximumAmount: string | number; dailyAmountLimit: string | number; dailyRequestLimit: number; currency: string;
   effectiveFrom: string; effectiveUntil: string | null; changedByUserId: number | null; reason: string | null;
   createdAt: string; updatedAt: string; activeNow: boolean;
 }
 export interface WalletWithdrawalPolicyRequest {
-  enabled: boolean; minimumAmount: number; maximumAmount: number; dailyAmountLimit: number; dailyRequestLimit: number; currency: string;
+  enabled: boolean; minimumAmount: string; maximumAmount: string; dailyAmountLimit: string; dailyRequestLimit: number; currency: string;
   effectiveFrom: string; effectiveUntil?: string | null; reason?: string | null;
 }
 
 export interface WalletDepositPolicyResponse {
   id: number | null;
-  maximumAmount: string;
+  maximumAmount: string | number;
   currency: string;
   effectiveFrom: string | null;
   changedByUserId: number | null;
@@ -1442,10 +1446,10 @@ export interface DepositClaimResponse {
   receivingBankAccountId: number | null;
   playerDisplayName: string;
   playerPhoneNumber: string | null;
-  submittedCashAmount: string;
+  submittedCashAmount: string | number;
   currency: string;
-  conversionRateSnapshot: string;
-  calculatedCreditAmount: string;
+  conversionRateSnapshot: string | number;
+  calculatedCreditAmount: string | number;
   normalizedTelebirrReference: string;
   status: string;
   verificationMode?: "MANUAL" | "SMS_ASSISTED" | "AUTOMATIC_VERIFIED";
@@ -1473,7 +1477,7 @@ export interface DepositPaymentEvidenceResponse {
   paymentProvider: string;
   eventKind: string;
   transactionDirection: string;
-  amount: string;
+  amount: string | number;
   currency: string;
   matchingResult: string;
   matchingFailureReason: string | null;
@@ -1511,6 +1515,7 @@ export interface PaymentGatewayOverviewResponse {
   verifiedPayments: number;
   automaticallyApprovedDeposits: number;
   pendingVerification: number;
+  processingDeposits: number;
   unmatchedPayments: number;
   duplicatePaymentDeliveries: number;
   conflictingPaymentDeliveries: number;
@@ -1971,7 +1976,7 @@ export interface DepositVerificationResponse {
   receivingBankAccountId: number | null;
   statementRecordedByUserId: number | null;
   transactionReference: string | null;
-  amount: string | null;
+  amount: string | number | null;
   currency: string | null;
   transactionDate: string | null;
   outcome: string;
@@ -2067,7 +2072,7 @@ export interface DepositStatementEntryResponse {
   id: number;
   receivingBankAccountId: number;
   transactionReference: string;
-  amount: string;
+  amount: string | number;
   currency: string;
   transactionDate: string;
   settlementState: string;
@@ -2076,7 +2081,7 @@ export interface DepositStatementEntryResponse {
 }
 
 export interface WalletAdjustmentSubmissionRequest {
-  amount: number;
+  amount: string;
   currency: string;
   reason: string;
   supportingReference: string;
@@ -2087,7 +2092,7 @@ export interface WalletAdjustmentRequestResponse {
   id: number;
   playerId: number;
   makerUserId: number;
-  amount: string;
+  amount: string | number;
   currency: string;
   reason: string;
   supportingReference: string;
@@ -2099,8 +2104,8 @@ export interface WalletAdjustmentRequestResponse {
   reviewedAt: string | null;
   journalId: number | null;
   postingReference: string | null;
-  balanceBefore: string | null;
-  balanceAfter: string | null;
+  balanceBefore: string | number | null;
+  balanceAfter: string | number | null;
   simulated: boolean;
 }
 
@@ -2128,7 +2133,7 @@ export interface DepositRejectionRequest {
 }
 
 export interface WalletAdjustmentRequest {
-  amount: number;
+  amount: string;
   currency: string;
   reason: string;
   idempotencyKey?: string;
@@ -2138,9 +2143,9 @@ export interface WalletAdjustmentResponse {
   operationId: string;
   walletId: number;
   playerId: number;
-  amount: string;
-  balanceBefore: string;
-  balanceAfter: string;
+  amount: string | number;
+  balanceBefore: string | number;
+  balanceAfter: string | number;
   reason: string;
   createdAt: string;
 }
@@ -2523,7 +2528,7 @@ export async function deposits(page = 0, size = 20, query?: string, status?: str
 
  export type WithdrawalRejectionReason = 'INVALID_RECIPIENT_DETAILS'|'RECIPIENT_NAME_MISMATCH'|'TRANSFER_NOT_RECEIVED'|'DUPLICATE_REQUEST'|'PLAYER_REQUESTED_CANCELLATION'|'OTHER';
  export type WithdrawalApprovalReason = 'TELEBIRR_TRANSFER_COMPLETED'|'BANK_TRANSFER_COMPLETED'|'RECIPIENT_DETAILS_VERIFIED'|'PAYMENT_CONFIRMED'|'OTHER';
- export interface WithdrawalResponse { id:number; operationId:string; playerId:number; playerDisplayName:string; playerPhoneNumber:string|null; amount:string; currency:string; destinationType:string; accountName:string; phoneNumber:string|null; bankName:string|null; accountNumber:string|null; status:string; createdAt:string; reviewedBy:number|null; reviewedAt:string|null; transferReference:string|null; reviewNote:string|null; paymentEvidence:string|null; rejectionReason:WithdrawalRejectionReason|null; approvalReason:WithdrawalApprovalReason|null; completionMakerUserId:number|null; completionSubmittedAt:string|null; completionDecision:string|null }
+ export interface WithdrawalResponse { id:number; operationId:string; playerId:number; playerDisplayName:string; playerPhoneNumber:string|null; amount:string | number; currency:string; destinationType:string; accountName:string; phoneNumber:string|null; bankName:string|null; accountNumber:string|null; status:string; createdAt:string; reviewedBy:number|null; reviewedAt:string|null; transferReference:string|null; reviewNote:string|null; paymentEvidence:string|null; rejectionReason:WithdrawalRejectionReason|null; approvalReason:WithdrawalApprovalReason|null; completionMakerUserId:number|null; completionSubmittedAt:string|null; completionDecision:string|null }
  export interface WithdrawalReviewRequest { transferReference?:string; reviewNote?:string; rejectionReason?:WithdrawalRejectionReason; approvalReason?:WithdrawalApprovalReason; idempotencyKey:string }
 export async function withdrawals(page=0,size=20,query?:string,status?:string){const {data}=await http.get<PageResponse<WithdrawalResponse>>('/api/v1/admin/wallet/withdrawals',{params:{page,size,query,status}});return data;}
 export async function withdrawalDetail(id:number){const {data}=await http.get<WithdrawalResponse>(`/api/v1/admin/wallet/withdrawals/${id}`);return data;}
@@ -3078,6 +3083,7 @@ export interface StaffRoleAccessRequestResponse {
   finalRoleKeys: string[] | null;
   finalPermissions: string[] | null;
   outcome: string | null;
+  supersededByRequestId?: number | null;
 }
 
 export interface StaffRoleAssignmentResponse {

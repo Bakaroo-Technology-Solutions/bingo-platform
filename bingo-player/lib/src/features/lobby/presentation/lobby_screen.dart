@@ -1126,22 +1126,33 @@ class _SessionList extends StatelessWidget {
               final prizeTicketCount = prizeIsFinal
                   ? session.ticketCount
                   : session.sessionCapacity;
-              final configuredPrizePool = session.configuredPrizes.fold<num>(
-                0,
-                (total, prize) => total + prize.amount,
+              final configuredPrizePool = session.configuredPrizes.fold<BigInt>(
+                BigInt.zero,
+                (total, prize) =>
+                    total + (parseAmountMinorUnits(prize.amount) ?? BigInt.zero),
               );
-              final capacitySales =
-                  session.sessionCapacity * session.ticketPrice;
-              final prizePercentage = session.prizePercentage > 0
-                  ? session.prizePercentage
-                  : capacitySales > 0 && configuredPrizePool > 0
-                  ? configuredPrizePool / capacitySales * 100
-                  : 0;
-              final prizeAmount =
-                  prizeTicketCount *
-                  session.ticketPrice *
-                  prizePercentage /
-                  100;
+              final ticketPriceMinor = parseAmountMinorUnits(session.ticketPrice);
+              final prizePercentageMinor =
+                  parseAmountMinorUnits(session.prizePercentage);
+              final prizeAmountMinor = ticketPriceMinor == null
+                  ? null
+                  : prizePercentageMinor != null &&
+                        prizePercentageMinor > BigInt.zero
+                  ? percentageOfMinorUnits(
+                      ticketPriceMinor * BigInt.from(prizeTicketCount),
+                      session.prizePercentage,
+                    )
+                  : session.sessionCapacity > 0 &&
+                        configuredPrizePool > BigInt.zero
+                  ? prorateMinorUnits(
+                      configuredPrizePool,
+                      prizeTicketCount,
+                      session.sessionCapacity,
+                    )
+                  : BigInt.zero;
+              final prizeAmount = prizeAmountMinor == null
+                  ? null
+                  : minorUnitsToAmount(prizeAmountMinor);
               final ownedTicketCount = ownedTicketCounts?[session.id];
               final salesCutoff =
                   session.ticketSalesCutoffAt ??
@@ -1288,7 +1299,10 @@ class _SessionList extends StatelessWidget {
                               '${localizations.gamePatterns}: ${session.configuredPatterns.isEmpty ? localizations.ticketPatternsUnavailable : session.configuredPatterns.map((pattern) => pattern.replaceAll('_', ' ')).join(', ')}',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          if (prizeAmount > 0)
+                          if (prizeAmount != null &&
+                              (parseAmountMinorUnits(prizeAmount) ??
+                                      BigInt.zero) >
+                                  BigInt.zero)
                             Text(
                               '${prizeIsFinal ? localizations.prizeIsLabel : '${localizations.prizeLabel}: ${localizations.prizeUpToLabel}'} ${formatCurrencyAmount(prizeAmount, session.currency, localizations.localeName)}',
                               style: Theme.of(context).textTheme.bodySmall,
@@ -1396,7 +1410,7 @@ class _UpcomingSessionCard extends StatelessWidget {
   });
 
   final GameSession session;
-  final num prizeAmount;
+  final String? prizeAmount;
   final int? ownedTicketCount;
   final VoidCallback onBuy;
   final VoidCallback onRules;
@@ -1641,8 +1655,13 @@ Future<void> buySessionTickets(
             final wallet = await ref
                 .read(walletRepositoryProvider)
                 .getBalance();
-            final total = quote.ticketPrice * count;
-            if (wallet.totalBalance < total) {
+            final priceMinor = parseAmountMinorUnits(quote.ticketPrice);
+            final balanceMinor = parseAmountMinorUnits(wallet.totalBalance);
+            if (priceMinor == null || balanceMinor == null) {
+              throw StateError('The wallet or game quote returned an invalid amount.');
+            }
+            final totalMinor = priceMinor * BigInt.from(count);
+            if (balanceMinor < totalMinor) {
               insufficientBalance = true;
               return null;
             }
@@ -1668,7 +1687,13 @@ Future<void> buySessionTickets(
     if (!context.mounted) return;
     if (result == null) {
       if (!insufficientBalance) return;
-      final total = confirmedSession.ticketPrice * confirmedQuantity;
+      final totalMinor = parseAmountMinorUnits(confirmedSession.ticketPrice);
+      if (totalMinor == null) {
+        throw StateError('The game quote returned an invalid ticket price.');
+      }
+      final total = minorUnitsToAmount(
+        totalMinor * BigInt.from(confirmedQuantity),
+      );
       await showDialog<void>(
         context: context,
         builder: (dialogContext) {

@@ -66,6 +66,7 @@ Future<PurchaseFlowResult?> purchaseAvailableTickets({
       );
     }
     final available = session.availableSeats;
+    final ticketPriceMinor = parseAmountMinorUnits(session.ticketPrice);
     final quantityReduced = available < quantity;
     if (quantityReduced && available <= 0) {
       return PurchaseFlowResult(
@@ -103,12 +104,16 @@ Future<PurchaseFlowResult?> purchaseAvailableTickets({
               Text(
                 l.purchaseTotalLabel(
                   formatCurrencyAmount(
-                    session!.ticketPrice * purchaseQuantity,
+                    ticketPriceMinor == null
+                        ? null
+                        : minorUnitsToAmount(
+                            ticketPriceMinor * BigInt.from(purchaseQuantity),
+                          ),
                     null,
                     Localizations.localeOf(dialogContext).toLanguageTag(),
                     minimumFractionDigits: 2,
                   ),
-                  session.currency,
+                  session!.currency,
                 ),
               ),
             ],

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
@@ -7,18 +9,21 @@ import 'package:flutter/widgets.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('deposit statuses show only pending, approved, or rejected', () {
+  test('deposit statuses expose only processing, successful, or rejected', () {
     DepositClaim depositWithStatus(String status) =>
         DepositClaim.fromJson({'status': status});
 
-    expect(depositWithStatus('PENDING').displayStatus, 'PENDING');
-    expect(depositWithStatus('AWAITING_VERIFICATION').displayStatus, 'PENDING');
-    expect(depositWithStatus('VERIFIED').displayStatus, 'PENDING');
+    expect(depositWithStatus('PENDING').displayStatus, 'PROCESSING');
+    expect(
+      depositWithStatus('AWAITING_VERIFICATION').displayStatus,
+      'PROCESSING',
+    );
+    expect(depositWithStatus('VERIFIED').displayStatus, 'PROCESSING');
     expect(
       depositWithStatus('VERIFICATION_EXCEPTION').displayStatus,
-      'PENDING',
+      'PROCESSING',
     );
-    expect(depositWithStatus('APPROVED').displayStatus, 'APPROVED');
+    expect(depositWithStatus('APPROVED').displayStatus, 'SUCCESSFUL');
     expect(depositWithStatus('REJECTED').displayStatus, 'REJECTED');
   });
 
@@ -45,11 +50,11 @@ void main() {
 
         expect(
           depositClaimStatusLabel(localizations, claim('PENDING')),
-          localizations.depositStatusWaitingForPayment,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusLabel(localizations, smsMatched),
-          localizations.depositStatusPaymentMatched,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(localizations, smsMatched),
@@ -57,7 +62,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, reviewRequired),
-          localizations.depositStatusAdditionalReview,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(localizations, reviewRequired),
@@ -65,7 +70,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, claim('COMPLETION_PENDING')),
-          localizations.depositStatusAwaitingFinalApproval,
+          localizations.depositStatusProcessing,
         );
         expect(
           depositClaimStatusDescription(
@@ -76,7 +81,7 @@ void main() {
         );
         expect(
           depositClaimStatusLabel(localizations, claim('APPROVED')),
-          localizations.depositStatusApproved,
+          localizations.depositStatusSuccessful,
         );
         expect(
           depositClaimStatusLabel(localizations, claim('REJECTED')),
@@ -130,6 +135,30 @@ void main() {
       );
     },
   );
+
+  test('ticket purchase batches sum exact decimal amounts', () {
+    WalletTransaction transaction(int id, String amount) =>
+        WalletTransaction.fromJson({
+          'id': id,
+          'transactionType': 'TICKET_PURCHASE_DEBIT',
+          'amountExact': amount,
+          'currency': 'ETB',
+          'metadataJson': jsonEncode({
+            'ticketPurchaseBatchId': 'batch-1',
+            'ticketCount': 2,
+          }),
+          'createdAt': '2026-12-07T21:00:00Z',
+        });
+
+    final groups = groupWalletTransactions([
+      transaction(1, '0.10'),
+      transaction(2, '0.20'),
+    ]);
+
+    expect(groups, hasLength(1));
+    expect(groups.single.amount, '0.30');
+    expect(groups.single.ticketCount, 2);
+  });
 
   test('campaign credit transaction labels are localized in Amharic', () async {
     final localizations = await AppLocalizations.delegate.load(

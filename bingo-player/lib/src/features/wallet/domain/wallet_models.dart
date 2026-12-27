@@ -1,5 +1,8 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 
+String _exactDecimal(Map<String, dynamic> json, String field) =>
+    (json['${field}Exact'] ?? json[field])?.toString() ?? '0';
+
 class WalletBalance {
   const WalletBalance({
     required this.walletId,
@@ -14,9 +17,9 @@ class WalletBalance {
 
   final int walletId;
   final String currency;
-  final num availableBalance;
-  final num promotionalBalance;
-  final num totalBalance;
+  final String availableBalance;
+  final String promotionalBalance;
+  final String totalBalance;
   final DateTime updatedAt;
   final String minimumDepositAmount;
   final String maximumDepositAmount;
@@ -25,9 +28,9 @@ class WalletBalance {
     return WalletBalance(
       walletId: (json['walletId'] as num?)?.toInt() ?? 0,
       currency: json['currency']?.toString() ?? '',
-      availableBalance: json['availableBalance'] as num? ?? 0,
-      promotionalBalance: json['promotionalBalance'] as num? ?? 0,
-      totalBalance: json['totalBalance'] as num? ?? 0,
+      availableBalance: _exactDecimal(json, 'availableBalance'),
+      promotionalBalance: _exactDecimal(json, 'promotionalBalance'),
+      totalBalance: _exactDecimal(json, 'totalBalance'),
       updatedAt:
           tryParseApiInstant(json['updatedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
@@ -61,13 +64,13 @@ class WalletTransaction {
   final int id;
   final String operationId;
   final String transactionType;
-  final num amount;
-  final num balanceBefore;
-  final num balanceAfter;
-  final num? transferableBalanceBefore;
-  final num? transferableBalanceAfter;
-  final num? promotionalBalanceBefore;
-  final num? promotionalBalanceAfter;
+  final String amount;
+  final String balanceBefore;
+  final String balanceAfter;
+  final String? transferableBalanceBefore;
+  final String? transferableBalanceAfter;
+  final String? promotionalBalanceBefore;
+  final String? promotionalBalanceAfter;
   final String currency;
   final String? referenceType;
   final int? referenceId;
@@ -80,13 +83,21 @@ class WalletTransaction {
       id: (json['id'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString() ?? '',
       transactionType: json['transactionType']?.toString() ?? '',
-      amount: json['amount'] as num? ?? 0,
-      balanceBefore: json['balanceBefore'] as num? ?? 0,
-      balanceAfter: json['balanceAfter'] as num? ?? 0,
-      transferableBalanceBefore: json['transferableBalanceBefore'] as num?,
-      transferableBalanceAfter: json['transferableBalanceAfter'] as num?,
-      promotionalBalanceBefore: json['promotionalBalanceBefore'] as num?,
-      promotionalBalanceAfter: json['promotionalBalanceAfter'] as num?,
+      amount: _exactDecimal(json, 'amount'),
+      balanceBefore: _exactDecimal(json, 'balanceBefore'),
+      balanceAfter: _exactDecimal(json, 'balanceAfter'),
+      transferableBalanceBefore:
+          json['transferableBalanceBeforeExact']?.toString() ??
+          json['transferableBalanceBefore']?.toString(),
+      transferableBalanceAfter:
+          json['transferableBalanceAfterExact']?.toString() ??
+          json['transferableBalanceAfter']?.toString(),
+      promotionalBalanceBefore:
+          json['promotionalBalanceBeforeExact']?.toString() ??
+          json['promotionalBalanceBefore']?.toString(),
+      promotionalBalanceAfter:
+          json['promotionalBalanceAfterExact']?.toString() ??
+          json['promotionalBalanceAfter']?.toString(),
       currency: json['currency']?.toString() ?? '',
       referenceType: json['referenceType']?.toString(),
       referenceId: (json['referenceId'] as num?)?.toInt(),
@@ -128,7 +139,7 @@ class WalletTransferRequest {
   });
 
   final String recipientPhoneNumber;
-  final num amount;
+  final String amount;
   final String currency;
   final String? note;
 
@@ -142,7 +153,7 @@ class WalletTransferRequest {
   factory WalletTransferRequest.fromJson(Map<String, dynamic> json) =>
       WalletTransferRequest(
         recipientPhoneNumber: json['recipientPhoneNumber'] as String,
-        amount: json['amount'] as num,
+        amount: json['amount']?.toString() ?? '',
         currency: json['currency'] as String,
         note: json['note'] as String?,
       );
@@ -175,13 +186,13 @@ class WalletTransferResponse {
   final String senderPhoneNumber;
   final int recipientId;
   final String recipientPhoneNumber;
-  final num amount;
+  final String amount;
   final String currency;
   final String status;
-  final num senderBalanceBefore;
-  final num senderBalanceAfter;
-  final num recipientBalanceBefore;
-  final num recipientBalanceAfter;
+  final String senderBalanceBefore;
+  final String senderBalanceAfter;
+  final String recipientBalanceBefore;
+  final String recipientBalanceAfter;
   final String? note;
   final DateTime createdAt;
   final DateTime? completedAt;
@@ -195,13 +206,13 @@ class WalletTransferResponse {
       senderPhoneNumber: json['senderPhoneNumber']?.toString() ?? '',
       recipientId: (json['recipientId'] as num?)?.toInt() ?? 0,
       recipientPhoneNumber: json['recipientPhoneNumber']?.toString() ?? '',
-      amount: json['amount'] as num? ?? 0,
+      amount: _exactDecimal(json, 'amount'),
       currency: json['currency']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
-      senderBalanceBefore: json['senderBalanceBefore'] as num? ?? 0,
-      senderBalanceAfter: json['senderBalanceAfter'] as num? ?? 0,
-      recipientBalanceBefore: json['recipientBalanceBefore'] as num? ?? 0,
-      recipientBalanceAfter: json['recipientBalanceAfter'] as num? ?? 0,
+      senderBalanceBefore: _exactDecimal(json, 'senderBalanceBefore'),
+      senderBalanceAfter: _exactDecimal(json, 'senderBalanceAfter'),
+      recipientBalanceBefore: _exactDecimal(json, 'recipientBalanceBefore'),
+      recipientBalanceAfter: _exactDecimal(json, 'recipientBalanceAfter'),
       note: json['note']?.toString(),
       createdAt:
           tryParseApiInstant(json['createdAt']?.toString() ?? '') ??
@@ -227,7 +238,7 @@ class WalletOwnTransfer {
   final int id;
   final String operationId;
   final String recipientPhoneNumber;
-  final num amount;
+  final String amount;
   final String currency;
   final String status;
   final DateTime createdAt;
@@ -238,7 +249,7 @@ class WalletOwnTransfer {
         id: (json['id'] as num?)?.toInt() ?? 0,
         operationId: json['operationId']?.toString() ?? '',
         recipientPhoneNumber: json['recipientPhoneNumber']?.toString() ?? '',
-        amount: json['amount'] as num? ?? 0,
+        amount: _exactDecimal(json, 'amount'),
         currency: json['currency']?.toString() ?? '',
         status: json['status']?.toString() ?? '',
         createdAt:
@@ -322,10 +333,10 @@ class DepositClaim {
   final int id;
   final String operationId;
   final int playerId;
-  final num submittedCashAmount;
+  final String submittedCashAmount;
   final String currency;
-  final num conversionRateSnapshot;
-  final num calculatedCreditAmount;
+  final String conversionRateSnapshot;
+  final String calculatedCreditAmount;
   final String normalizedTelebirrReference;
   final String status;
   final DateTime submittedAt;
@@ -336,8 +347,11 @@ class DepositClaim {
   final String? reviewNote;
   final PaymentInstructions? paymentInstructions;
 
-  String get displayStatus =>
-      status == 'APPROVED' || status == 'REJECTED' ? status : 'PENDING';
+  String get displayStatus => switch (status) {
+    'APPROVED' => 'SUCCESSFUL',
+    'REJECTED' => 'REJECTED',
+    _ => 'PROCESSING',
+  };
 
   factory DepositClaim.fromJson(Map<String, dynamic> json) {
     final verificationMode = json['verificationMode']?.toString() ?? 'MANUAL';
@@ -345,10 +359,10 @@ class DepositClaim {
       id: (json['id'] as num?)?.toInt() ?? 0,
       operationId: json['operationId']?.toString() ?? '',
       playerId: (json['playerId'] as num?)?.toInt() ?? 0,
-      submittedCashAmount: json['submittedCashAmount'] as num? ?? 0,
+      submittedCashAmount: _exactDecimal(json, 'submittedCashAmount'),
       currency: json['currency']?.toString() ?? '',
-      conversionRateSnapshot: json['conversionRateSnapshot'] as num? ?? 0,
-      calculatedCreditAmount: json['calculatedCreditAmount'] as num? ?? 0,
+      conversionRateSnapshot: _exactDecimal(json, 'conversionRateSnapshot'),
+      calculatedCreditAmount: _exactDecimal(json, 'calculatedCreditAmount'),
       normalizedTelebirrReference:
           json['normalizedTelebirrReference']?.toString() ?? '',
       status: json['status']?.toString() ?? '',
@@ -386,7 +400,7 @@ class DepositRequest {
   });
 
   final int? receivingBankAccountId;
-  final num submittedCashAmount;
+  final String submittedCashAmount;
   final String currency;
   final String telebirrReference;
   final String? payerPhoneNumber;
@@ -420,7 +434,7 @@ class WithdrawalRequest {
     this.bankName,
     this.accountNumber,
   });
-  final num amount;
+  final String amount;
   final String currency;
   final String destinationType;
   final String accountName;
@@ -439,7 +453,7 @@ class WithdrawalRequest {
 
   factory WithdrawalRequest.fromJson(Map<String, dynamic> json) =>
       WithdrawalRequest(
-        amount: json['amount'] as num,
+        amount: json['amount']?.toString() ?? '',
         currency: json['currency']?.toString() ?? 'ETB',
         destinationType: json['destinationType']?.toString() ?? 'TELEBIRR',
         accountName: json['accountName']?.toString() ?? '',
@@ -465,7 +479,7 @@ class WalletWithdrawal {
     this.reviewNote,
   });
   final int id;
-  final num amount;
+  final String amount;
   final String currency;
   final String destinationType;
   final String accountName;
@@ -478,7 +492,7 @@ class WalletWithdrawal {
   final String? reviewNote;
   factory WalletWithdrawal.fromJson(Map<String, dynamic> j) => WalletWithdrawal(
     id: (j['id'] as num?)?.toInt() ?? 0,
-    amount: j['amount'] as num? ?? 0,
+    amount: _exactDecimal(j, 'amount'),
     currency: j['currency']?.toString() ?? '',
     destinationType: j['destinationType']?.toString() ?? '',
     accountName: j['accountName']?.toString() ?? '',

@@ -1,7 +1,13 @@
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:dio/dio.dart';
+
+bool _sameAmount(String first, String second) {
+  final firstMinor = parseAmountMinorUnits(first);
+  return firstMinor != null && firstMinor == parseAmountMinorUnits(second);
+}
 
 class WalletApi {
   WalletApi(this._dio);
@@ -76,7 +82,7 @@ class WalletApi {
       (claim) =>
           claim.id > 0 &&
           claim.operationId.isNotEmpty &&
-          claim.submittedCashAmount == request.submittedCashAmount &&
+          _sameAmount(claim.submittedCashAmount, request.submittedCashAmount) &&
           claim.currency == request.currency &&
           claim.status.isNotEmpty,
     );
@@ -108,7 +114,7 @@ class WalletApi {
       (transfer) =>
           transfer.id > 0 &&
           transfer.operationId.isNotEmpty &&
-          transfer.amount == request.amount &&
+          _sameAmount(transfer.amount, request.amount) &&
           transfer.currency == request.currency &&
           transfer.recipientPhoneNumber == request.recipientPhoneNumber &&
           transfer.status.isNotEmpty,
@@ -165,7 +171,7 @@ class WalletApi {
       WalletWithdrawal.fromJson,
       (withdrawal) =>
           withdrawal.id > 0 &&
-          withdrawal.amount == request.amount &&
+          _sameAmount(withdrawal.amount, request.amount) &&
           withdrawal.currency == request.currency &&
           withdrawal.status.isNotEmpty,
     );

@@ -94,6 +94,7 @@ void i18n.use(initReactI18next).init({
         "nav.audit": "Audit logs",
         "nav.adminUsers": "Admin users",
         "nav.staffRoles": "Staff roles",
+        "nav.staffRoleAccessRequests": "Role access requests",
         "Admin user details": "Admin user details",
         "nav.playerApp": "Player app settings",
         "nav.playerApk": "Player app APK",

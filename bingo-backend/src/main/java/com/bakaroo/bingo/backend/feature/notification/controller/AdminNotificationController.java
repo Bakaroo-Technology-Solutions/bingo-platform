@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.notification.service.NotificationTempla
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationTemplateRenderer;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEligibilityPolicy;
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategory;
+import com.bakaroo.bingo.backend.feature.notification.entity.NotificationChannel;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -59,9 +60,17 @@ public class AdminNotificationController {
         List<Map<String,Object>> channels = jdbc.queryForList("select d.channel name,count(*) value from notification_deliveries d group by d.channel order by d.channel");
         String schedulerHealth=notificationSchedulerHealth();
         return Map.of("totals",totals,"byCategory",categories,"byChannel",channels,
-                "health",Map.of("scheduler",schedulerHealth,"pushProvider",externalDeliveryEnabled?"CONFIGURED":"DISABLED"),
+                "health",Map.of("scheduler",schedulerHealth,"pushProvider",pushProviderHealth()),
                 "globalDeliveryEnabled",externalDeliveryEnabled,
                 "deliverySemantics",Map.of("providerAccepted","A SENT status means provider accepted the request; recipient delivery is not confirmed unless provider receipts are available.","readStatus","Player read state is tracked independently."));
+    }
+
+    private String pushProviderHealth() {
+        if (!externalDeliveryEnabled) return "DISABLED";
+        if (deliverySenders == null) return "UNKNOWN";
+        return deliverySenders.stream()
+                .anyMatch(sender -> sender.channel() == NotificationChannel.PUSH && sender.isAvailable())
+                ? "CONFIGURED" : "UNAVAILABLE";
     }
 
     @GetMapping("/history")

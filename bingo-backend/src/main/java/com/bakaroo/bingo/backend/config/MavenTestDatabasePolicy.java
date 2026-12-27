@@ -14,10 +14,16 @@ public final class MavenTestDatabasePolicy {
 
     public static Target validate(String jdbcUrl, String username) {
         return validate(jdbcUrl, username,
-                "true".equalsIgnoreCase(System.getenv("BINGO_MAVEN_ISOLATED_MYSQL_INSTANCE")));
+                "true".equalsIgnoreCase(System.getenv("BINGO_MAVEN_ISOLATED_MYSQL_INSTANCE")),
+                configuredIsolatedPort());
     }
 
     public static Target validate(String jdbcUrl, String username, boolean isolatedInstanceApproved) {
+        return validate(jdbcUrl, username, isolatedInstanceApproved, ISOLATED_INSTANCE_PORT);
+    }
+
+    public static Target validate(
+            String jdbcUrl, String username, boolean isolatedInstanceApproved, int isolatedInstancePort) {
         if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:mysql://")) {
             throw new IllegalStateException("Maven integration tests require a local MySQL URL for the disposable schema");
         }
@@ -35,13 +41,26 @@ public final class MavenTestDatabasePolicy {
         String path = uri.getPath();
         boolean localHost = "127.0.0.1".equals(uri.getHost()) || "localhost".equalsIgnoreCase(uri.getHost());
         boolean approvedPort = uri.getPort() == PORT
-                || isolatedInstanceApproved && uri.getPort() == ISOLATED_INSTANCE_PORT;
+                || isolatedInstanceApproved && isolatedInstancePort >= 1024 && isolatedInstancePort <= 65535
+                        && uri.getPort() == isolatedInstancePort;
         if (!localHost || !approvedPort || !("/" + DATABASE).equals(path)
                 || createsDatabaseIfMissing(uri.getRawQuery())) {
             throw new IllegalStateException(
-                    "Maven integration tests require local bingo_qa_maven_test on port 3306, or explicitly approved disposable MySQL on port 3307, with database creation disabled");
+                    "Maven integration tests require local bingo_qa_maven_test on port 3306 or an explicitly approved disposable MySQL port, with database creation disabled");
         }
         return new Target(uri.getHost(), uri.getPort(), DATABASE, username);
+    }
+
+    private static int configuredIsolatedPort() {
+        String value = System.getenv("BINGO_MAVEN_ISOLATED_MYSQL_PORT");
+        if (value == null || value.isBlank()) {
+            return ISOLATED_INSTANCE_PORT;
+        }
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("BINGO_MAVEN_ISOLATED_MYSQL_PORT must be a valid TCP port", exception);
+        }
     }
 
     private static boolean createsDatabaseIfMissing(String query) {

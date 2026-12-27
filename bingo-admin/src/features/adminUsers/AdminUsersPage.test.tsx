@@ -228,6 +228,15 @@ describe("AdminUsersPage", () => {
       await screen.findByRole("button", { name: "Create admin user" }),
     );
 
+    expect(
+      await screen.findByRole("heading", { name: "Account information" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Staff onboarding" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Assign staff roles" }),
+    ).toBeInTheDocument();
     const englishMessage =
       "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.";
     expect(await screen.findByText(englishMessage)).toBeInTheDocument();
@@ -236,9 +245,21 @@ describe("AdminUsersPage", () => {
       await i18n.changeLanguage("am");
     });
     expect(
+      screen.getByRole("heading", { name: "የመለያ መረጃ" }),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText(
         "የመጀመሪያ የሰራተኛ ሚናዎች እስኪመደቡና የሚያስፈልጉ ገለልተኛ ማጽደቆች እስኪጠናቀቁ ድረስ መለያው በመጠባበቅ ላይ ይቆያል። ከዚያ የማግበሪያ ማገናኛ ለተጠቃሚው በኢሜይል ይላካል።",
       ),
+    ).toBeInTheDocument();
+    await act(async () => {
+      await i18n.changeLanguage("ti");
+    });
+    expect(
+      screen.getByRole("heading", { name: "ሓበሬታ ሕሳብ" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "ተራታት ሰራሕተኛ መድብ" }),
     ).toBeInTheDocument();
   });
 
@@ -785,6 +806,13 @@ describe("AdminUsersPage", () => {
     await user.click(screen.getByRole("combobox", { name: "Reason for role assignment" }));
     await user.click(screen.getByRole("option", { name: "New staff onboarding" }));
     await user.click(screen.getByRole("button", { name: "Save staff roles" }));
+    expect(screen.getByRole("heading", { name: "Replace pending role request?" })).toBeInTheDocument();
+    expect(assignAdminUserStaffRolesMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Go back" }));
+    expect(assignAdminUserStaffRolesMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Save staff roles" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(25, {
       roleKeys: [],
@@ -848,6 +876,7 @@ describe("AdminUsersPage", () => {
     await user.click(screen.getByRole("option", { name: "New staff onboarding" }));
     expect(saveRolesButton).toBeEnabled();
     await user.click(saveRolesButton);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(26, {
       roleKeys: ["CUSTOMER_SUPPORT"],
@@ -926,6 +955,7 @@ describe("AdminUsersPage", () => {
     );
     expect(saveButton).toBeEnabled();
     await user.click(saveButton);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(assignAdminUserStaffRolesMock).toHaveBeenCalledWith(27, {
       roleKeys: ["CUSTOMER_SUPPORT"],
       expectedSecurityTokenVersion: 0,

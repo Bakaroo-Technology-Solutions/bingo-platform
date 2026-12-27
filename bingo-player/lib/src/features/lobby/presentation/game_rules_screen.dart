@@ -61,13 +61,14 @@ class _GameOverviewCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final hasPrizes = session.configuredPrizes.isNotEmpty;
-    final maxPrizePool = session.configuredPrizes.fold<num>(
-      0,
-      (total, prize) => total + prize.amount,
+    final maxPrizePool = session.configuredPrizes.fold<BigInt>(
+      BigInt.zero,
+      (total, prize) =>
+          total + (parseAmountMinorUnits(prize.amount) ?? BigInt.zero),
     );
     final prizePoolText = hasPrizes
         ? formatCurrencyAmount(
-            maxPrizePool,
+            minorUnitsToAmount(maxPrizePool),
             session.currency,
             localizations.localeName,
             minimumFractionDigits: 2,

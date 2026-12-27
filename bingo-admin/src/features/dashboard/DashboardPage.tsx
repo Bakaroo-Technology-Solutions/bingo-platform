@@ -229,7 +229,7 @@ function MetricCard({
 
 function FinancialMetricCard({ label, amount, count, note, to, locale, unavailable, t }: {
   label: string;
-  amount: string;
+  amount: string | number;
   count?: number;
   note: string;
   to: string;

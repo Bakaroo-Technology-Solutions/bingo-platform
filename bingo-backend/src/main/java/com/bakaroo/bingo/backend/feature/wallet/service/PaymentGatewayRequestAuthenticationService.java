@@ -100,15 +100,16 @@ public class PaymentGatewayRequestAuthenticationService {
 
         long minute = now.getEpochSecond() / 60;
         jdbc.update("""
-                insert ignore into payment_gateway_rate_windows (device_id, window_minute, request_count)
-                values (?, ?, 0)
-                """, device.id(), minute);
-        int permitted = jdbc.update("""
-                update payment_gateway_rate_windows
-                set request_count=request_count + 1
-                where device_id=? and window_minute=? and request_count < ?
+                insert into payment_gateway_rate_windows (device_id, window_minute, request_count)
+                values (?, ?, 1)
+                on duplicate key update request_count =
+                    if(request_count < ?, request_count + 1, request_count)
                 """, device.id(), minute, REQUESTS_PER_MINUTE);
-        if (permitted != 1) {
+        int requestCount = jdbc.queryForObject("""
+                select request_count from payment_gateway_rate_windows
+                where device_id=? and window_minute=?
+                """, (result, row) -> result.getInt(1), device.id(), minute);
+        if (requestCount > REQUESTS_PER_MINUTE) {
             throw rejected(HttpStatus.TOO_MANY_REQUESTS, "GATEWAY_RATE_LIMITED");
         }
 
@@ -123,15 +124,17 @@ public class PaymentGatewayRequestAuthenticationService {
                 .getBytes(StandardCharsets.UTF_8));
         long minute = Instant.now().getEpochSecond() / 60;
         jdbc.update("""
-                insert ignore into payment_gateway_enrollment_rate_windows
+                insert into payment_gateway_enrollment_rate_windows
                     (client_fingerprint, window_minute, request_count)
-                values (?, ?, 0)
+                values (?, ?, 1)
+                on duplicate key update request_count =
+                    if(request_count < 10, request_count + 1, request_count)
                 """, fingerprint, minute);
-        return jdbc.update("""
-                update payment_gateway_enrollment_rate_windows
-                set request_count=request_count + 1
-                where client_fingerprint=? and window_minute=? and request_count < 10
-                """, fingerprint, minute) == 1;
+        int requestCount = jdbc.queryForObject("""
+                select request_count from payment_gateway_enrollment_rate_windows
+                where client_fingerprint=? and window_minute=?
+                """, (result, row) -> result.getInt(1), fingerprint, minute);
+        return requestCount <= 10;
     }
 
     private boolean verify(byte[] encodedKey, String encodedSignature, byte[] request) {

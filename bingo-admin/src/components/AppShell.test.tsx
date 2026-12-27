@@ -132,7 +132,7 @@ describe("AppShell", () => {
     expect(navigateMock).toHaveBeenCalledWith("/login", { replace: true });
   });
 
-  it("logs out after 15 minutes of inactivity", async () => {
+  it("logs out after 30 minutes of inactivity and resets the timer on activity", async () => {
     const queryClient = new QueryClient();
 
     render(
@@ -147,16 +147,21 @@ describe("AppShell", () => {
       </QueryClientProvider>,
     );
 
-    window.dispatchEvent(new Event("mousemove"));
-
     await act(async () => {
-      vi.advanceTimersByTime(14 * 60 * 1000);
+      vi.advanceTimersByTime(29 * 60 * 1000);
     });
 
     expect(clearSessionMock).not.toHaveBeenCalled();
 
     await act(async () => {
-      vi.advanceTimersByTime(60 * 1000);
+      window.dispatchEvent(new Event("mousemove"));
+      vi.advanceTimersByTime(29 * 60 * 1000 + 59 * 1000);
+    });
+
+    expect(clearSessionMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
     });
 
     expect(clearSessionMock).toHaveBeenCalledTimes(1);

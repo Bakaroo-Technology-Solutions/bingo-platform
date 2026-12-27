@@ -125,7 +125,7 @@ class GameScheduledJobsTest {
     }
 
     private BingoGameService.AutomaticClaimSweepResult result(int total, int succeeded, int failed) {
-        return new BingoGameService.AutomaticClaimSweepResult(total, succeeded, failed, 0, 0L, 0, 0, 12,
+        return new BingoGameService.AutomaticClaimSweepResult(total, succeeded, failed, 0, 0L, 0L, 0, 0, 12,
                 java.time.Instant.now());
     }
 }

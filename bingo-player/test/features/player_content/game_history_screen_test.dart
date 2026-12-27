@@ -166,7 +166,7 @@ WinClaimRecord _claim(
   operationId: 'claim-$id',
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
-  prizeAmount: id == 1 ? 100 : 50,
+  prizeAmount: id == 1 ? '100' : '50',
   prizeCurrency: 'ETB',
   prizeStatus: prizeStatus,
   nextAction: 'NO_ACTION',
@@ -180,7 +180,7 @@ PlayerPrizeEntitlement _entitlement(String status, String claimStatus) =>
       prizeType: 'LINE',
       status: status,
       claimStatus: claimStatus,
-      amount: 25,
+      amount: '25',
       currency: 'ETB',
     );
 

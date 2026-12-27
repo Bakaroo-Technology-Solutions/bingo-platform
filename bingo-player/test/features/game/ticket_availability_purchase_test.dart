@@ -229,7 +229,7 @@ void main() {
     expect(purchaseQuote, isNull);
     await tester.tap(find.byKey(const ValueKey('accept-available-tickets')));
     await tester.pumpAndSettle();
-    expect(purchaseQuote?.ticketPrice, 7);
+    expect(purchaseQuote?.ticketPrice, '7');
     expect(purchaseQuote?.currency, 'ETB');
   });
 
@@ -242,7 +242,7 @@ void main() {
       loadSession: () async => inventory(3, currency: 'USD'),
       purchase: (_, quote) async {
         purchaseQuote = quote;
-        return const PurchaseFlowResult(purchasedCount: 3);
+        return PurchaseFlowResult(purchasedCount: 3);
       },
       onDone: (_) {},
     );

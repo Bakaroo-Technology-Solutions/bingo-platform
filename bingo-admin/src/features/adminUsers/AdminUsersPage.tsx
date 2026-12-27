@@ -13,6 +13,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   MenuItem,
   Stack,
   Table,
@@ -539,11 +540,38 @@ export function AdminUsersPage() {
                           xs: "minmax(0, 1fr)",
                           lg: "minmax(0, 2fr) minmax(260px, 1fr)",
                         }
-                      : "minmax(0, 1fr)",
-                    gap: 3,
+                      : {
+                          xs: "minmax(0, 1fr)",
+                          lg: "minmax(0, 1.65fr) minmax(280px, 0.85fr)",
+                        },
+                    gap: { xs: 2.5, md: 3.5 },
+                    p: { xs: 2, md: 3 },
                   }}
                 >
-                  <Stack spacing={2} minWidth={0}>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: selectedUser
+                        ? "minmax(0, 1fr)"
+                        : {
+                            xs: "minmax(0, 1fr)",
+                            md: "repeat(2, minmax(0, 1fr))",
+                          },
+                      alignContent: "start",
+                      gap: 2,
+                      minWidth: 0,
+                    }}
+                  >
+                    {!selectedUser ? (
+                      <Box sx={{ gridColumn: "1 / -1", mb: 0.5 }}>
+                        <Typography component="h2" variant="h6">
+                          {t("Account information")}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {t("Enter the invited staff member's details.")}
+                        </Typography>
+                      </Box>
+                    ) : null}
                     <TextField
                       label={t("Display name")}
                       value={form.displayName}
@@ -602,14 +630,8 @@ export function AdminUsersPage() {
                           ? t(phoneError)
                           : t("Leave blank or enter exactly 10 digits.")
                       }
+                      sx={!selectedUser ? { gridColumn: { xs: "1 / -1", md: "auto" } } : undefined}
                     />
-                    {!selectedUser ? (
-                      <Alert severity="info">
-                        {t(
-                          "The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user.",
-                        )}
-                      </Alert>
-                    ) : null}
                     {selectedUser ? (
                       <TextField
                         select
@@ -671,15 +693,13 @@ export function AdminUsersPage() {
                         fullWidth
                         disabled
                       />
-                    ) : (
-                      <Alert severity="info">
-                        {t("Staff roles are assigned separately after the account is created.")}
-                      </Alert>
-                    )}
-                    {formError ? (
-                      <Alert severity="error">{t(formError)}</Alert>
                     ) : null}
-                  </Stack>
+                    {formError ? (
+                      <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>
+                        {t(formError)}
+                      </Alert>
+                    ) : null}
+                  </Box>
                   {selectedUser ? (
                     <Box
                       component="section"
@@ -912,13 +932,99 @@ export function AdminUsersPage() {
                         ) : null}
                       </Stack>
                     </Box>
-                  ) : null}
+                  ) : (
+                    <Box
+                      component="aside"
+                      aria-label={t("onboarding.status")}
+                      sx={{
+                        alignSelf: "start",
+                        minWidth: 0,
+                        p: { xs: 2, md: 2.5 },
+                        border: "1px solid",
+                        borderColor: "divider",
+                        borderRadius: 2,
+                        bgcolor: "background.default",
+                        backgroundImage: "linear-gradient(145deg, #f8fafc, #edf2f8)",
+                      }}
+                    >
+                      <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+                        {t("onboarding.status")}
+                      </Typography>
+                      <Box
+                        component="ol"
+                        sx={{
+                          display: "grid",
+                          gap: 2,
+                          m: 0,
+                          p: 0,
+                          listStyle: "none",
+                        }}
+                      >
+                        {[
+                          {
+                            title: t("Staff details"),
+                            description: t("Enter the invited staff member's details."),
+                          },
+                          {
+                            title: t("Assign staff roles"),
+                            description: t("Staff roles are assigned separately after the account is created."),
+                          },
+                          {
+                            title: t("Activation email"),
+                            description: t("The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user."),
+                          },
+                        ].map((step, index) => (
+                          <Box
+                            key={step.title}
+                            component="li"
+                            sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}
+                          >
+                            <Box
+                              component="span"
+                              aria-hidden="true"
+                              sx={{
+                                display: "grid",
+                                placeItems: "center",
+                                flex: "0 0 28px",
+                                width: 28,
+                                height: 28,
+                                borderRadius: "50%",
+                                bgcolor: index === 0 ? "primary.main" : "background.paper",
+                                color: index === 0 ? "primary.contrastText" : "text.secondary",
+                                border: "1px solid",
+                                borderColor: index === 0 ? "primary.main" : "divider",
+                                fontSize: "0.75rem",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {index + 1}
+                            </Box>
+                            <Box sx={{ minWidth: 0, pt: 0.25 }}>
+                              <Typography variant="subtitle2">
+                                {step.title}
+                              </Typography>
+                              {index === 2 ? (
+                                <Alert severity="info" sx={{ mt: 1 }}>
+                                  {step.description}
+                                </Alert>
+                              ) : (
+                                <Typography variant="body2" color="text.secondary">
+                                  {step.description}
+                                </Typography>
+                              )}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    </Box>
+                  )}
                 </CardContent>
+                <Divider />
                 <Stack
                   direction="row"
                   justifyContent="flex-end"
                   spacing={1}
-                  sx={{ p: 2, pt: 0 }}
+                  sx={{ p: { xs: 1.5, md: 2 }, bgcolor: "#f8fafc" }}
                 >
                   <Button
                     onClick={cancelEditor}

@@ -99,15 +99,15 @@ describe("WalletWithdrawalPolicyPage", () => {
 
     const minimum = await screen.findByLabelText("Minimum withdrawal (ETB)");
     const maximum = screen.getByLabelText("Maximum withdrawal (ETB)");
-    expect(minimum).toHaveValue(500);
-    expect(maximum).toHaveValue(100000);
+    expect(minimum).toHaveValue("500.00");
+    expect(maximum).toHaveValue("100000.00");
 
     fireEvent.change(minimum, { target: { value: "750" } });
     fireEvent.change(maximum, { target: { value: "120000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save policy" }));
 
-    await waitFor(() => expect(savePolicyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ minimumAmount: 750, maximumAmount: 120000 }),
+    await waitFor(() =>     expect(savePolicyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ minimumAmount: "750", maximumAmount: "120000" }),
       expect.any(String),
     ));
   });

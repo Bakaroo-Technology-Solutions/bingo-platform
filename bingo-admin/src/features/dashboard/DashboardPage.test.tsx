@@ -115,6 +115,7 @@ function paymentGatewayResponse(overrides: Partial<Awaited<ReturnType<typeof pay
     verifiedPayments: 8,
     automaticallyApprovedDeposits: 5,
     pendingVerification: 2,
+    processingDeposits: 3,
     unmatchedPayments: 4,
     duplicatePaymentDeliveries: 0,
     conflictingPaymentDeliveries: 0,

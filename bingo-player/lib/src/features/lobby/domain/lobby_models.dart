@@ -1,6 +1,9 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/parsing/json_bool.dart';
 
+String _exactDecimal(Map<String, dynamic> json, String field) =>
+    (json['${field}Exact'] ?? json[field])?.toString() ?? '0';
+
 class BingoPrizeConfig {
   const BingoPrizeConfig({
     required this.prizeType,
@@ -9,13 +12,13 @@ class BingoPrizeConfig {
   });
 
   final String prizeType;
-  final num amount;
+  final String amount;
   final String settlementPath;
 
   factory BingoPrizeConfig.fromJson(Map<String, dynamic> json) {
     return BingoPrizeConfig(
       prizeType: json['prizeType']?.toString() ?? '',
-      amount: json['amount'] as num? ?? 0,
+      amount: _exactDecimal(json, 'amount'),
       settlementPath: json['settlementPath']?.toString() ?? '',
     );
   }
@@ -44,7 +47,7 @@ class BingoRoom {
   final int id;
   final String name;
   final String? description;
-  final num ticketPrice;
+  final String ticketPrice;
   final String currency;
   final String timezone;
   final String scheduleRule;
@@ -63,7 +66,7 @@ class BingoRoom {
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
       description: json['description']?.toString(),
-      ticketPrice: json['ticketPrice'] as num? ?? 0,
+      ticketPrice: _exactDecimal(json, 'ticketPrice'),
       currency: json['currency']?.toString() ?? '',
       timezone: json['timezone']?.toString() ?? '',
       scheduleRule: json['scheduleRule']?.toString() ?? '',
@@ -106,7 +109,7 @@ class GameSession {
     required this.scheduledStartAt,
     this.ticketSalesCutoffAt,
     required this.ticketPrice,
-    this.prizePercentage = 0,
+    this.prizePercentage = '0',
     required this.currency,
     required this.sessionCapacity,
     required this.ticketCount,
@@ -144,8 +147,8 @@ class GameSession {
   final DateTime? ticketSalesCutoffAt;
   final DateTime? startedAt;
   final DateTime? endedAt;
-  final num ticketPrice;
-  final num prizePercentage;
+  final String ticketPrice;
+  final String prizePercentage;
   final String currency;
   final int sessionCapacity;
   final int? maxTicketsPerPlayer;
@@ -195,8 +198,8 @@ class GameSession {
       ),
       startedAt: tryParseApiInstant(json['startedAt']?.toString() ?? ''),
       endedAt: tryParseApiInstant(json['endedAt']?.toString() ?? ''),
-      ticketPrice: json['ticketPrice'] as num? ?? 0,
-      prizePercentage: json['prizePercentage'] as num? ?? 0,
+      ticketPrice: _exactDecimal(json, 'ticketPrice'),
+      prizePercentage: _exactDecimal(json, 'prizePercentage'),
       currency: json['currency']?.toString() ?? '',
       sessionCapacity: (json['sessionCapacity'] as num?)?.toInt() ?? 0,
       maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num?)?.toInt(),

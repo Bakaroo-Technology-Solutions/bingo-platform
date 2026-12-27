@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { preferExactMoneyFields } from './exactMoney';
 import { clearSession, readSession, requestPermissionRefresh } from './session';
 import { parseApiError } from './types';
 
@@ -38,7 +39,10 @@ http.interceptors.request.use((config) => {
 });
 
 http.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = preferExactMoneyFields(response.data);
+    return response;
+  },
   (error) => {
     const requestUrl = String(error?.config?.url ?? "");
     const isPasswordVerificationFailure = requestUrl.endsWith('/api/v1/admin/me/password');
@@ -68,6 +72,9 @@ http.interceptors.response.use(
 );
 
 publicHttp.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = preferExactMoneyFields(response.data);
+    return response;
+  },
   (error) => Promise.reject(parseApiError(error)),
 );
