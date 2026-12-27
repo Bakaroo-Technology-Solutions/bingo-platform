@@ -810,11 +810,17 @@ class AuthSecurityIntegrationTest extends MySqlIntegrationTest {
                                                 + "where target_user_id=? and status='STALE'",
                                 Long.class, target.getId());
                 assertEquals(pendingRequestId, supersedingRequestId);
-                mockMvc.perform(get("/api/v1/admin/roles/access-requests")
-                                .header("Authorization", "Bearer " + adminToken))
+                JsonNode accessRequests = objectMapper.readTree(mockMvc.perform(
+                                get("/api/v1/admin/roles/access-requests")
+                                                .header("Authorization", "Bearer " + adminToken))
                                 .andExpect(status().isOk())
-                                .andExpect(jsonPath("$[?(@.id == " + staleRequestId
-                                                + ")][0].supersededByRequestId").value(pendingRequestId.intValue()));
+                                .andReturn().getResponse().getContentAsString());
+                JsonNode staleRequest = java.util.stream.StreamSupport.stream(
+                                accessRequests.spliterator(), false)
+                                .filter(request -> request.path("id").asLong() == staleRequestId)
+                                .findFirst()
+                                .orElseThrow();
+                assertEquals(pendingRequestId, staleRequest.path("supersededByRequestId").longValue());
         }
 
         @Test

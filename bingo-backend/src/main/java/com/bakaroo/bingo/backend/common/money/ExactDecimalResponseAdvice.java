@@ -1,8 +1,5 @@
 package com.bakaroo.bingo.backend.common.money;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
@@ -23,6 +20,10 @@ import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Adds exact strings to JSON responses while leaving their v1 numeric fields unchanged. */
 @ControllerAdvice
@@ -57,45 +58,17 @@ public class ExactDecimalResponseAdvice implements ResponseBodyAdvice<Object> {
             return body;
         }
 
-        JsonNode tree = objectMapper.valueToTree(body);
+        JsonNode tree = valueToTree(body);
         addExactFields(body, tree, Collections.newSetFromMap(new IdentityHashMap<>()));
-        return toPlainValue(tree);
+        return tree;
     }
 
-    private static Object toPlainValue(JsonNode value) {
-        if (value == null || value.isNull()) {
-            return null;
+    private JsonNode valueToTree(Object value) {
+        try {
+            return objectMapper.valueToTree(value);
+        } catch (JacksonException exception) {
+            throw new IllegalStateException("Could not convert exact-decimal response to JSON", exception);
         }
-        if (value.isObject()) {
-            Map<String, Object> object = new LinkedHashMap<>();
-            value.fields().forEachRemaining(field -> object.put(field.getKey(), toPlainValue(field.getValue())));
-            return object;
-        }
-        if (value.isArray()) {
-            List<Object> array = new ArrayList<>(value.size());
-            value.forEach(item -> array.add(toPlainValue(item)));
-            return array;
-        }
-        if (value.isNumber()) {
-            return value.numberValue();
-        }
-        if (value.isBoolean()) {
-            return value.booleanValue();
-        }
-        if (value.isTextual()) {
-            return value.textValue();
-        }
-        if (value.isBinary()) {
-            try {
-                return value.binaryValue();
-            } catch (java.io.IOException exception) {
-                throw new IllegalStateException("Could not read binary exact-decimal response value", exception);
-            }
-        }
-        if (value.isPojo()) {
-            return ((com.fasterxml.jackson.databind.node.POJONode) value).getPojo();
-        }
-        return value.asText();
     }
 
     private void addExactFields(Object value, JsonNode json, Set<Object> ancestors) {
@@ -133,6 +106,7 @@ public class ExactDecimalResponseAdvice implements ResponseBodyAdvice<Object> {
             if (fieldValue instanceof BigDecimal amount) {
                 exactFields.put(component.getName() + "Exact", amount.toPlainString());
             } else if (fieldValue instanceof Map<?, ?> amounts
+                    && !amounts.isEmpty()
                     && hasBigDecimalMapValues(component.getGenericType())) {
                 exactFields.put(component.getName() + "Exact", decimalMap(amounts));
             } else {
@@ -158,7 +132,7 @@ public class ExactDecimalResponseAdvice implements ResponseBodyAdvice<Object> {
     }
 
     private static boolean containsOnlyDecimalValues(Map<?, ?> values) {
-        return values.values().stream()
+        return !values.isEmpty() && values.values().stream()
                 .allMatch(value -> value == null || value instanceof BigDecimal);
     }
 
@@ -182,7 +156,7 @@ public class ExactDecimalResponseAdvice implements ResponseBodyAdvice<Object> {
             if (json.has(key)) {
                 throw new IllegalStateException("Exact decimal response property already exists: " + key);
             }
-            json.set(key, objectMapper.valueToTree(value));
+            json.set(key, valueToTree(value));
         });
     }
 
