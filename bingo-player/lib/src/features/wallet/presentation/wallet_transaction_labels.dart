@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bingo_player/l10n/app_localizations.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 
 String walletTransactionTypeLabel(
@@ -68,12 +69,19 @@ String depositClaimStatusDescription(
 
 String walletTransactionDisplayLabel(
   AppLocalizations localizations,
-  WalletTransaction entry,
-) {
+  WalletTransaction entry, {
+  int ticketCount = 1,
+}) {
   final metadata = _metadata(entry.metadataJson);
   switch (entry.transactionType) {
     case 'TICKET_PURCHASE_DEBIT':
       final gameName = entry.note?.trim();
+      if (ticketCount > 1 && gameName != null && gameName.isNotEmpty) {
+        return localizations.ticketsPurchasedForGame(ticketCount, gameName);
+      }
+      if (ticketCount > 1) {
+        return localizations.ticketsPurchasedCount(ticketCount);
+      }
       return gameName == null ||
               gameName.isEmpty ||
               gameName == 'Bingo ticket purchase'
@@ -110,6 +118,88 @@ String walletTransactionDisplayLabel(
     default:
       return walletTransactionTypeLabel(localizations, entry.transactionType);
   }
+}
+
+class WalletTransactionDisplayGroup {
+  const WalletTransactionDisplayGroup({
+    required this.transaction,
+    required this.amount,
+    required this.ticketCount,
+  });
+
+  final WalletTransaction transaction;
+  final String amount;
+  final int ticketCount;
+}
+
+List<WalletTransactionDisplayGroup> groupWalletTransactions(
+  List<WalletTransaction> transactions,
+) {
+  final byBatch = <String, List<WalletTransaction>>{};
+  final expectedCounts = <String, int>{};
+  for (final transaction in transactions) {
+    final metadata = _metadata(transaction.metadataJson);
+    final batchId = metadata['ticketPurchaseBatchId'];
+    if (batchId == null || batchId.isEmpty) continue;
+    byBatch.putIfAbsent(batchId, () => []).add(transaction);
+    expectedCounts[batchId] = int.tryParse(metadata['ticketCount'] ?? '') ?? 1;
+  }
+
+  final emittedBatches = <String>{};
+  final grouped = <WalletTransactionDisplayGroup>[];
+  for (final transaction in transactions) {
+    final batchId = _metadata(
+      transaction.metadataJson,
+    )['ticketPurchaseBatchId'];
+    if (batchId == null || batchId.isEmpty) {
+      grouped.add(
+        WalletTransactionDisplayGroup(
+          transaction: transaction,
+          amount: transaction.amount,
+          ticketCount: 1,
+        ),
+      );
+      continue;
+    }
+
+    final batch = byBatch[batchId]!;
+    final expectedCount = expectedCounts[batchId] ?? 1;
+    if (batch.length != expectedCount) {
+      // A batch split across API pages stays as individual rows instead of
+      // showing an incomplete total.
+      grouped.add(
+        WalletTransactionDisplayGroup(
+          transaction: transaction,
+          amount: transaction.amount,
+          ticketCount: 1,
+        ),
+      );
+      continue;
+    }
+    final amountMinor = batch.fold<BigInt?>(BigInt.zero, (total, item) {
+      final itemMinor = parseAmountMinorUnits(item.amount);
+      return total == null || itemMinor == null ? null : total + itemMinor;
+    });
+    if (amountMinor == null) {
+      grouped.add(
+        WalletTransactionDisplayGroup(
+          transaction: transaction,
+          amount: transaction.amount,
+          ticketCount: 1,
+        ),
+      );
+      continue;
+    }
+    if (!emittedBatches.add(batchId)) continue;
+    grouped.add(
+      WalletTransactionDisplayGroup(
+        transaction: transaction,
+        amount: minorUnitsToAmount(amountMinor),
+        ticketCount: expectedCount,
+      ),
+    );
+  }
+  return grouped;
 }
 
 Map<String, String> _metadata(String? json) {

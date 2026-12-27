@@ -5,6 +5,7 @@ import com.bakaroo.bingo.backend.feature.game.model.BingoPrizeConfig;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** A session's wallet sales are frozen by its session lock at start. */
@@ -12,10 +13,20 @@ import org.springframework.stereotype.Service;
 public class GameFundingService {
     private final EntityManager entityManager;
     private final GameSnapshotMapper snapshots;
+    private final GameWinnerService winners;
 
+    @Autowired
+    public GameFundingService(EntityManager entityManager, GameSnapshotMapper snapshots, GameWinnerService winners) {
+        this.entityManager = entityManager;
+        this.snapshots = snapshots;
+        this.winners = winners;
+    }
+
+    /** Retained for focused service tests that exercise raw configured liability. */
     public GameFundingService(EntityManager entityManager, GameSnapshotMapper snapshots) {
         this.entityManager = entityManager;
         this.snapshots = snapshots;
+        this.winners = null;
     }
 
     public FundingSummary summarize(GameSession session) {
@@ -25,7 +36,10 @@ public class GameFundingService {
                 where t.session.id = :id
                 """, session.getId());
         BigDecimal liability = snapshots.readPrizes(session.getPrizesSnapshotJson()).stream()
-                .map(BingoPrizeConfig::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(prize -> winners == null
+                        ? prize.amount()
+                        : winners.prizePool(session, prize.prizeType()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal costs = session.getSessionCostReserve() == null ? BigDecimal.ZERO : session.getSessionCostReserve();
         int margin = session.getMinimumHouseMarginBps() == null ? 10000 : session.getMinimumHouseMarginBps();
         BigDecimal percentageRetention = ticketSales.multiply(BigDecimal.valueOf(margin))

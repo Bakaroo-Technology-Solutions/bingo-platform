@@ -122,6 +122,8 @@ class GameSession {
     this.ticketSalesCloseOnSessionStart,
     this.allowMultipleWinnersPerPrize,
     this.claimWindowSeconds,
+    this.finalClaimDeadline,
+    this.privateGame = false,
     this.payoutsEnabled = false,
     this.configuredPatterns = const [],
     this.configuredPrizes = const [],
@@ -133,6 +135,8 @@ class GameSession {
   });
 
   final int? claimWindowSeconds;
+  final DateTime? finalClaimDeadline;
+  final bool privateGame;
   final bool payoutsEnabled;
   final int id;
   final int roomId;
@@ -168,6 +172,10 @@ class GameSession {
   factory GameSession.fromJson(Map<String, dynamic> json) {
     return GameSession(
       claimWindowSeconds: (json['claimWindowSeconds'] as num?)?.toInt(),
+      finalClaimDeadline: tryParseApiInstant(
+        json['finalClaimDeadline']?.toString() ?? '',
+      ),
+      privateGame: jsonBool(json['privateGame']),
       payoutsEnabled: jsonBool(json['payoutsEnabled']),
       drawPolicyVersion: (json['drawPolicyVersion'] as num?)?.toInt() ?? 1,
       drawIntervalSeconds: (json['drawIntervalSeconds'] as num?)?.toInt() ?? 10,

@@ -3,8 +3,10 @@ package com.bakaroo.bingo.backend.feature.game.service;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
+import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -171,9 +173,7 @@ public class GameWinnerService {
     }
 
     public BigDecimal share(WinClaim claim) {
-        BigDecimal pool = snapshots.readPrizes(claim.getSession().getPrizesSnapshotJson()).stream()
-                .filter(prize -> prize.prizeType() == claim.getClaimedPattern()).findFirst()
-                .orElseThrow(() -> new ConflictException("PRIZE_NOT_CONFIGURED", "Prize is not configured")).amount();
+        BigDecimal pool = prizePool(claim.getSession(), claim.getClaimedPattern());
         List<WinClaim> sameWindowClaims = claims == null ? new ArrayList<>(List.of(claim)) : claims
                 .findBySessionIdOrderByCreatedAtDesc(claim.getSession().getId()).stream()
                 .filter(existing -> existing.isServerValidationPassed())
@@ -198,6 +198,48 @@ public class GameWinnerService {
                 .divideAndRemainder(BigInteger.valueOf(sameWindowTicketIds.size()));
         int tieIndex = sameWindowTicketIds.indexOf(claim.getTicket().getId());
         return new BigDecimal(parts[0].add(BigInteger.valueOf(tieIndex < parts[1].intValueExact() ? 1 : 0)), 2);
+    }
+
+    /** Resolves the actual prize pool from the tickets sold for this session. */
+    public BigDecimal prizePool(GameSession session, BingoPatternType pattern) {
+        BigDecimal configuredAmount = snapshots.readPrizes(session.getPrizesSnapshotJson()).stream()
+                .filter(prize -> prize.prizeType() == pattern).findFirst()
+                .orElseThrow(() -> new ConflictException("PRIZE_NOT_CONFIGURED", "Prize is not configured"))
+                .amount();
+        long soldTickets = tickets.countBySessionId(session.getId());
+        if (session.getRoom() != null && session.getRoom().isPrivateRoom()) {
+            // Private-game configuration begins with a placeholder prize. The
+            // actual pool is derived from frozen ticket sales and payout policy.
+            if (session.getMinimumPlatformFeeSnapshot() != null
+                    && session.getTicketPriceSnapshot() != null
+                    && session.getPrizePercentageSnapshot() != null) {
+                long potentialWinners = session.isAllowMultipleWinnersPerPrize() ? soldTickets : 1;
+                BigDecimal ticketSales = session.getTicketPriceSnapshot()
+                        .multiply(BigDecimal.valueOf(soldTickets));
+                int marginBps = session.getMinimumHouseMarginBps() == null
+                        ? 10000
+                        : session.getMinimumHouseMarginBps();
+                BigDecimal costs = session.getSessionCostReserve() == null
+                        ? BigDecimal.ZERO
+                        : session.getSessionCostReserve();
+                return PrivateGamePayoutCalculator.calculate(
+                        ticketSales,
+                        session.getPrizePercentageSnapshot(),
+                        session.getMinimumPlatformFeeSnapshot(),
+                        marginBps,
+                        costs,
+                        potentialWinners);
+            }
+            return MoneyValues.money(configuredAmount);
+        }
+        int capacity = session.getSessionCapacitySnapshot();
+        if (capacity <= 0 && session.getRoom() != null) {
+            capacity = session.getRoom().getSessionCapacity();
+        }
+        if (capacity <= 0) return MoneyValues.money(configuredAmount);
+        soldTickets = Math.min(soldTickets, capacity);
+        return MoneyValues.money(configuredAmount.multiply(BigDecimal.valueOf(soldTickets))
+                .divide(BigDecimal.valueOf(capacity), 2, RoundingMode.HALF_UP));
     }
 
     private int claimWinningSequence(WinClaim claim) {

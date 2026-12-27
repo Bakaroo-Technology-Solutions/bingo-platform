@@ -33,7 +33,7 @@ class GameDrawPolicyServiceTest {
             mock(IdempotencyService.class),
             mock(RequestHashService.class),
             mock(AuditLogService.class),
-            new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600),
+            new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600, 1, 86400),
             mock(TransactionalStaffAuthorizationService.class));
 
     @Test
@@ -59,13 +59,14 @@ class GameDrawPolicyServiceTest {
                 true,
                 76,
                 3601,
+                86401,
                 Instant.now().plusSeconds(60),
                 " ");
 
         var validation = service.validate(request);
 
         assertThat(validation.valid()).isFalse();
-        assertThat(validation.errors()).hasSize(4);
+        assertThat(validation.errors()).hasSize(5);
     }
 
     @Test
@@ -79,7 +80,7 @@ class GameDrawPolicyServiceTest {
                 idempotency,
                 hashes,
                 audit,
-                new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600),
+                new GameDrawPolicyProperties(1, 300, 1, 75, 1, 3600, 1, 86400),
                 mock(TransactionalStaffAuthorizationService.class));
         User actor = mock(User.class);
         when(actor.getId()).thenReturn(7L);
@@ -89,7 +90,7 @@ class GameDrawPolicyServiceTest {
         when(actor.getEffectiveStaffPermissions()).thenReturn(Set.of("GAME_POLICY_MANAGE"));
         when(hashes.hash(anyString(), anyString(), any())).thenReturn("request-fingerprint");
         GameDrawPolicyVersionResponse originalResponse = new GameDrawPolicyVersionResponse(
-                2, 10, true, 10, 20, Instant.now().minusSeconds(60), "DRAFT", "Original request",
+                2, 10, true, 10, 20, 30, Instant.now().minusSeconds(60), "DRAFT", "Original request",
                 7L, "Admin", Instant.now().minusSeconds(120), null, null, null, 7L, "Admin",
                 Instant.now().minusSeconds(120));
         doReturn(new IdempotentResult<>(201, originalResponse))
@@ -106,7 +107,7 @@ class GameDrawPolicyServiceTest {
         var result = replayService.createDraft(
                 new BingoUserPrincipal(actor),
                 new GameDrawPolicyRequest(
-                        10, true, 10, 20, Instant.now().minusSeconds(1), "Original request"),
+                        10, true, 10, 20, 30, Instant.now().minusSeconds(1), "Original request"),
                 "existing-key");
 
         assertThat(result.body()).isSameAs(originalResponse);
@@ -124,6 +125,7 @@ class GameDrawPolicyServiceTest {
                 pauseEnabled,
                 callsBetweenPauses,
                 pauseSeconds,
+                86400,
                 Instant.now().plusSeconds(60),
                 reason);
     }

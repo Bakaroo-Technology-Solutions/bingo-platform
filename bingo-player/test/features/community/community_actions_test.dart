@@ -83,7 +83,11 @@ class CommunityServer implements HttpClientAdapter {
     var status = 200;
     switch ('${r.method} ${r.path}') {
       case 'GET /api/v1/private-games/policy':
-        data = {'winnerPayoutPercentage': 80, 'minimumPlatformFee': 5};
+        data = {
+          'winnerPayoutPercentage': 80,
+          'minimumPlatformFee': 5,
+          'minimumTicketPrice': 7.25,
+        };
         if (failPolicy) {
           status = 503;
           data = {'message': 'Policy unavailable'};
@@ -200,6 +204,7 @@ class CommunityServer implements HttpClientAdapter {
           'room': room,
           'invitees': const [],
           'ticketedPlayerCount': 0,
+          'myTicketCount': 0,
         };
       case 'POST /api/v1/private-games/7/invite':
         data = {'code': 'ABCDEFGH234567', 'expiresAt': '2026-11-02T12:00:00Z'};
@@ -764,11 +769,12 @@ void main() {
       await mount(t, CommunityServer(), const PrivateGamesScreen());
       await tap(t, 'Create game');
       await t.pumpAndSettle();
-      expect(find.text('Access method'), findsOneWidget);
+      expect(find.text('Access method'), findsNothing);
       expect(find.text('Invitation code'), findsNothing);
       expect(find.text('Inherited from selected room'), findsNothing);
+      expect(find.text('Invite players'), findsOneWidget);
       expect(find.text('Ticket price'), findsOneWidget);
-      expect(find.text('Maximum players'), findsOneWidget);
+      expect(find.text('Capacity'), findsOneWidget);
       expect(find.text('Tickets per player'), findsOneWidget);
       await t.scrollUntilVisible(
         find.text('Winning patterns'),
@@ -776,7 +782,6 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Winning patterns'), findsOneWidget);
-      expect(find.text('Invited players only'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

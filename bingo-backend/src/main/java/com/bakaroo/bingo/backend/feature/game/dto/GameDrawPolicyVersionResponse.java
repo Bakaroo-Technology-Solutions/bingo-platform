@@ -8,6 +8,7 @@ public record GameDrawPolicyVersionResponse(
         boolean periodicPauseEnabled,
         int callsBetweenPauses,
         int periodicPauseIntervalSeconds,
+        int claimWindowSeconds,
         Instant effectiveAt,
         String status,
         String reason,

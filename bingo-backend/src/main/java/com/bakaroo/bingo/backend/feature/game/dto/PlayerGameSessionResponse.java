@@ -33,5 +33,7 @@ public record PlayerGameSessionResponse(
         int drawIntervalSeconds,
         boolean periodicPauseEnabled,
         int callsBetweenPauses,
-        int periodicPauseIntervalSeconds) {
+        int periodicPauseIntervalSeconds,
+        Instant finalClaimDeadline,
+        boolean privateGame) {
 }

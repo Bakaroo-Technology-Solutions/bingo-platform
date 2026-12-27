@@ -41,12 +41,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Room rules'), findsNothing);
+      final payoutSummary = find.text(
+        'The prize pool is calculated automatically from ticket sales and game rules.',
+      );
       await tester.scrollUntilVisible(
-        find.textContaining('80.00%'),
+        payoutSummary,
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.textContaining('80.00%'), findsOneWidget);
+      expect(payoutSummary, findsOneWidget);
+      expect(find.textContaining('80.00%'), findsNothing);
       await tester.drag(find.byType(ListView), const Offset(0, 2000));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Family game');
@@ -281,6 +285,7 @@ class _RecordingCommunityRepository extends CommunityRepository {
       const PrivateGamePolicy(
         winnerPayoutPercentage: '80',
         minimumPlatformFee: '5',
+        minimumTicketPrice: '7.25',
       );
 
   @override

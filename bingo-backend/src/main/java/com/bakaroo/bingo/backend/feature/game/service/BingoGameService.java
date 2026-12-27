@@ -1218,7 +1218,10 @@ public class BingoGameService {
                         walletTransactionRepository.save(WalletTransaction.create(wallet, operationId,
                                 WalletTransactionType.TICKET_PURCHASE_DEBIT, price, cashBefore, cash,
                                 promoBefore, promotional, wallet.getCurrency(), "BINGO_TICKET", ticket.getId(),
-                                session.getSessionName(), ticket.getWalletFundingSnapshotJson(), Instant.now()));
+                                session.getSessionName(), count > 1
+                                        ? writeBulkPurchaseMetadata(idempotencyOperation, count)
+                                        : ticket.getWalletFundingSnapshotJson(),
+                                Instant.now()));
                         postTicketSaleLedger(ticket, operationId, player.getId(), cashUsed, promoUsed,
                                 price, wallet.getCurrency(), Instant.now());
                         purchased.add(toTicketResponse(ticket));
@@ -1306,6 +1309,10 @@ public class BingoGameService {
             return toWinClaimResponse(matchingAcceptedClaim);
         }
         int currentSequence = currentDrawSequence(session.getId());
+        if (isFinalClaimWindowExpired(session, currentSequence, requestReceivedAt)) {
+            throw new ConflictException("WIN_CLAIM_WINDOW_EXPIRED",
+                    "The final BINGO claim window has ended");
+        }
         List<Integer> calledNumbers = currentCalledNumbers(session.getId());
         BingoCard ticketCard = new BingoCard(readGrid(ticket.getGridJson()));
         boolean matchesPattern = patternEvaluator.matches(ticketCard, new HashSet<>(calledNumbers), pattern,
@@ -1383,7 +1390,15 @@ public class BingoGameService {
         // Preserve a valid request that reached the server before the draw
         // transaction closed the session while this claim waited on its lock.
         if (!requestReceivedAt.isAfter(session.getEndedAt())) return true;
-        if (!session.isAllowMultipleWinnersPerPrize() || existingClaims.isEmpty()) return false;
+        int claimWindowSeconds = session.getClaimWindowSeconds() == null
+                ? session.getDrawIntervalSeconds()
+                : Math.toIntExact(Math.min(Integer.MAX_VALUE, session.getClaimWindowSeconds()));
+        if (requestReceivedAt.isAfter(session.getEndedAt().plusSeconds(claimWindowSeconds))) return false;
+        // Give all players the configured grace period to submit the first
+        // valid claim after ball 75. Once a single-winner prize is claimed,
+        // its existing winner check below prevents another ticket from taking it.
+        if (existingClaims.isEmpty()) return true;
+        if (!session.isAllowMultipleWinnersPerPrize()) return false;
         boolean sameBallPeerExists = existingClaims.stream()
                 .filter(claim -> !claim.getTicket().getId().equals(ticketId))
                 .anyMatch(claim -> {
@@ -1393,11 +1408,19 @@ public class BingoGameService {
                     return existingSequence == winningSequence;
                 });
         if (!sameBallPeerExists) return false;
+        return true;
+    }
 
-        int tieClaimWindowSeconds = session.getClaimWindowSeconds() == null
+    private boolean isFinalClaimWindowExpired(GameSession session, int currentSequence,
+            Instant requestReceivedAt) {
+        if (currentSequence < 75) return false;
+        DrawEvent finalDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
+                .orElse(null);
+        if (finalDraw == null || finalDraw.getSequenceNo() < 75 || finalDraw.getDrawnAt() == null) return false;
+        int claimWindowSeconds = session.getClaimWindowSeconds() == null
                 ? session.getDrawIntervalSeconds()
                 : Math.toIntExact(Math.min(Integer.MAX_VALUE, session.getClaimWindowSeconds()));
-        return !requestReceivedAt.isAfter(session.getEndedAt().plusSeconds(tieClaimWindowSeconds));
+        return requestReceivedAt.isAfter(finalDraw.getDrawnAt().plusSeconds(claimWindowSeconds));
     }
 
     public int submitAutomaticWinClaimsForSweep() {
@@ -1843,9 +1866,7 @@ public class BingoGameService {
                 List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
                         session.isAllowMultipleWinnersPerPrize()).ticketIds();
                 if (winnersForPattern.isEmpty()) continue;
-                BigDecimal pool = readPrizes(session.getPrizesSnapshotJson()).stream()
-                        .filter(prize -> prize.prizeType() == pattern).map(BingoPrizeConfig::amount)
-                        .findFirst().orElse(BigDecimal.ZERO);
+                BigDecimal pool = winners.prizePool(session, pattern);
                 for (Long ticketId : winnersForPattern) {
                     Ticket ticket = ownedTickets.get(ticketId);
                     if (ticket == null
@@ -2789,9 +2810,7 @@ public class BingoGameService {
             List<Long> winnersForPattern = winners.winners(session.getId(), pattern,
                     session.isAllowMultipleWinnersPerPrize()).ticketIds();
             if (winnersForPattern.isEmpty()) continue;
-            BigDecimal pool = readPrizes(session.getPrizesSnapshotJson()).stream()
-                    .filter(prize -> prize.prizeType() == pattern).map(BingoPrizeConfig::amount)
-                    .findFirst().orElse(BigDecimal.ZERO);
+            BigDecimal pool = winners.prizePool(session, pattern);
             for (Long winnerId : winnersForPattern) {
                 if (winClaimRepository.existsByTicketIdAndClaimedPatternAndServerValidationPassedTrue(
                         winnerId, pattern)) continue;
@@ -2828,7 +2847,7 @@ public class BingoGameService {
         for (var prize : readPrizes(ticket.getSession().getPrizesSnapshotJson())) {
             var winningIds = eligibility.getOrDefault(prize.prizeType(), List.of());
             int index = winningIds.indexOf(ticket.getId());
-            if (index >= 0) amounts.put(prize.prizeType(), prize.amount());
+            if (index >= 0) amounts.put(prize.prizeType(), winners.prizePool(ticket.getSession(), prize.prizeType()));
         }
         return new TicketResponse(
                 ticket.getId(), ticket.getSession().getId(), ticket.getOwner().getId(),
@@ -3090,11 +3109,21 @@ public class BingoGameService {
                 ticketRepository.countBySessionId(session.getId()),
                 drawEventRepository.countBySessionId(session.getId()),
                 session.getCreatedAt(),
-                session.getUpdatedAt(), session.getMinimumHouseMarginBps(),
+                session.getUpdatedAt(), actualPrizePools(session), session.getMinimumHouseMarginBps(),
                 session.getClaimWindowSeconds(), prizeCreditControl.isEnabled(), funding.summarize(session),
                 session.getVersion(), session.getDrawPolicyVersion(), session.getDrawIntervalSeconds(),
                 session.isPeriodicPauseEnabled(), session.getCallsBetweenPauses(),
                 session.getPeriodicPauseIntervalSeconds());
+    }
+
+    private List<BingoPrizeConfig> actualPrizePools(GameSession session) {
+        return readPrizes(session.getPrizesSnapshotJson()).stream()
+                .map(prize -> new BingoPrizeConfig(
+                        prize.prizeType(),
+                        winners.prizePool(session, prize.prizeType()),
+                        prize.settlementPath(),
+                        prize.maxWinners()))
+                .toList();
     }
 
     private PlayerGameSessionResponse toPlayerSessionResponse(GameSession session) {
@@ -3121,7 +3150,20 @@ public class BingoGameService {
                 readPrizes(session.getPrizesSnapshotJson()), prizeCreditControl.isEnabled(),
                 session.getDrawPolicyVersion(), session.getDrawIntervalSeconds(),
                 session.isPeriodicPauseEnabled(), session.getCallsBetweenPauses(),
-                session.getPeriodicPauseIntervalSeconds());
+                session.getPeriodicPauseIntervalSeconds(), finalClaimDeadline(session),
+                session.getRoom().isPrivateRoom());
+    }
+
+    private Instant finalClaimDeadline(GameSession session) {
+        DrawEvent lastDraw = drawEventRepository.findTopBySessionIdOrderBySequenceNoDesc(session.getId())
+                .orElse(null);
+        if (lastDraw == null || lastDraw.getSequenceNo() < 75 || lastDraw.getDrawnAt() == null) {
+            return null;
+        }
+        long claimWindowSeconds = session.getClaimWindowSeconds() == null
+                ? session.getDrawIntervalSeconds()
+                : session.getClaimWindowSeconds();
+        return lastDraw.getDrawnAt().plusSeconds(Math.max(0, claimWindowSeconds));
     }
 
     private BigDecimal effectivePrizePercentage(GameSession session) {
@@ -3228,6 +3270,16 @@ public class BingoGameService {
                     "promotionalAfter", promotionalAfter));
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to write wallet funding snapshot", exception);
+        }
+    }
+
+    private String writeBulkPurchaseMetadata(String batchOperationId, int ticketCount) {
+        try {
+            return objectMapper.writeValueAsString(java.util.Map.of(
+                    "ticketPurchaseBatchId", batchOperationId,
+                    "ticketCount", ticketCount));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Unable to write ticket purchase batch metadata", exception);
         }
     }
 

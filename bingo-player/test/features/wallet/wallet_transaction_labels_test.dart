@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_transaction_labels.dart';
@@ -133,6 +135,30 @@ void main() {
       );
     },
   );
+
+  test('ticket purchase batches sum exact decimal amounts', () {
+    WalletTransaction transaction(int id, String amount) =>
+        WalletTransaction.fromJson({
+          'id': id,
+          'transactionType': 'TICKET_PURCHASE_DEBIT',
+          'amountExact': amount,
+          'currency': 'ETB',
+          'metadataJson': jsonEncode({
+            'ticketPurchaseBatchId': 'batch-1',
+            'ticketCount': 2,
+          }),
+          'createdAt': '2026-12-07T21:00:00Z',
+        });
+
+    final groups = groupWalletTransactions([
+      transaction(1, '0.10'),
+      transaction(2, '0.20'),
+    ]);
+
+    expect(groups, hasLength(1));
+    expect(groups.single.amount, '0.30');
+    expect(groups.single.ticketCount, 2);
+  });
 
   test('campaign credit transaction labels are localized in Amharic', () async {
     final localizations = await AppLocalizations.delegate.load(

@@ -107,20 +107,19 @@ class PrivateGameInvitationDetails {
   final int maxTicketsPerPlayer;
   final List<String> winningPatterns;
 
-  factory PrivateGameInvitationDetails.fromJson(Map<String, dynamic> json) =>
-      PrivateGameInvitationDetails(
-        game: PrivateGame.fromJson(
-          Map<String, dynamic>.from(json['game'] as Map),
-        ),
-        hostDisplayName: json['hostDisplayName'] as String? ?? '',
-        ticketPrice:
-            (json['ticketPriceExact'] ?? json['ticketPrice'])?.toString() ?? '0',
-        currency: json['currency'] as String? ?? 'ETB',
-        maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num).toInt(),
-        winningPatterns: (json['winningPatterns'] as List? ?? const [])
-            .map((item) => item.toString())
-            .toList(),
-      );
+  factory PrivateGameInvitationDetails.fromJson(
+    Map<String, dynamic> json,
+  ) => PrivateGameInvitationDetails(
+    game: PrivateGame.fromJson(Map<String, dynamic>.from(json['game'] as Map)),
+    hostDisplayName: json['hostDisplayName'] as String? ?? '',
+    ticketPrice:
+        (json['ticketPriceExact'] ?? json['ticketPrice'])?.toString() ?? '0',
+    currency: json['currency'] as String? ?? 'ETB',
+    maxTicketsPerPlayer: (json['maxTicketsPerPlayer'] as num).toInt(),
+    winningPatterns: (json['winningPatterns'] as List? ?? const [])
+        .map((item) => item.toString())
+        .toList(),
+  );
 }
 
 class PrivateInvitee {
@@ -199,22 +198,29 @@ class PrivateGamePolicy {
   const PrivateGamePolicy({
     required this.winnerPayoutPercentage,
     required this.minimumPlatformFee,
+    required this.minimumTicketPrice,
   });
 
   final String winnerPayoutPercentage;
   final String minimumPlatformFee;
+  final String minimumTicketPrice;
 
-  factory PrivateGamePolicy.fromJson(Map<String, dynamic> j) =>
-      PrivateGamePolicy(
-        winnerPayoutPercentage:
-            (j['winnerPayoutPercentageExact'] ?? j['winnerPayoutPercentage'])
-                    ?.toString() ??
-                '0',
-        minimumPlatformFee:
-            (j['minimumPlatformFeeExact'] ?? j['minimumPlatformFee'])
-                    ?.toString() ??
-                '0',
-      );
+  factory PrivateGamePolicy.fromJson(
+    Map<String, dynamic> j,
+  ) => PrivateGamePolicy(
+    winnerPayoutPercentage:
+        (j['winnerPayoutPercentageExact'] ?? j['winnerPayoutPercentage'])
+            ?.toString() ??
+        '0',
+    minimumPlatformFee:
+        (j['minimumPlatformFeeExact'] ?? j['minimumPlatformFee'])?.toString() ??
+        '0',
+    // Older backend deployments do not return this field yet. Those
+    // deployments also do not enforce the newer minimum-price rule.
+    minimumTicketPrice:
+        (j['minimumTicketPriceExact'] ?? j['minimumTicketPrice'])?.toString() ??
+        '0.01',
+  );
 }
 
 class DailyChallenge {

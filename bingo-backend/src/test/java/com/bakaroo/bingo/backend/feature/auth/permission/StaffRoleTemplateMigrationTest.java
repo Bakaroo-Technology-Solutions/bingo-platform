@@ -23,7 +23,7 @@ class StaffRoleTemplateMigrationTest {
 
     @Test
     void migrationPermissionCatalogAndRoleMappingsMatchJavaTemplates() throws IOException {
-        String catalogMigrations = readMigration("V152__introduce_staff_permission_roles.sql")
+        String catalogMigrations = readMigration("V152.1__introduce_staff_permission_roles.sql")
                 + readMigration("V154__add_dashboard_system_health_permission.sql")
                 + readMigration("V155__grant_report_view_to_operational_roles.sql")
                 + readMigration("V156__migrate_legacy_staff_roles.sql")

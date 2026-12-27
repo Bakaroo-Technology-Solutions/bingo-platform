@@ -226,7 +226,7 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                                 subtitle: Text(
                                   game.invitationPending
                                       ? l.privateInvitationPending
-                                      : '${game.memberCount}/${game.capacity} · ${game.state}',
+                                      : game.state,
                                 ),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => _open(game),
@@ -487,6 +487,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                 )
                 .toList();
             final sessionStatus = session.state.toUpperCase();
+            final myTicketCount = (data['myTicketCount'] as num? ?? 0).toInt();
             final canOpenLiveGame = const {
               'STARTED',
               'DRAWING',
@@ -543,19 +544,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            Chip(label: Text(l.sessionStatus(session.state))),
-                            Chip(
-                              avatar: const Icon(Icons.people_outline),
-                              label: Text(
-                                '${game.memberCount}/${game.capacity}',
-                              ),
-                            ),
-                          ],
-                        ),
+                        Chip(label: Text(l.sessionStatus(session.state))),
                         const Divider(height: 24),
                         _PrivateGameDetail(
                           label: l.roomPriceLabel,
@@ -649,7 +638,11 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                             ? null
                             : () => _purchaseTickets(session),
                         icon: const Icon(Icons.confirmation_number_outlined),
-                        label: Text(l.buyTicketsButton),
+                        label: Text(
+                          myTicketCount > 0
+                              ? l.buyMoreTicketsButton
+                              : l.buyTicketsButton,
+                        ),
                       ),
                     ),
                   if (canOpenLiveGame) ...[
@@ -926,6 +919,21 @@ class _CreatePrivateGameScreenState
     if (_selectedInvitees.length > _capacity - 1) {
       return l.privateInviteesExceedCapacity;
     }
+    final minimumTicketPriceMinor = parseAmountMinorUnits(
+      policy.minimumTicketPrice,
+    );
+    if (minimumTicketPriceMinor == null) {
+      return l.privateInvalidTicketPrice;
+    }
+    final minimum = formatCurrencyAmount(
+      policy.minimumTicketPrice,
+      null,
+      Localizations.localeOf(context).toLanguageTag(),
+      minimumFractionDigits: 2,
+    );
+    if (priceMinor < minimumTicketPriceMinor) {
+      return l.privateTicketPriceTooLow(minimum);
+    }
     final minimumFeeMinor = parseAmountMinorUnits(policy.minimumPlatformFee);
     final minimumSalesMinor = priceMinor * BigInt.from(2);
     final percentagePrizeMinor = percentageOfMinorUnits(
@@ -945,9 +953,8 @@ class _CreatePrivateGameScreenState
     final estimateMinor = availableAfterFeeMinor < percentagePrizeMinor
         ? availableAfterFeeMinor
         : percentagePrizeMinor;
-    if (estimateMinor < BigInt.from(2) ||
-        oneTicketPrizeMinor < BigInt.one) {
-      return l.privateTicketPriceTooLow;
+    if (estimateMinor < BigInt.from(2) || oneTicketPrizeMinor < BigInt.one) {
+      return l.privateTicketPriceTooLow(minimum);
     }
     return null;
   }
@@ -989,8 +996,16 @@ class _CreatePrivateGameScreenState
       if (mounted) {
         final strings = AppLocalizations.of(context)!;
         setState(
-          () => _error =
-              userFacingApiError(error, strings) ?? strings.errorGeneric,
+          () => _error = _isTicketPriceTooLow(error)
+              ? strings.privateTicketPriceTooLow(
+                  formatCurrencyAmount(
+                    policy.minimumTicketPrice,
+                    null,
+                    Localizations.localeOf(context).toLanguageTag(),
+                    minimumFractionDigits: 2,
+                  ),
+                )
+              : userFacingApiError(error, strings) ?? strings.errorGeneric,
         );
       }
     } finally {
@@ -1052,7 +1067,6 @@ class _CreatePrivateGameScreenState
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final policy = snapshot.data!;
               return ListView(
                 padding: const EdgeInsets.all(PlayerSpacing.lg),
                 children: [
@@ -1087,19 +1101,10 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionAccess,
                     icon: Icons.lock_outline,
+                    showTitle: false,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          l.privateInvitedPlayersOnly,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: PlayerSpacing.xs),
-                        Text(
-                          l.privateInvitedPlayersOnlyHelp,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: PlayerSpacing.sm),
                         OutlinedButton.icon(
                           key: const ValueKey('private-choose-invitees'),
                           onPressed: _busy ? null : _chooseInvitees,
@@ -1113,14 +1118,6 @@ class _CreatePrivateGameScreenState
                             minimumSize: const Size.fromHeight(44),
                           ),
                         ),
-                        if (_selectedInvitees.isNotEmpty) ...[
-                          const SizedBox(height: PlayerSpacing.xs),
-                          Text(
-                            '${l.privateInviteesFound}: ${_selectedInvitees.length}',
-                            key: const ValueKey('private-selected-invitees'),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -1128,6 +1125,7 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionSettings,
                     icon: Icons.tune,
+                    showTitle: false,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final fieldWidth =
@@ -1332,26 +1330,13 @@ class _CreatePrivateGameScreenState
                             _ticketPrice.text.trim().isEmpty
                                 ? '0'
                                 : _ticketPrice.text.trim(),
-                            _capacity,
+                            _capacity * _ticketsPerPlayer,
                             _ticketsPerPlayer,
                           ),
                         ),
                         const SizedBox(height: PlayerSpacing.sm),
                         Text(
-                          l.privatePayoutPolicySummary(
-                            formatCurrencyAmount(
-                              policy.winnerPayoutPercentage,
-                              null,
-                              Localizations.localeOf(context).toLanguageTag(),
-                              minimumFractionDigits: 2,
-                            ),
-                            formatCurrencyAmount(
-                              policy.minimumPlatformFee,
-                              null,
-                              Localizations.localeOf(context).toLanguageTag(),
-                              minimumFractionDigits: 2,
-                            ),
-                          ),
+                          l.privatePayoutPolicySummary,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -1400,16 +1385,21 @@ class _CreatePrivateGameScreenState
   }
 }
 
+bool _isTicketPriceTooLow(Object error) =>
+    error is ApiError && error.code == 'PRIVATE_GAME_TICKET_PRICE_TOO_LOW';
+
 class _PrivateGameSection extends StatelessWidget {
   const _PrivateGameSection({
     required this.title,
     required this.icon,
     required this.child,
+    this.showTitle = true,
   });
 
   final String title;
   final IconData icon;
   final Widget child;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -1418,23 +1408,25 @@ class _PrivateGameSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                icon,
-                size: 20,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: PlayerSpacing.sm),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleSmall,
+          if (showTitle) ...[
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: PlayerSpacing.xs),
+                const SizedBox(width: PlayerSpacing.sm),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: PlayerSpacing.xs),
+          ],
           child,
         ],
       ),

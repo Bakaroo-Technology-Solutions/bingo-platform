@@ -595,6 +595,18 @@ export function SessionDetailPage() {
                     {translateAdminValue(prize.prizeType, t)}: {formatCurrency(prize.amount, session.currency)}
                   </Typography>
                 ))}
+                {session.actualPrizePools?.length ? (
+                  <>
+                    <Typography variant="subtitle2" sx={{ mt: 1 }}>
+                      {t("Calculated prize pools")}
+                    </Typography>
+                    {session.actualPrizePools.map((prize) => (
+                      <Typography key={`actual-${prize.prizeType}`}>
+                        {translateAdminValue(prize.prizeType, t)}: {formatCurrency(prize.amount, session.currency)}
+                      </Typography>
+                    ))}
+                  </>
+                ) : null}
                 {session.minimumHouseMarginBps != null ? (
                   <Typography>
                     {t("Minimum house margin:")}{" "}
