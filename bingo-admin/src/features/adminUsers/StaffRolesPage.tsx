@@ -12,9 +12,16 @@ import {
   Divider,
   FormControlLabel,
   MenuItem,
+  Paper,
   Stack,
   Tab,
   Tabs,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   TextField,
   Typography,
 } from "@mui/material";
@@ -36,11 +43,18 @@ import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { AdminTablePagination } from "../../components/AdminTablePagination";
 import { ListRefreshButton } from "../../components/ListRefreshButton";
-import { translateAdminRole, translateAdminRoleDescription } from "../../i18n";
-import { Link as RouterLink } from "react-router-dom";
+import { translateAdminRole, translateAdminRoleDescription, translateAdminStatus } from "../../i18n";
+import {
+  Link as RouterLink,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { operationalStaffRoleKeys, operationalStaffRoles } from "./staffRoleCatalog";
+import { useListSessionState } from "../../components/useListSessionState";
 
 interface RoleForm {
   displayName: string;
@@ -52,6 +66,22 @@ interface RoleForm {
 const emptyForm: RoleForm = { displayName: "", description: "", reason: "", permissions: [] };
 const noPermissionKeys: string[] = [];
 const roleQueryKey = ["staffRoles"];
+const approvalDecisionReasonOptions = [
+  "Approval: Business need verified",
+  "Approval: Requested roles align with responsibilities",
+] as const;
+const rejectionDecisionReasonOptions = [
+  "Rejection: Insufficient business justification",
+  "Rejection: Requested access exceeds responsibilities",
+  "Rejection: Separation-of-duties concern",
+  "Rejection: Supporting information could not be verified",
+  "Rejection: Duplicate or obsolete request",
+] as const;
+const decisionReasonOptions = [
+  ...approvalDecisionReasonOptions,
+  ...rejectionDecisionReasonOptions,
+  "Other",
+] as const;
 const cancellationReasonOptions = [
   "Submitted in error",
   "Access is no longer needed",
@@ -59,6 +89,23 @@ const cancellationReasonOptions = [
   "Duplicate request",
   "Other",
 ] as const;
+
+function isSupersededRequest(
+  request: StaffRoleAccessRequestResponse,
+): boolean {
+  return request.status === "STALE"
+    && (typeof request.supersededByRequestId === "number"
+      || request.decisionReason === "Superseded by a newer role assignment request");
+}
+
+function localDateKey(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 export function StaffRolesPage() {
   const { t } = useTranslation();
@@ -600,11 +647,12 @@ function StaffRoleAccessRequestsPanel() {
   const { t } = useTranslation();
   const session = useSession();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [decisionReasons, setDecisionReasons] = useState<Record<number, string>>({});
+  const [decisionReasonDetails, setDecisionReasonDetails] = useState<Record<number, string>>({});
   const [cancellationReasons, setCancellationReasons] = useState<Record<number, string>>({});
   const [cancellationDetails, setCancellationDetails] = useState<Record<number, string>>({});
-  const [requestView, setRequestView] = useState<"pending" | "history">("pending");
-  const [focusRequestId, setFocusRequestId] = useState<number | null>(null);
+  const requestView = searchParams.get("view") === "history" ? "history" : "pending";
   const canViewStaffUsers = hasPermission(session?.user, "ADMIN_USER_VIEW");
   const canReview = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN")
     && hasPermission(session?.user, "ADMIN_ROLE_ASSIGN_SENSITIVE");
@@ -623,6 +671,26 @@ function StaffRoleAccessRequestsPanel() {
     }
     return t(reason);
   };
+  const getDecisionReason = (requestId: number) => {
+    const reason = decisionReasons[requestId];
+    if (!reason) return "";
+    if (reason === "Other") {
+      const details = decisionReasonDetails[requestId]?.trim();
+      return details ? `${t("Other")}: ${details}` : "";
+    }
+    return t(reason);
+  };
+  const canSubmitDecision = (requestId: number, decision: "approve" | "reject") => {
+    const reason = decisionReasons[requestId];
+    if (reason === "Other") {
+      const details = decisionReasonDetails[requestId]?.trim();
+      return Boolean(details) && (details?.length ?? 0) <= 500;
+    }
+    const matchingOptions = decision === "approve"
+      ? approvalDecisionReasonOptions
+      : rejectionDecisionReasonOptions;
+    return matchingOptions.some((option) => option === reason);
+  };
   const decisionMutation = useMutation({
     mutationFn: ({ request, decision }: {
       request: StaffRoleAccessRequestResponse;
@@ -632,7 +700,7 @@ function StaffRoleAccessRequestsPanel() {
         expectedRequestVersion: request.requestVersion,
         reason: decision === "cancel"
           ? getCancellationReason(request.id)
-          : decisionReasons[request.id]?.trim() ?? "",
+          : getDecisionReason(request.id),
       };
       return decision === "cancel"
         ? cancelStaffRoleAccessRequest(request.id, body)
@@ -640,6 +708,7 @@ function StaffRoleAccessRequestsPanel() {
     },
     onSuccess: async (_result, variables) => {
       setDecisionReasons((current) => ({ ...current, [variables.request.id]: "" }));
+      setDecisionReasonDetails((current) => ({ ...current, [variables.request.id]: "" }));
       setCancellationReasons((current) => ({ ...current, [variables.request.id]: "" }));
       setCancellationDetails((current) => ({ ...current, [variables.request.id]: "" }));
       await queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] });
@@ -649,18 +718,27 @@ function StaffRoleAccessRequestsPanel() {
   });
   const requests = query.data ?? [];
   const pendingRequests = requests.filter((request) => request.status === "PENDING");
-  const visibleRequests = requestView === "pending"
-    ? pendingRequests
-    : requests.filter((request) => request.status !== "PENDING");
+  const historyRequests = requests.filter((request) => request.status !== "PENDING");
+  const visibleRequests = requestView === "pending" ? pendingRequests : historyRequests;
   useEffect(() => {
-    if (focusRequestId === null) return;
+    const focusRequestId = Number(searchParams.get("focusRequestId"));
+    if (!Number.isSafeInteger(focusRequestId) || focusRequestId < 1) return;
     const requestCard = document.getElementById(`staff-role-access-request-${focusRequestId}`);
     if (!requestCard) return;
     requestCard.scrollIntoView?.({ behavior: "smooth", block: "center" });
     requestCard.focus({ preventScroll: true });
-    setFocusRequestId(null);
-  }, [focusRequestId, requestView, visibleRequests]);
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("focusRequestId");
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [requestView, searchParams, setSearchParams, visibleRequests]);
   if (!canView) return null;
+
+  function changeRequestView(view: "pending" | "history") {
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.set("view", view);
+    nextSearchParams.delete("focusRequestId");
+    setSearchParams(nextSearchParams, { replace: true });
+  }
 
   return (
     <Stack spacing={2}>
@@ -672,7 +750,7 @@ function StaffRoleAccessRequestsPanel() {
       >
         <Tabs
           value={requestView}
-          onChange={(_, value: string) => setRequestView(value === "history" ? "history" : "pending")}
+          onChange={(_, value: string) => changeRequestView(value === "history" ? "history" : "pending")}
           aria-label={t("Access request status")}
           variant="scrollable"
           allowScrollButtonsMobile
@@ -721,7 +799,13 @@ function StaffRoleAccessRequestsPanel() {
             : t("No access request history is available.")}
         </Alert>
       ) : null}
-      {visibleRequests.map((request) => {
+      {!query.isPending && requestView === "history" && historyRequests.length > 0 ? (
+        <StaffRoleAccessRequestHistoryTable
+          requests={historyRequests}
+          canViewStaffUsers={canViewStaffUsers}
+        />
+      ) : null}
+      {requestView === "pending" ? pendingRequests.map((request) => {
         const currentUserId = session?.user.id;
         const independent = currentUserId !== request.requesterUserId
           && currentUserId !== request.targetUserId;
@@ -729,13 +813,6 @@ function StaffRoleAccessRequestsPanel() {
         const canCancel = request.requesterUserId === currentUserId
           || (canReview && independent);
         const showActions = pending && (canReview || canCancel);
-        const hasReplacementLink = typeof request.supersededByRequestId === "number";
-        const superseded = request.status === "STALE"
-          && (hasReplacementLink
-            || request.decisionReason === "Superseded by a newer role assignment request");
-        const supersedingRequest = hasReplacementLink
-          ? requests.find((candidate) => candidate.id === request.supersededByRequestId)
-          : undefined;
         const cancellationReason = getCancellationReason(request.id);
         const currentRoles = operationalStaffRoleKeys(request.expectedRoleKeys);
         const proposedRoles = operationalStaffRoleKeys(request.proposedRoleKeys);
@@ -784,35 +861,11 @@ function StaffRoleAccessRequestsPanel() {
                   </Box>
                   <Chip
                     size="small"
-                    color={pending ? "warning" : superseded ? "info" : "default"}
-                    label={superseded ? t("Superseded") : t(request.status)}
+                    color="warning"
+                    label={t(request.status)}
                   />
                 </Stack>
                 <Divider />
-                {superseded ? (
-                  <Alert
-                    severity="info"
-                    action={supersedingRequest ? (
-                      <Button
-                        color="inherit"
-                        size="small"
-                        onClick={() => {
-                          setRequestView(supersedingRequest.status === "PENDING" ? "pending" : "history");
-                          setFocusRequestId(supersedingRequest.id);
-                        }}
-                      >
-                        {t("View newer request")}
-                      </Button>
-                    ) : undefined}
-                  >
-                    {supersedingRequest
-                      ? t("This request was replaced by a newer role assignment request from {{requester}} on {{date}}.", {
-                        requester: supersedingRequest.requesterDisplayName,
-                        date: formatEthiopianDateTime(supersedingRequest.submittedAt),
-                      })
-                      : t("This request was replaced by a newer role assignment request.")}
-                  </Alert>
-                ) : null}
                 <Box
                   sx={{
                     display: "grid",
@@ -887,20 +940,43 @@ function StaffRoleAccessRequestsPanel() {
                       {canReview && independent ? (
                         <Stack spacing={1}>
                           <TextField
+                            select
                             size="small"
                             label={t("Decision reason")}
                             value={decisionReasons[request.id] ?? ""}
-                            onChange={(event) => setDecisionReasons((current) => ({
-                              ...current,
-                              [request.id]: event.target.value,
-                            }))}
-                            inputProps={{ maxLength: 500 }}
+                            onChange={(event) => {
+                              setDecisionReasons((current) => ({
+                                ...current,
+                                [request.id]: event.target.value,
+                              }));
+                              setDecisionReasonDetails((current) => ({ ...current, [request.id]: "" }));
+                            }}
+                            helperText={t("Choose a reason that matches the approval or rejection action.")}
                             fullWidth
-                          />
+                          >
+                            <MenuItem value="">{t("Select a decision reason")}</MenuItem>
+                            {decisionReasonOptions.map((reason) => (
+                              <MenuItem key={reason} value={reason}>{t(reason)}</MenuItem>
+                            ))}
+                          </TextField>
+                          {decisionReasons[request.id] === "Other" ? (
+                            <TextField
+                              size="small"
+                              label={t("Additional details")}
+                              value={decisionReasonDetails[request.id] ?? ""}
+                              onChange={(event) => setDecisionReasonDetails((current) => ({
+                                ...current,
+                                [request.id]: event.target.value,
+                              }))}
+                              inputProps={{ maxLength: 500 }}
+                              helperText={t("Enter a brief explanation.")}
+                              fullWidth
+                            />
+                          ) : null}
                           <Stack direction="row" spacing={1} flexWrap="wrap">
                             <Button
                               variant="contained"
-                              disabled={!decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                              disabled={!canSubmitDecision(request.id, "approve") || decisionMutation.isPending}
                               onClick={() => decisionMutation.mutate({ request, decision: "approve" })}
                             >
                               {t("Approve")}
@@ -908,7 +984,7 @@ function StaffRoleAccessRequestsPanel() {
                             <Button
                               variant="outlined"
                               color="error"
-                              disabled={!decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                              disabled={!canSubmitDecision(request.id, "reject") || decisionMutation.isPending}
                               onClick={() => decisionMutation.mutate({ request, decision: "reject" })}
                             >
                               {t("Reject")}
@@ -972,7 +1048,566 @@ function StaffRoleAccessRequestsPanel() {
             </CardContent>
           </Card>
         );
-      })}
+      }) : null}
     </Stack>
+  );
+}
+
+function StaffRoleAccessRequestHistoryTable({
+  requests,
+  canViewStaffUsers,
+}: {
+  requests: StaffRoleAccessRequestResponse[];
+  canViewStaffUsers: boolean;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useListSessionState("staff-role-access-history:search", "");
+  const [statusFilter, setStatusFilter] = useListSessionState("staff-role-access-history:status", "");
+  const [fromDate, setFromDate] = useListSessionState("staff-role-access-history:from", "");
+  const [toDate, setToDate] = useListSessionState("staff-role-access-history:to", "");
+  const [page, setPage] = useListSessionState("staff-role-access-history:page", 0);
+  const [rowsPerPage, setRowsPerPage] = useListSessionState("staff-role-access-history:page-size", 10);
+
+  const statusOptions = [...new Set(requests.map((request) => request.status))]
+    .sort((left, right) => translateAdminStatus(left, t).localeCompare(translateAdminStatus(right, t)));
+  const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
+  const filteredRequests = requests
+    .filter((request) => {
+      if (statusFilter && request.status !== statusFilter) return false;
+      const requestDate = localDateKey(request.submittedAt);
+      if (fromDate && requestDate < fromDate) return false;
+      if (toDate && requestDate > toDate) return false;
+      if (search.trim()) {
+        const query = search.trim().toLocaleLowerCase();
+        const searchText = [
+          request.id,
+          request.targetDisplayName,
+          request.targetEmail,
+          request.requesterDisplayName,
+          request.approverDisplayName,
+          request.reason,
+          request.reasonDetails,
+          request.decisionReason,
+          request.outcome,
+          request.status,
+          ...request.expectedRoleKeys,
+          ...request.proposedRoleKeys,
+          ...(request.finalRoleKeys ?? []),
+        ].filter(Boolean).join(" ").toLocaleLowerCase();
+        if (!searchText.includes(query)) return false;
+      }
+      return true;
+    })
+    .sort((left, right) => Date.parse(right.submittedAt) - Date.parse(left.submittedAt));
+  const pageRequests = filteredRequests.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("");
+    setFromDate("");
+    setToDate("");
+    setPage(0);
+  }
+
+  function renderRoleNames(roleKeys: string[]) {
+    const names = operationalStaffRoleKeys(roleKeys).map((role) => translateAdminRole(role, t));
+    return names.length ? names.join(", ") : t("None");
+  }
+
+  return (
+    <Stack spacing={1.5}>
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        spacing={1}
+        alignItems={{ xs: "stretch", md: "center" }}
+      >
+        <TextField
+          size="small"
+          type="search"
+          label={t("Search history")}
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPage(0);
+          }}
+          sx={{ flex: 1, minWidth: { md: 220 } }}
+        />
+        <TextField
+          select
+          size="small"
+          label={t("Status")}
+          value={statusFilter}
+          onChange={(event) => {
+            setStatusFilter(event.target.value);
+            setPage(0);
+          }}
+          sx={{ minWidth: { xs: "100%", md: 180 } }}
+        >
+          <MenuItem value="">{t("All statuses")}</MenuItem>
+          {statusOptions.map((status) => (
+            <MenuItem key={status} value={status}>{translateAdminStatus(status, t)}</MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          size="small"
+          type="date"
+          label={t("From date")}
+          value={fromDate}
+          onChange={(event) => {
+            setFromDate(event.target.value);
+            setPage(0);
+          }}
+          slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ minWidth: { xs: "100%", md: 160 } }}
+        />
+        <TextField
+          size="small"
+          type="date"
+          label={t("To date")}
+          value={toDate}
+          onChange={(event) => {
+            setToDate(event.target.value);
+            setPage(0);
+          }}
+          slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ minWidth: { xs: "100%", md: 160 } }}
+        />
+        {(search || statusFilter || fromDate || toDate) ? (
+          <Button onClick={clearFilters} sx={{ flexShrink: 0 }}>
+            {t("Clear filters")}
+          </Button>
+        ) : null}
+      </Stack>
+      {invalidDateRange ? (
+        <Alert severity="warning">{t("The start date must be on or before the end date.")}</Alert>
+      ) : null}
+      {filteredRequests.length === 0 ? (
+        <Alert severity="info">{t("No history requests match your filters.")}</Alert>
+      ) : (
+        <TableContainer component={Paper} variant="outlined">
+          <Table size="small" sx={{ minWidth: 1050 }} aria-label={t("Staff role access request history")}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t("Submitted")}</TableCell>
+                <TableCell>{t("Target")}</TableCell>
+                <TableCell>{t("Requested by")}</TableCell>
+                <TableCell>{t("Access change")}</TableCell>
+                <TableCell>{t("Status")}</TableCell>
+                <TableCell>{t("Reviewed by")}</TableCell>
+                <TableCell align="right">{t("Details")}</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {pageRequests.map((request) => {
+                const superseded = isSupersededRequest(request);
+                const statusColor = request.status === "APPROVED"
+                  ? "success"
+                  : request.status === "REJECTED"
+                    ? "error"
+                    : superseded
+                      ? "info"
+                      : "default";
+                return (
+                  <TableRow
+                    id={`staff-role-access-request-${request.id}`}
+                    key={request.id}
+                    hover
+                    tabIndex={-1}
+                  >
+                    <TableCell sx={{ whiteSpace: "nowrap" }}>
+                      {formatEthiopianDateTime(request.submittedAt)}
+                    </TableCell>
+                    <TableCell sx={{ minWidth: 180 }}>
+                      {canViewStaffUsers ? (
+                        <Box
+                          component={RouterLink}
+                          to={`/admin-users/${request.targetUserId}`}
+                          sx={{
+                            color: "text.primary",
+                            textDecoration: "none",
+                            "&:hover": { color: "primary.main", textDecoration: "underline" },
+                          }}
+                        >
+                          <Typography variant="body2">{request.targetDisplayName}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {request.targetEmail ?? "—"}
+                          </Typography>
+                        </Box>
+                      ) : (
+                        <>
+                          <Typography variant="body2">{request.targetDisplayName}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {request.targetEmail ?? "—"}
+                          </Typography>
+                        </>
+                      )}
+                    </TableCell>
+                    <TableCell>{request.requesterDisplayName}</TableCell>
+                    <TableCell
+                      sx={{
+                        maxWidth: 300,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={`${t("Current roles")}: ${renderRoleNames(request.expectedRoleKeys)}; ${t("Requested roles")}: ${renderRoleNames(request.proposedRoleKeys)}`}
+                    >
+                      {t("Current roles")}: {renderRoleNames(request.expectedRoleKeys)}
+                      {" → "}
+                      {t("Requested roles")}: {renderRoleNames(request.proposedRoleKeys)}
+                    </TableCell>
+                    <TableCell>
+                      <Stack spacing={0.5} alignItems="flex-start">
+                        <Chip
+                          size="small"
+                          color={statusColor}
+                          label={superseded ? t("Superseded") : translateAdminStatus(request.status, t)}
+                        />
+                        {request.decisionReason ? (
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                            title={request.decisionReason}
+                          >
+                            {request.decisionReason}
+                          </Typography>
+                        ) : null}
+                      </Stack>
+                    </TableCell>
+                    <TableCell sx={{ minWidth: 140 }}>
+                      <Typography variant="body2">{request.approverDisplayName ?? "—"}</Typography>
+                      {request.decidedAt ? (
+                        <Typography variant="caption" color="text.secondary">
+                          {formatEthiopianDateTime(request.decidedAt)}
+                        </Typography>
+                      ) : null}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Button
+                        component={RouterLink}
+                        to={`/staff-role-access-requests/${request.id}`}
+                        size="small"
+                      >
+                        {t("View details")}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+      <AdminTablePagination
+        component="div"
+        dataLoaded
+        count={filteredRequests.length}
+        page={page}
+        onPageChange={(_, nextPage) => setPage(nextPage)}
+        rowsPerPage={rowsPerPage}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(Number(event.target.value));
+          setPage(0);
+        }}
+        rowsPerPageOptions={[10, 20, 50]}
+      />
+    </Stack>
+  );
+}
+
+export function StaffRoleAccessRequestDetailsPage() {
+  const { t } = useTranslation();
+  const { requestId: requestIdParam } = useParams<{ requestId: string }>();
+  const navigate = useNavigate();
+  const session = useSession();
+  const requestId = Number(requestIdParam);
+  const validRequestId = Number.isSafeInteger(requestId) && requestId > 0;
+  const query = useQuery({
+    queryKey: ["staffRoleAccessRequests"],
+    queryFn: staffRoleAccessRequests,
+    enabled: validRequestId,
+  });
+  const request = query.data?.find((candidate) => candidate.id === requestId) ?? null;
+
+  function viewReplacement(replacement: StaffRoleAccessRequestResponse) {
+    if (replacement.status === "PENDING") {
+      navigate(`/staff-role-access-requests?view=pending&focusRequestId=${replacement.id}`);
+    } else {
+      navigate(`/staff-role-access-requests/${replacement.id}`);
+    }
+  }
+
+  return (
+    <Box className="admin-workspace-panel">
+      <Stack spacing={2.5}>
+        <AdminPageHeader
+          title={t("Request details")}
+          actions={(
+            <Button component={RouterLink} to="/staff-role-access-requests?view=history">
+              {t("Back to history")}
+            </Button>
+          )}
+        />
+        {!validRequestId ? (
+          <Alert severity="warning">{t("The access request could not be found.")}</Alert>
+        ) : query.error ? (
+          <Alert severity="error">
+            {t(getUserFacingErrorMessage(query.error) ?? "Unable to load access requests.")}
+          </Alert>
+        ) : query.isPending ? (
+          <Stack direction="row" spacing={1} alignItems="center" role="status">
+            <CircularProgress size={18} />
+            <Typography>{t("Loading access requests...")}</Typography>
+          </Stack>
+        ) : request ? (
+          <StaffRoleAccessRequestDetails
+            request={request}
+            allRequests={query.data ?? []}
+            canViewStaffUsers={hasPermission(session?.user, "ADMIN_USER_VIEW")}
+            onViewRequest={viewReplacement}
+          />
+        ) : (
+          <Alert severity="info">{t("The access request could not be found.")}</Alert>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
+function StaffRoleAccessRequestDetails({
+  request,
+  allRequests,
+  canViewStaffUsers,
+  onViewRequest,
+}: {
+  request: StaffRoleAccessRequestResponse;
+  allRequests: StaffRoleAccessRequestResponse[];
+  canViewStaffUsers: boolean;
+  onViewRequest: (request: StaffRoleAccessRequestResponse) => void;
+}) {
+  const { t } = useTranslation();
+  const replacement = typeof request.supersededByRequestId === "number"
+    ? allRequests.find((candidate) => candidate.id === request.supersededByRequestId)
+    : undefined;
+  const superseded = isSupersededRequest(request);
+  const statusColor = request.status === "APPROVED"
+    ? "success"
+    : request.status === "REJECTED"
+      ? "error"
+      : superseded
+        ? "info"
+        : "default";
+
+  function renderKeyChips(values: string[], kind: "role" | "permission") {
+    if (values.length === 0) return <Typography variant="body2">{t("None")}</Typography>;
+    return (
+      <Stack direction="row" flexWrap="wrap" gap={0.75}>
+        {values.map((value) => (
+          <Chip
+            key={value}
+            size="small"
+            variant="outlined"
+            label={kind === "role" ? translateAdminRole(value, t) : value}
+          />
+        ))}
+      </Stack>
+    );
+  }
+
+  const [permissionsExpanded, setPermissionsExpanded] = useState(false);
+  const roleGroups = [
+    { label: "Current roles", values: operationalStaffRoleKeys(request.expectedRoleKeys) },
+    { label: "Requested roles", values: operationalStaffRoleKeys(request.proposedRoleKeys) },
+    ...(request.finalRoleKeys
+      ? [{ label: "Final roles", values: operationalStaffRoleKeys(request.finalRoleKeys) }]
+      : []),
+  ];
+  const permissionGroups = [
+    { label: "Previous permissions", values: request.previousPermissions },
+    { label: "Proposed permissions", values: request.proposedPermissions },
+    ...(request.finalPermissions
+      ? [{ label: "Final permissions", values: request.finalPermissions }]
+      : []),
+  ];
+
+  return (
+    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
+      <Stack spacing={2}>
+        <Stack
+          direction={{ xs: "column", sm: "row" }}
+          justifyContent="space-between"
+          alignItems={{ xs: "flex-start", sm: "center" }}
+          gap={1}
+        >
+          <Box>
+            <Typography variant="h6">
+              {canViewStaffUsers ? (
+                <Box
+                  component={RouterLink}
+                  to={`/admin-users/${request.targetUserId}`}
+                  sx={{
+                    color: "text.primary",
+                    textDecoration: "none",
+                    "&:hover": { color: "primary.main", textDecoration: "underline" },
+                  }}
+                >
+                  {request.targetDisplayName}
+                </Box>
+              ) : request.targetDisplayName}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {request.targetEmail ?? "—"}
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="caption" color="text.secondary">#{request.id}</Typography>
+            <Chip
+              size="small"
+              color={statusColor}
+              label={superseded ? t("Superseded") : translateAdminStatus(request.status, t)}
+            />
+          </Stack>
+        </Stack>
+        {superseded ? (
+          <Alert
+            severity="info"
+            action={replacement ? (
+              <Button color="inherit" size="small" onClick={() => onViewRequest(replacement)}>
+                {t("View newer request")}
+              </Button>
+            ) : undefined}
+          >
+            {replacement
+              ? t("This request was replaced by a newer role assignment request from {{requester}} on {{date}}.", {
+                requester: replacement.requesterDisplayName,
+                date: formatEthiopianDateTime(replacement.submittedAt),
+              })
+              : t("This request was replaced by a newer role assignment request.")}
+          </Alert>
+        ) : null}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(4, minmax(0, 1fr))" },
+            gap: 1,
+            p: 1.5,
+            borderRadius: 1,
+            bgcolor: "action.hover",
+          }}
+        >
+          <Box>
+            <Typography variant="caption" color="text.secondary">{t("Requested by")}</Typography>
+            <Typography variant="body2">{request.requesterDisplayName}</Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary">{t("Submitted")}</Typography>
+            <Typography variant="body2">{formatEthiopianDateTime(request.submittedAt)}</Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary">{t("Reviewed by")}</Typography>
+            <Typography variant="body2">{request.approverDisplayName ?? "—"}</Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary">{t("Decision date")}</Typography>
+            <Typography variant="body2">
+              {request.decidedAt ? formatEthiopianDateTime(request.decidedAt) : "—"}
+            </Typography>
+          </Box>
+        </Box>
+        <Divider />
+        <Box>
+          <Typography variant="subtitle2" sx={{ mb: 1 }}>{t("Role changes")}</Typography>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "minmax(0, 1fr)",
+                md: `repeat(${roleGroups.length}, minmax(0, 1fr))`,
+              },
+              gap: 1,
+            }}
+          >
+            {roleGroups.map((group) => (
+              <Box
+                key={group.label}
+                sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1 }}
+              >
+                <Typography variant="caption" color="text.secondary">{t(group.label)}</Typography>
+                {renderKeyChips(group.values, "role")}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+        <Box sx={{ p: 1.5, border: 1, borderColor: "divider", borderRadius: 1 }}>
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "flex-start", sm: "center" }}
+            gap={1}
+          >
+            <Box>
+              <Typography variant="subtitle2">{t("Permission changes")}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {t("Previous permissions")}: {request.previousPermissions.length}
+                {" · "}
+                {t("Proposed permissions")}: {request.proposedPermissions.length}
+                {request.finalPermissions ? ` · ${t("Final permissions")}: ${request.finalPermissions.length}` : ""}
+              </Typography>
+            </Box>
+            <Button
+              size="small"
+              aria-expanded={permissionsExpanded}
+              aria-controls="staff-role-access-permission-details"
+              onClick={() => setPermissionsExpanded((expanded) => !expanded)}
+            >
+              {t(permissionsExpanded ? "Hide permission details" : "View permission details")}
+            </Button>
+          </Stack>
+          {permissionsExpanded ? (
+            <Box
+              id="staff-role-access-permission-details"
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "minmax(0, 1fr)",
+                  md: `repeat(${permissionGroups.length}, minmax(0, 1fr))`,
+                },
+                gap: 1.5,
+                mt: 2,
+              }}
+            >
+              {permissionGroups.map((group) => (
+                <Box key={group.label}>
+                  <Typography variant="caption" color="text.secondary">{t(group.label)}</Typography>
+                  {renderKeyChips(group.values, "permission")}
+                </Box>
+              ))}
+            </Box>
+          ) : null}
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
+            gap: 1.5,
+          }}
+        >
+          <Box sx={{ p: 1.5, borderRadius: 1, bgcolor: "action.hover" }}>
+            <Typography variant="subtitle2">{t("Reason")}</Typography>
+            <Typography variant="body2">{request.reason}</Typography>
+            {request.reasonDetails ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {t("Additional details")}: {request.reasonDetails}
+              </Typography>
+            ) : null}
+          </Box>
+          <Box sx={{ p: 1.5, borderRadius: 1, bgcolor: "action.hover" }}>
+            <Typography variant="subtitle2">{t("Decision reason")}</Typography>
+            <Typography variant="body2">{request.decisionReason ?? request.outcome ?? "—"}</Typography>
+          </Box>
+        </Box>
+      </Stack>
+    </Paper>
   );
 }
