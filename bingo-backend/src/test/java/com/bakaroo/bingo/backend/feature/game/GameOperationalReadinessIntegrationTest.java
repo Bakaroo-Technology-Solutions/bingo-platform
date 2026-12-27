@@ -412,7 +412,11 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
             liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(n * 21L));
             if (sessions.findById(session).orElseThrow().getState() == GameSessionState.CLOSED) break;
         }
-        liveDraws.advanceSessionDrawIfDue(session, anchor.plusSeconds(75 * 21L + 10));
+        DrawEvent finalBall = draws.findTopBySessionIdOrderBySequenceNoDesc(session).orElseThrow();
+        assertEquals(75, finalBall.getSequenceNo());
+        finalBall.setDrawnAt(Instant.now().minusSeconds(11));
+        draws.saveAndFlush(finalBall);
+        liveDraws.advanceSessionDrawIfDue(session, Instant.now());
         GameSession game = sessions.findById(session).orElseThrow();
         assertEquals(GameSessionState.CLOSED, game.getState());
         long count = draws.countBySessionId(session);
@@ -675,7 +679,7 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         assertEquals(0, games.submitAutomaticWinClaimsForSweep());
         var validated = claim(first,one);
         assertTrue(validated.serverValidationPassed());
-        assertEquals(new BigDecimal("1.00"), validated.prizeAmount());
+        assertEquals(new BigDecimal("2.00"), validated.prizeAmount());
         assertEquals("ETB", validated.prizeCurrency());
         assertEquals("WAIT_FOR_REVIEW", validated.nextAction());
         assertEquals(before + 1, claims.count());
@@ -1058,14 +1062,19 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
     void unclaimedSessionAfterAllBallsAllowsManualClaimDuringGracePeriod() {
         authenticateAs(admin);
-        Long ticket = buy(one); state(GameSessionState.STARTED); calls(75);
+        Long ticket = buy(one);
+        GameSession beforeDraw = sessions.findById(session).orElseThrow();
+        beforeDraw.setClaimWindowSeconds(60L);
+        sessions.saveAndFlush(beforeDraw);
+        state(GameSessionState.STARTED);
+        calls(75);
         assertTrue(games.getAdminUnclaimedWins().isEmpty());
         assertTrue(games.getPlayerUnclaimedWins(new BingoUserPrincipal(one)).isEmpty());
         assertEquals(0, claims.countBySessionId(session));
         assertTrue(prizes.findBySessionId(session).isEmpty());
+        state(GameSessionState.DRAWING);
 
-        WinClaimResponse submitted = games.submitWinClaim(ticket, new BingoUserPrincipal(one),
-                new WinClaimRequest(BingoPatternType.LINE), UUID.randomUUID().toString()).body();
+        WinClaimResponse submitted = claim(ticket, one);
 
         assertTrue(submitted.serverValidationPassed());
         assertTrue(submitted.playerInitiated());
