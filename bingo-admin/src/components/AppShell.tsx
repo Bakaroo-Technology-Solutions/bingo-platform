@@ -62,7 +62,7 @@ import {
 
 const expandedDrawerWidth = 236;
 const collapsedDrawerWidth = 72;
-const idleTimeoutMs = 15 * 60 * 1000;
+const idleTimeoutMs = 30 * 60 * 1000;
 const activityEvents = ["click", "keydown", "mousemove", "mousedown", "scroll", "touchstart", "pointerdown"];
 const selectedNavigationColor = "#ffc098";
 const selectedNavigationBackground = "rgba(231,106,47,0.16)";
