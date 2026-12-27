@@ -16,7 +16,7 @@ public class PaymentGatewayDailyReconciliationJob {
 
     @Scheduled(fixedDelayString = "${app.payment-gateway.financial-reconciliation-delay:86400000}",
             initialDelayString = "${app.payment-gateway.financial-reconciliation-initial-delay:30000}")
-    public void generatePreviousUtcDayReport() {
+    public void generatePreviousBusinessDayReport() {
         reconciliation.runScheduledDailyReport();
     }
 }

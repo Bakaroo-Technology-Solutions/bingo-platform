@@ -59,6 +59,9 @@ logging:
         max-throwable-depth: 12
 
 app:
+  rbac:
+    migration-preflight:
+      require-active-administrator: true
   player-apk:
     enabled: ${APP_PLAYER_APK_ENABLED:false}
     storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:/opt/bingo-apk}

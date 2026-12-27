@@ -1,7 +1,7 @@
 import { Box, Stack, Tab, Tabs } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { SignupRewardGrantsPage } from "./SignupRewardGrantsPage";
 import { WalletPoliciesPage } from "./WalletPoliciesPage";
 
@@ -12,12 +12,22 @@ export function PromotionalRewardsPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const isAdmin = Boolean(useSession()?.user.roles.includes("ADMIN"));
-  const selectedTab = location.pathname === grantsPath ? "grants" : "campaigns";
+  const session = useSession();
+  const canManageCampaigns = hasPermission(
+    session?.user,
+    "REWARD_CAMPAIGN_MANAGE",
+  );
+  const canViewGrants = hasPermission(session?.user, "REWARD_GRANT_VIEW");
+  const selectedTab =
+    location.pathname === grantsPath && canViewGrants
+      ? "grants"
+      : canManageCampaigns
+        ? "campaigns"
+        : "grants";
 
   return (
     <Stack spacing={2} sx={{ minWidth: 0 }}>
-      {isAdmin ? (
+      {canManageCampaigns && canViewGrants ? (
         <Tabs
           value={selectedTab}
           onChange={(_, value: string) =>
@@ -39,21 +49,31 @@ export function PromotionalRewardsPage() {
           />
         </Tabs>
       ) : null}
-      <Box
-        role={isAdmin ? "tabpanel" : undefined}
-        id={isAdmin ? "promotional-rewards-panel" : undefined}
-        aria-labelledby={
-          isAdmin
-            ? `promotional-rewards-tab-${selectedTab}`
-            : undefined
-        }
-      >
-        {selectedTab === "grants" ? (
+      {selectedTab === "grants" && canViewGrants ? (
+        <Box
+          role={canManageCampaigns ? "tabpanel" : undefined}
+          id={canManageCampaigns ? "promotional-rewards-panel" : undefined}
+          aria-labelledby={
+            canManageCampaigns
+              ? "promotional-rewards-tab-grants"
+              : undefined
+          }
+        >
           <SignupRewardGrantsPage />
-        ) : (
+        </Box>
+      ) : canManageCampaigns ? (
+        <Box
+          role={canViewGrants ? "tabpanel" : undefined}
+          id={canViewGrants ? "promotional-rewards-panel" : undefined}
+          aria-labelledby={
+            canViewGrants
+              ? "promotional-rewards-tab-campaigns"
+              : undefined
+          }
+        >
           <WalletPoliciesPage />
-        )}
-      </Box>
+        </Box>
+      ) : null}
     </Stack>
   );
 }

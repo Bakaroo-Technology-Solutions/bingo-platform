@@ -15,11 +15,13 @@ public class PaymentGatewayHealthMonitor {
     private final JdbcTemplate jdbc;
     private final PaymentGatewayHealthSettingsService settings;
     private final PaymentGatewayHealthPolicy policy;
+    private final PaymentGatewayProcessingBacklogService processingBacklogs;
     public PaymentGatewayHealthMonitor(JdbcTemplate jdbc, PaymentGatewayHealthSettingsService settings,
-            PaymentGatewayHealthPolicy policy) {
+            PaymentGatewayHealthPolicy policy, PaymentGatewayProcessingBacklogService processingBacklogs) {
         this.jdbc = jdbc;
         this.settings = settings;
         this.policy = policy;
+        this.processingBacklogs = processingBacklogs;
     }
 
     @Transactional
@@ -69,14 +71,16 @@ public class PaymentGatewayHealthMonitor {
                 activeAlerts.add(subject("DEVICE_QUEUE_GROWING", device.id()));
                 observed++;
             }
-            if (device.reportedPendingCount() > 0 && (device.lastSuccessfulDelivery() == null
+            if ("ONLINE".equals(state) && device.reportedPendingCount() > 0
+                    && (device.lastSuccessfulDelivery() == null
+                    || device.lastSuccessfulDelivery().isAfter(now)
                     || Duration.between(device.lastSuccessfulDelivery(), now)
                             .compareTo(Duration.ofMinutes(timing.uploadStalledAfterMinutes())) > 0)) {
                 upsert("MESSAGE_DELIVERY_STALLED", device.id());
                 activeAlerts.add(subject("MESSAGE_DELIVERY_STALLED", device.id()));
                 observed++;
             }
-            if (Boolean.FALSE.equals(device.smsPermissionAvailable())) {
+            if ("ONLINE".equals(state) && Boolean.FALSE.equals(device.smsPermissionAvailable())) {
                 upsert("SMS_PERMISSION_UNAVAILABLE", device.id());
                 activeAlerts.add(subject("SMS_PERMISSION_UNAVAILABLE", device.id()));
                 observed++;
@@ -91,15 +95,14 @@ public class PaymentGatewayHealthMonitor {
                 select count(*) from payment_gateway_events
                 where parsing_status='FAILED' and created_at>=timestampadd(HOUR,-1,utc_timestamp(6))
                 """, 1, activeAlerts);
-        addGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG", """
-                select count(*) from payment_gateway_matching_outbox
-                where status in ('PENDING','RETRY') and available_at<=utc_timestamp(6)
-                """, timing.processingBacklogThreshold(), activeAlerts);
-        addGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG_AGE", """
-                select count(*) from payment_gateway_matching_outbox
-                where status in ('PENDING','RETRY')
-                  and available_at<=timestampadd(SECOND, ?, utc_timestamp(6))
-                """, 1, activeAlerts, -timing.processingBacklogAgeSeconds());
+        PaymentGatewayProcessingBacklogService.Snapshot backlog =
+                processingBacklogs.snapshot(timing.processingBacklogAgeSeconds());
+        if (backlog.dueCount() >= timing.processingBacklogThreshold()) {
+            activateGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG", activeAlerts);
+        }
+        if (backlog.overdueCount() > 0) {
+            activateGlobalAlert("PROCESSING_BACKLOG", "PROCESSING_BACKLOG_AGE", activeAlerts);
+        }
         addGlobalAlert("MATCHING_FAILURES", "MATCHING_FAILURES", """
                 select count(*) from payment_gateway_matching_outbox where status='FAILED'
                 """, 1, activeAlerts);
@@ -141,6 +144,26 @@ public class PaymentGatewayHealthMonitor {
                 normalized, limit);
     }
 
+    @Transactional(readOnly = true)
+    public List<PaymentGatewayOperationalAlertResponse> alertsForDevice(
+            String deviceIdentifier, int requestedLimit) {
+        int limit = Math.max(1, Math.min(200, requestedLimit));
+        return jdbc.query("""
+                select a.id, a.alert_type, d.device_identifier, a.status, a.first_seen_at,
+                       a.last_seen_at, a.occurrence_count, a.resolved_at
+                from payment_gateway_operational_alerts a
+                join payment_gateway_devices d on d.id=a.gateway_device_id
+                where a.status='OPEN' and d.device_identifier=?
+                order by a.last_seen_at desc, a.id desc
+                limit ?
+                """, (row, index) -> new PaymentGatewayOperationalAlertResponse(
+                row.getLong("id"), row.getString("alert_type"), row.getString("device_identifier"),
+                row.getString("status"), row.getTimestamp("first_seen_at").toInstant(),
+                row.getTimestamp("last_seen_at").toInstant(), row.getLong("occurrence_count"),
+                row.getTimestamp("resolved_at") == null ? null : row.getTimestamp("resolved_at").toInstant()),
+                deviceIdentifier, limit);
+    }
+
     private void upsert(String alertType, long deviceId) {
         upsert(alertType, subject(alertType, deviceId), deviceId);
     }
@@ -148,11 +171,15 @@ public class PaymentGatewayHealthMonitor {
     private void addGlobalAlert(String alertType, String key, String sql, long threshold,
             Set<String> activeAlerts, Object... args) {
         Long count = jdbc.queryForObject(sql, Long.class, args);
-        String alertSubject = alertType + ":" + key;
         if (count != null && count >= threshold) {
-            upsert(alertType, alertSubject, null);
-            activeAlerts.add(alertSubject);
+            activateGlobalAlert(alertType, key, activeAlerts);
         }
+    }
+
+    private void activateGlobalAlert(String alertType, String key, Set<String> activeAlerts) {
+        String alertSubject = alertType + ":" + key;
+        upsert(alertType, alertSubject, null);
+        activeAlerts.add(alertSubject);
     }
 
     private void upsert(String alertType, String alertSubject, Long deviceId) {

@@ -10,7 +10,7 @@ import jakarta.validation.constraints.Size;
 public record PaymentGatewayInvitationRequest(
         @NotBlank @Size(max = 120) String displayName,
         @NotNull Long receivingBankAccountId,
-        @NotBlank @Pattern(regexp = "TELEBIRR") String paymentProvider,
+        @NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,31}") String paymentProvider,
         @PositiveOrZero Long receivingSubscriptionId,
         boolean singleSimAuthorized) {
 

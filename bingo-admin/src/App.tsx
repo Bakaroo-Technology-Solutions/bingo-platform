@@ -1,6 +1,6 @@
 import { Alert, Container, CssBaseline, Stack, Typography } from "@mui/material";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter } from "react-router-dom";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { apiBaseUrl } from "./api/http";
 import { queryClient } from "./api/queryClient";
 import { AppRouter } from "./routes/AppRouter";
@@ -25,15 +25,19 @@ function MissingConfig() {
   );
 }
 
+function ApplicationRoutes() {
+  return apiBaseUrl ? <AppRouter /> : <MissingConfig />;
+}
+
+const router = createBrowserRouter([{ path: "*", element: <ApplicationRoutes /> }]);
+
 export default function App() {
   return (
     <ThemeProvider theme={adminTheme}>
       <CssBaseline />
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            {apiBaseUrl ? <AppRouter /> : <MissingConfig />}
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </QueryClientProvider>
       </I18nextProvider>
     </ThemeProvider>

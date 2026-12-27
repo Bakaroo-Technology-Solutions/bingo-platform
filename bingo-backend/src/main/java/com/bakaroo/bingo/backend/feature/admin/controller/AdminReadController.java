@@ -9,7 +9,6 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.game.entity.GameSessionState;
 import com.bakaroo.bingo.backend.feature.audit.dto.AuditLogDetailResponse;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,7 +24,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminReadController {
 
     private final AdminReadService adminReadService;
@@ -35,11 +34,14 @@ public class AdminReadController {
     }
 
     @GetMapping("/dashboard/metrics")
+    @PreAuthorize("hasAuthority('DASHBOARD_VIEW')")
     public AdminDashboardMetricsResponse metrics(@AuthenticationPrincipal BingoUserPrincipal principal) {
-        return adminReadService.dashboardMetrics(principal != null && principal.getUser().hasRole(UserRole.ADMIN));
+        return adminReadService.dashboardMetrics(principal == null ? java.util.Set.of()
+                : principal.getEffectivePermissions());
     }
 
     @GetMapping("/dashboard/trends")
+    @PreAuthorize("hasAuthority('DASHBOARD_VIEW')")
     public AdminDashboardTrendsResponse trends(@RequestParam(defaultValue = "14") int days) {
         if (days < 7 || days > 90) {
             throw new com.bakaroo.bingo.backend.common.exception.BadRequestException(
@@ -49,6 +51,7 @@ public class AdminReadController {
     }
 
     @GetMapping("/players")
+    @PreAuthorize("hasAuthority('PLAYER_VIEW')")
     public PageResponse<AdminPlayerSummaryResponse> players(@RequestParam(required = false) String query,
             @RequestParam(required = false) AccountStatus status,
             @PageableDefault(size = 20) Pageable pageable) {
@@ -56,11 +59,13 @@ public class AdminReadController {
     }
 
     @GetMapping("/players/{playerId}")
+    @PreAuthorize("hasAuthority('PLAYER_VIEW')")
     public AdminPlayerDetailResponse player(@PathVariable Long playerId) {
         return adminReadService.playerDetail(playerId);
     }
 
     @GetMapping("/sessions")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public PageResponse<AdminSessionSummaryResponse> sessions(@RequestParam(required = false) String query,
             @RequestParam(required = false) GameSessionState state,
             @RequestParam(required = false) Long roomId,
@@ -70,12 +75,13 @@ public class AdminReadController {
     }
 
     @GetMapping("/sessions/live")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public java.util.List<AdminSessionSummaryResponse> liveSessions() {
         return adminReadService.liveSessions();
     }
 
     @GetMapping("/audit-logs")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN_AUDIT_VIEW')")
     public PageResponse<AdminAuditLogSummaryResponse> auditLogs(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) Long actorUserId,
@@ -95,7 +101,7 @@ public class AdminReadController {
     }
 
     @GetMapping("/reports/audit-activity")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN_AUDIT_VIEW')")
     public PageResponse<AdminAuditLogSummaryResponse> auditActivityReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -106,6 +112,7 @@ public class AdminReadController {
     }
 
     @GetMapping("/reports/sessions")
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
     public PageResponse<AdminSessionSummaryResponse> sessionsReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -117,12 +124,13 @@ public class AdminReadController {
     }
 
     @GetMapping("/audit-logs/{auditLogId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('ADMIN_AUDIT_VIEW')")
     public AuditLogDetailResponse auditLog(@PathVariable Long auditLogId) {
         return adminReadService.auditLogDetail(auditLogId);
     }
 
     @GetMapping("/review-queue")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public PageResponse<AdminReviewQueueItemResponse> reviewQueue(@PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(adminReadService.reviewQueue(pageable));
     }

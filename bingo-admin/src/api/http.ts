@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { clearSession, readSession } from './session';
+import { clearSession, readSession, requestPermissionRefresh } from './session';
 import { parseApiError } from './types';
 
 function getApiBaseUrl(): string {
@@ -56,6 +56,12 @@ http.interceptors.response.use(
       isCurrentSessionRequest
     ) {
       clearSession({ expired: true });
+    } else if (
+      error?.response?.status === 403 &&
+      isCurrentSessionRequest &&
+      !requestUrl.endsWith('/api/v1/auth/me')
+    ) {
+      requestPermissionRefresh();
     }
     return Promise.reject(parseApiError(error));
   },

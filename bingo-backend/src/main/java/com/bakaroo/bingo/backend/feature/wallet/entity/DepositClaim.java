@@ -17,7 +17,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
-@Table(name = "deposit_claims", uniqueConstraints = @UniqueConstraint(name = "uk_deposit_claims_reference", columnNames = "normalized_telebirr_reference"))
+@Table(name = "deposit_claims", uniqueConstraints = @UniqueConstraint(
+        name = "uk_deposit_claims_provider_reference",
+        columnNames = {"payment_provider", "normalized_payment_reference"}))
 public class DepositClaim {
 
     @Id
@@ -31,6 +33,9 @@ public class DepositClaim {
     @Column(name = "receiving_bank_account_id")
     private Long receivingBankAccountId;
 
+    @Column(name = "payment_provider", nullable = false, length = 32)
+    private String paymentProvider = "TELEBIRR";
+
     @Column(name = "submitted_cash_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal submittedCashAmount;
 
@@ -43,8 +48,11 @@ public class DepositClaim {
     @Column(name = "calculated_credit_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal calculatedCreditAmount;
 
-    @Column(name = "normalized_telebirr_reference", nullable = false, length = 120)
+    @Column(name = "normalized_telebirr_reference", length = 120)
     private String normalizedTelebirrReference;
+
+    @Column(name = "normalized_payment_reference", nullable = false, length = 120)
+    private String normalizedPaymentReference;
 
     @Column(name = "payer_phone_fingerprint", length = 64)
     private String payerPhoneFingerprint;
@@ -165,6 +173,7 @@ public class DepositClaim {
         claim.conversionRateSnapshot = conversionRateSnapshot;
         claim.calculatedCreditAmount = calculatedCreditAmount;
         claim.normalizedTelebirrReference = normalizedTelebirrReference;
+        claim.normalizedPaymentReference = normalizedTelebirrReference;
         claim.payerPhoneFingerprint = payerPhoneFingerprint;
         claim.payerPhoneFingerprintKeyId = payerPhoneFingerprintKeyId;
         claim.payerPhoneFingerprintExpiresAt = payerPhoneFingerprintExpiresAt;
@@ -218,6 +227,25 @@ public class DepositClaim {
 
     public String getNormalizedTelebirrReference() {
         return normalizedTelebirrReference;
+    }
+
+    public String getPaymentProvider() {
+        return paymentProvider;
+    }
+
+    public String getNormalizedPaymentReference() {
+        return normalizedPaymentReference;
+    }
+
+    public void setPaymentIdentity(String paymentProvider, String normalizedPaymentReference) {
+        if (paymentProvider == null || paymentProvider.isBlank()
+                || normalizedPaymentReference == null || normalizedPaymentReference.isBlank()) {
+            throw new IllegalArgumentException("Payment provider and normalized reference are required");
+        }
+        this.paymentProvider = paymentProvider;
+        this.normalizedPaymentReference = normalizedPaymentReference;
+        this.normalizedTelebirrReference = "TELEBIRR".equals(paymentProvider)
+                ? normalizedPaymentReference : null;
     }
 
     public String getPayerPhoneFingerprint() {

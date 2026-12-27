@@ -80,6 +80,8 @@ describe('api types helpers', () => {
   });
 
   it('explains game funding and claim-window blockers using safe messages', () => {
+    expect(parseApiError({ response: { status: 409, data: { code: 'SESSION_NO_TICKETS_SOLD' } } }).message)
+      .toBe('This game cannot be started because no tickets have been sold.');
     const underfunded = parseApiError({ response: { status: 409, data: { code: 'SESSION_UNDERFUNDED' } } }).message;
     expect(underfunded).toContain('promotional balances do not count');
     expect(underfunded).toContain('review the prize pool, cost reserve, and margin settings');

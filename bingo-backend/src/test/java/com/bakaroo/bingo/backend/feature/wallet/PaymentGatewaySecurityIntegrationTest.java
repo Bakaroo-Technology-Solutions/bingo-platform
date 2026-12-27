@@ -1,8 +1,11 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
@@ -10,12 +13,17 @@ import com.bakaroo.bingo.backend.feature.wallet.dto.DepositApprovalRequest;
 import com.bakaroo.bingo.backend.feature.wallet.entity.DepositApprovalReason;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayRequestAuthenticationService;
 import com.bakaroo.bingo.backend.feature.wallet.security.PaymentGatewayAuthenticationFilter;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingRecoveryJob;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayMatchingProcessor;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayFinancialReconciliationService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayAdminQueryService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayHealthSettingsService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProcessingBacklogService;
 import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayProviderSettingsService;
 import com.bakaroo.bingo.backend.feature.wallet.service.DepositFinancialService;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
@@ -31,6 +39,7 @@ import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.ArrayList;
@@ -61,6 +70,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -71,18 +81,26 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EthiopianPhoneNormalizer phoneNormalizer;
     @Autowired JwtService jwtService;
     @Autowired PaymentGatewayMatchingRecoveryJob matchingRecoveryJob;
     @Autowired PaymentGatewayMatchingProcessor matchingProcessor;
+    @Autowired PaymentGatewayFinancialReconciliationService financialReconciliation;
+    @Autowired PaymentGatewayAdminQueryService gatewayAdminQueries;
+    @Autowired PaymentGatewayHealthSettingsService gatewayHealthSettings;
+    @Autowired PaymentGatewayProcessingBacklogService processingBacklogs;
     @Autowired DepositFinancialService depositFinancialService;
     @Autowired WalletService walletService;
 
     private User admin;
     private User player;
-    private final List<User> additionalPlayers = new ArrayList<>();
+    private User financeOfficer;
+    private User financeApprover;
+    private final List<User> additionalUsers = new ArrayList<>();
     private final List<Long> depositClaimIds = new ArrayList<>();
+    private final List<Long> reconciliationReportIds = new ArrayList<>();
     private String adminToken;
     private String playerToken;
     private Long accountId;
@@ -93,8 +111,12 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        admin = saveUser(UserRole.ADMIN, "gateway-admin");
+        admin = saveStaffUser("PAYMENT_GATEWAY_OPERATOR", "gateway-admin");
         player = saveUser(UserRole.PLAYER, "gateway-player");
+        financeOfficer = saveStaffUser("FINANCE_OFFICER", "deposit-maker");
+        financeApprover = saveStaffUser("FINANCE_MANAGER", "deposit-checker");
+        additionalUsers.add(financeOfficer);
+        additionalUsers.add(financeApprover);
         adminToken = "Bearer " + jwtService.generateToken(admin);
         String playerSessionId = jwtService.newPlayerSessionId();
         player.startPlayerSession(playerSessionId, jwtService.tokenExpiresAt());
@@ -107,12 +129,200 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 Integer.class);
     }
 
+    @Test
+    void adminCanListPaymentGatewayExceptions() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/payment-gateway/exceptions")
+                .header("Authorization", adminToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void duplicateAndConflictingProviderRowsAreRejectedBeforeImport() throws Exception {
+        Instant coverageStart = Instant.parse("2037-12-30T21:00:00Z");
+        Instant coverageEnd = Instant.parse("2037-12-31T21:00:00Z");
+        Instant transactionAt = Instant.parse("2037-12-31T12:00:00Z");
+        var exactTransaction = java.util.Map.of(
+                "transactionReference", "DUP-" + runId,
+                "eventKind", "PAYMENT",
+                "direction", "INCOMING",
+                "amount", "10.00",
+                "currency", "ETB",
+                "transactionAt", transactionAt.toString());
+
+        assertProviderReportRejected("QA-" + runId + "-duplicate", "duplicate-" + runId,
+                coverageStart, coverageEnd, List.of(exactTransaction, exactTransaction));
+        var conflictingTransaction = new java.util.HashMap<>(exactTransaction);
+        conflictingTransaction.put("amount", "11.00");
+        assertProviderReportRejected("QA-" + runId + "-conflict", "conflict-" + runId,
+                coverageStart, coverageEnd, List.of(exactTransaction, conflictingTransaction));
+
+        assertEquals(0, jdbc.queryForObject("""
+                select count(*) from payment_gateway_provider_report_imports
+                where report_reference like ?
+                """, Integer.class, "QA-" + runId + "-%"));
+    }
+
+    @Test
+    void dailyReconciliationRequiresCompleteCoverageForEveryAccount() {
+        LocalDate businessDate = testBusinessDate(0);
+        Instant start = businessDate.atStartOfDay(java.time.ZoneId.of("Africa/Addis_Ababa")).toInstant();
+        Instant end = businessDate.plusDays(1).atStartOfDay(java.time.ZoneId.of("Africa/Addis_Ababa")).toInstant();
+        List<Long> activeAccounts = activeTelebirrAccounts();
+        assertFalse(activeAccounts.isEmpty());
+        insertProviderReport(activeAccounts.get(0), "QA-" + runId + "-partial", start, start.plusSeconds(3600));
+
+        var report = financialReconciliation.reconcile(businessDate, admin);
+        reconciliationReportIds.add(report.reportId());
+
+        assertEquals("INSUFFICIENT_PROVIDER_COVERAGE", report.status());
+        assertEquals("Africa/Addis_Ababa", report.businessTimezone());
+        assertEquals(start, report.periodStartUtc());
+        assertEquals(end, report.periodEndUtc());
+        assertTrue(report.findings().stream()
+                .anyMatch(finding -> "PROVIDER_STATEMENT_COVERAGE_GAP".equals(finding.code())));
+    }
+
+    @Test
+    void adjacentAndOverlappingStatementsCoverAddisDayWithoutOverwritingLegacyUtcReport() {
+        LocalDate businessDate = testBusinessDate(1);
+        java.time.ZoneId addis = java.time.ZoneId.of("Africa/Addis_Ababa");
+        Instant start = businessDate.atStartOfDay(addis).toInstant();
+        Instant end = businessDate.plusDays(1).atStartOfDay(addis).toInstant();
+        Instant midpoint = start.plusSeconds(12 * 60 * 60L);
+        List<Long> activeAccounts = activeTelebirrAccounts();
+        assertFalse(activeAccounts.isEmpty());
+        for (Long receivingAccountId : activeAccounts) {
+            insertProviderReport(receivingAccountId, "QA-" + runId + "-full-a-" + receivingAccountId,
+                    start, midpoint.plusSeconds(3600));
+            insertProviderReport(receivingAccountId, "QA-" + runId + "-full-b-" + receivingAccountId,
+                    midpoint, end);
+        }
+
+        java.time.LocalDateTime utcStart = businessDate.atStartOfDay();
+        java.time.LocalDateTime utcEnd = businessDate.plusDays(1).atStartOfDay();
+        jdbc.update("""
+                insert into payment_gateway_daily_reconciliation_reports
+                    (business_date, business_timezone, period_start_utc, period_end_utc,
+                     status, generated_at, generated_by_user_id)
+                values (?, 'UTC', ?, ?, 'NO_PROVIDER_COVERAGE', ?, ?)
+                """, java.sql.Date.valueOf(businessDate), utcStart, utcEnd,
+                Timestamp.from(Instant.now()), admin.getId());
+        Long legacyReportId = jdbc.queryForObject("select last_insert_id()", Long.class);
+        reconciliationReportIds.add(legacyReportId);
+
+        var report = financialReconciliation.reconcile(businessDate, admin);
+        reconciliationReportIds.add(report.reportId());
+        var legacyReport = financialReconciliation.get(businessDate, "UTC");
+
+        assertEquals("Africa/Addis_Ababa", report.businessTimezone());
+        assertEquals(start, report.periodStartUtc());
+        assertEquals(end, report.periodEndUtc());
+        assertNotEquals("INSUFFICIENT_PROVIDER_COVERAGE", report.status());
+        assertEquals(legacyReportId, legacyReport.reportId());
+        assertEquals(Instant.parse(businessDate + "T00:00:00Z"), legacyReport.periodStartUtc());
+        assertEquals(Instant.parse(businessDate.plusDays(1) + "T00:00:00Z"), legacyReport.periodEndUtc());
+        assertEquals(2, jdbc.queryForObject("""
+                select count(*) from payment_gateway_daily_reconciliation_reports where business_date=?
+                """, Integer.class, java.sql.Date.valueOf(businessDate)));
+    }
+
+    @Test
+    void overviewSeparatesScheduledDueAndOverdueRetriesAndKeepsDeviceMetricsScoped() throws Exception {
+        long overdueAfterSeconds = gatewayHealthSettings.get().processingBacklogAgeSeconds();
+        var before = processingBacklogs.snapshot(overdueAfterSeconds);
+        TestGateway gateway = registerGateway();
+        String eventIdentifier = submitGatewayEvent(gateway, "BACKLOG-" + runId,
+                new BigDecimal("10.00"), null, "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        Long eventId = jdbc.queryForObject(
+                "select id from payment_gateway_events where event_identifier=?", Long.class, eventIdentifier);
+        Long outboxId = jdbc.queryForObject(
+                "select id from payment_gateway_matching_outbox where payment_event_id=?", Long.class, eventId);
+        jdbc.update("""
+                update payment_gateway_matching_outbox
+                set status='RETRY', available_at=timestampadd(HOUR, 1, utc_timestamp(6))
+                where id=?
+                """, outboxId);
+
+        var scheduled = processingBacklogs.snapshot(overdueAfterSeconds);
+        var deviceSummary = gatewayAdminQueries.deviceActivitySummary(
+                gateway.device().get("deviceIdentifier").asText());
+        var overview = gatewayAdminQueries.overview();
+        assertEquals(before.pendingCount() + 1, scheduled.pendingCount());
+        assertEquals(before.scheduledCount() + 1, scheduled.scheduledCount());
+        assertEquals(before.dueCount(), scheduled.dueCount());
+        assertEquals(scheduled.pendingCount(), overview.processingBacklog());
+        assertEquals(scheduled.scheduledCount(), overview.scheduledProcessingRetries());
+        assertEquals(scheduled.dueCount(), overview.dueProcessingBacklog());
+        assertEquals(1, deviceSummary.receivedPaymentEvents());
+        assertEquals(1, deviceSummary.unmatchedPayments());
+
+        jdbc.update("""
+                update payment_gateway_matching_outbox
+                set available_at=timestampadd(SECOND, -1, utc_timestamp(6))
+                where id=?
+                """, outboxId);
+        var due = processingBacklogs.snapshot(overdueAfterSeconds);
+        assertEquals(scheduled.dueCount() + 1, due.dueCount());
+        assertEquals(scheduled.overdueCount(), due.overdueCount());
+
+        jdbc.update("""
+                update payment_gateway_matching_outbox
+                set available_at=timestampadd(SECOND, ?, utc_timestamp(6))
+                where id=?
+                """, -overdueAfterSeconds - 1, outboxId);
+        var overdue = processingBacklogs.snapshot(overdueAfterSeconds);
+        assertEquals(due.overdueCount() + 1, overdue.overdueCount());
+    }
+
+    @Test
+    void staleSmsAndDeliveryObservationsCannotReportCurrentHealth() throws Exception {
+        TestGateway gateway = registerGateway();
+        submitGatewayEvent(gateway, "STALE-TELEMETRY-" + runId, new BigDecimal("10.00"),
+                null, "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+        String deviceIdentifier = gateway.device().get("deviceIdentifier").asText();
+        jdbc.update("""
+                update payment_gateway_devices
+                set last_heartbeat_at=timestampadd(HOUR, -3, utc_timestamp(6)),
+                    last_successful_event_delivery_at=timestampadd(HOUR, -3, utc_timestamp(6)),
+                    pending_event_count=0, sms_permission_available=false
+                where device_identifier=?
+                """, deviceIdentifier);
+
+        var overview = gatewayAdminQueries.overview();
+        var smsPermission = overview.healthIndicators().stream()
+                .filter(indicator -> "PAYMENT_GATEWAY_SMS_PERMISSION".equals(indicator.id()))
+                .findFirst().orElseThrow();
+        var eventDelivery = overview.healthIndicators().stream()
+                .filter(indicator -> "PAYMENT_GATEWAY_EVENT_DELIVERY".equals(indicator.id()))
+                .findFirst().orElseThrow();
+
+        assertEquals("UNKNOWN", smsPermission.category());
+        assertEquals("NOT_OBSERVED", smsPermission.state());
+        assertEquals("WARNING", eventDelivery.category());
+        assertEquals("DELIVERY_EVIDENCE_STALE", eventDelivery.state());
+    }
+
+    @Test
+    void dailyReconciliationEventFilterHasAnIndexForItsProviderAndTimeScope() {
+        List<String> indexedColumns = jdbc.query("""
+                select column_name
+                from information_schema.statistics
+                where table_schema=database()
+                  and table_name='payment_gateway_events'
+                  and index_name='ix_payment_gateway_event_reconciliation'
+                order by seq_in_index
+                """, (row, index) -> row.getString("column_name"));
+
+        assertEquals(List.of("payment_provider", "event_kind", "transaction_direction",
+                "ingestion_status", "currency", "provider_transaction_at"), indexedColumns);
+    }
+
     @AfterEach
     void cleanUp() {
         if (admin == null) return;
         List<Long> playerIds = new ArrayList<>();
         if (player != null) playerIds.add(player.getId());
-        additionalPlayers.forEach(user -> playerIds.add(user.getId()));
+        additionalUsers.forEach(user -> playerIds.add(user.getId()));
         for (Long playerId : playerIds) {
             jdbc.update("delete from payment_gateway_exceptions where deposit_claim_id in "
                     + "(select id from deposit_claims where player_id=?)", playerId);
@@ -166,6 +376,16 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         jdbc.update("delete from payment_gateway_operational_alerts where gateway_device_id in "
                 + "(select id from payment_gateway_devices where registered_by_user_id=?)", admin.getId());
         jdbc.update("delete from payment_gateway_devices where registered_by_user_id=?", admin.getId());
+        for (Long reportId : reconciliationReportIds) {
+            jdbc.update("delete from payment_gateway_daily_reconciliation_findings where report_id=?", reportId);
+            jdbc.update("delete from payment_gateway_daily_reconciliation_reports where id=?", reportId);
+        }
+        String providerReportPrefix = "QA-" + runId + "-%";
+        jdbc.update("delete from payment_gateway_provider_report_rows where import_id in "
+                + "(select id from payment_gateway_provider_report_imports where report_reference like ?)",
+                providerReportPrefix);
+        jdbc.update("delete from payment_gateway_provider_report_imports where report_reference like ?",
+                providerReportPrefix);
         jdbc.update("delete from deposit_receiving_bank_accounts where id in (?,?)", accountId, otherAccountId);
         jdbc.update("delete from idempotency_records where actor_id=?", admin.getId());
         Set<Long> userIds = new java.util.HashSet<>(playerIds);
@@ -212,7 +432,102 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         JsonNode response = objectMapper.readTree(enrolled.getResponse().getContentAsString());
         assertFalse(response.has("publicKeyBase64"));
         assertFalse(response.has("enrollmentToken"));
-        mockMvc.perform(enrollmentRequest(invitation.get("enrollmentToken").asText(), keys))
+        String deviceIdentifier = response.get("deviceIdentifier").asText();
+        jdbc.update("update payment_gateway_enrollment_invitations set expires_at=? where invitation_identifier=?",
+                Timestamp.from(Instant.now().minusSeconds(1)), invitation.get("invitationIdentifier").asText());
+        MvcResult recovered = mockMvc.perform(enrollmentRequest(invitation.get("enrollmentToken").asText(), keys))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode recoveredResponse = objectMapper.readTree(recovered.getResponse().getContentAsString());
+        assertEquals(deviceIdentifier, recoveredResponse.get("deviceIdentifier").asText());
+        assertEquals(response.get("credentialKeyId").asText(), recoveredResponse.get("credentialKeyId").asText());
+        mockMvc.perform(enrollmentRequest(
+                invitation.get("enrollmentToken").asText(), keys, "Changed device name"))
+                .andExpect(status().isConflict());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from payment_gateway_devices where device_identifier=?",
+                Integer.class, deviceIdentifier));
+    }
+
+    @Test
+    void invitationCreationCanBeRecoveredAndReplacedWithoutExposingTokensOrLeavingDuplicates() throws Exception {
+        String requestKey = UUID.randomUUID().toString();
+        MvcResult created = mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", adminToken)
+                .header("Idempotency-Key", requestKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invitationBody(accountId)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode invitation = objectMapper.readTree(created.getResponse().getContentAsString());
+        String originalToken = invitation.get("enrollmentToken").asText();
+        String invitationIdentifier = invitation.get("invitationIdentifier").asText();
+
+        JsonNode pending = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/admin/payment-gateway/enrollments/recovery")
+                        .header("Authorization", adminToken)
+                        .header("Idempotency-Key", requestKey))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals("PENDING", pending.get("status").asText());
+        assertFalse(pending.has("enrollmentToken"));
+        assertEquals(invitationIdentifier, pending.get("invitationIdentifier").asText());
+
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", adminToken)
+                .header("Idempotency-Key", requestKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invitationBody(accountId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("GATEWAY_INVITATION_ALREADY_CREATED"));
+
+        ObjectNode changedRequest = objectMapper.createObjectNode()
+                .put("displayName", "Changed gateway " + runId)
+                .put("receivingBankAccountId", accountId)
+                .put("paymentProvider", "TELEBIRR")
+                .put("singleSimAuthorized", true)
+                .putNull("receivingSubscriptionId");
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
+                .header("Authorization", adminToken)
+                .header("Idempotency-Key", requestKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(changedRequest)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("GATEWAY_INVITATION_IDEMPOTENCY_CONFLICT"));
+
+        String replacementKey = UUID.randomUUID().toString();
+        JsonNode replacement = objectMapper.readTree(mockMvc.perform(
+                post("/api/v1/admin/payment-gateway/enrollments/" + invitationIdentifier + "/replace")
+                        .header("Authorization", adminToken)
+                        .header("Idempotency-Key", replacementKey))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertNotEquals(invitationIdentifier, replacement.get("invitationIdentifier").asText());
+        assertNotEquals(originalToken, replacement.get("enrollmentToken").asText());
+
+        JsonNode expired = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/admin/payment-gateway/enrollments/recovery")
+                        .header("Authorization", adminToken)
+                        .header("Idempotency-Key", requestKey))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode replacementStatus = objectMapper.readTree(mockMvc.perform(
+                get("/api/v1/admin/payment-gateway/enrollments/recovery")
+                        .header("Authorization", adminToken)
+                        .header("Idempotency-Key", replacementKey))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertEquals("EXPIRED", expired.get("status").asText());
+        assertEquals("PENDING", replacementStatus.get("status").asText());
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*)
+                from payment_gateway_enrollment_invitations
+                where created_by_user_id=? and used_at is null and expires_at>utc_timestamp(6)
+                """, Integer.class, admin.getId()));
+        mockMvc.perform(enrollmentRequest(originalToken, newKeyPair()))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(enrollmentRequest(invitation.get("enrollmentToken").asText(), newKeyPair()))
                 .andExpect(status().isConflict());
     }
 
@@ -227,6 +542,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/admin/payment-gateway/events")
                 .header("Authorization", adminToken)
+                .param("receivingAccountId", "1")
                 .param("page", "0")
                 .param("size", "20"))
                 .andExpect(status().isOk());
@@ -287,12 +603,16 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         SignedRequest suspendedRequest = signPost(path, suspendedBody, keys,
                 device.get("credentialKeyId").asText());
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/suspend")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Pause gateway during security review\"}"))
                 .andExpect(status().isOk());
         mockMvc.perform(gatewayRequest(suspendedRequest, suspendedBody))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/activate")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Security review completed\"}"))
                 .andExpect(status().isOk());
         String reactivatedBody = eventBody(UUID.randomUUID().toString(), "REACTIVATED-" + runId);
         mockMvc.perform(gatewayRequest(
@@ -332,7 +652,9 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/revoke")
-                .header("Authorization", adminToken))
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Device decommissioned\"}"))
                 .andExpect(status().isOk());
         SignedRequest afterRevocation = signPost(path, eventBody(UUID.randomUUID().toString(), "REVOKED-" + runId),
                 keys, device.get("credentialKeyId").asText());
@@ -360,6 +682,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 .header("Authorization", adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        "expectedAssignmentVersion", 1,
                         "receivingBankAccountId", otherAccountId,
                         "receivingSubscriptionId", 22,
                         "singleSimAuthorized", false,
@@ -373,6 +696,25 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from payment_gateway_device_assignments "
                         + "where device_id=(select id from payment_gateway_devices where device_identifier=?) "
                         + "and assignment_version=1 and valid_until is not null",
+                Integer.class, deviceId));
+
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/devices/" + deviceId + "/assignment")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        "expectedAssignmentVersion", 1,
+                        "receivingBankAccountId", accountId,
+                        "receivingSubscriptionId", 17,
+                        "singleSimAuthorized", false,
+                        "reason", "Stale synthetic assignment change"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("GATEWAY_ASSIGNMENT_VERSION_CONFLICT"));
+        assertEquals(2, jdbc.queryForObject(
+                "select assignment_version from payment_gateway_devices where device_identifier=?",
+                Integer.class, deviceId));
+        assertEquals(2, jdbc.queryForObject(
+                "select count(*) from payment_gateway_device_assignments "
+                        + "where device_id=(select id from payment_gateway_devices where device_identifier=?)",
                 Integer.class, deviceId));
 
         String oldEventBody = objectMapper.writeValueAsString(oldAssignmentEvent);
@@ -710,6 +1052,41 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
+    void maskedPayerSmsMatchRemainsUnverifiedAndCannotCreditDeposit() throws Exception {
+        TestGateway gateway = registerGateway();
+        String reference = "MASKED-PAYER-" + runId;
+        Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
+                player.getNormalizedPhone());
+        String payerPhone = player.getNormalizedPhone();
+        String maskedPayerPhone = payerPhone.substring(0, 4) + "****"
+                + payerPhone.substring(payerPhone.length() - 4);
+        String eventId = submitGatewayEvent(gateway, reference, new BigDecimal("25.00"),
+                maskedPayerPhone, "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
+
+        assertEquals("MATCHED", matchingStatus(eventId));
+        assertEquals("MASKED_NUMBER_CONSISTENT", jdbc.queryForObject("""
+                select payer_validation_status from deposit_payment_matches m
+                join payment_gateway_events e on e.id=m.payment_event_id
+                where m.deposit_claim_id=? and e.event_identifier=?
+                """, String.class, claimId, eventId));
+        assertEquals("SMS_ASSISTED", jdbc.queryForObject(
+                "select verification_mode from deposit_claims where id=?", String.class, claimId));
+        assertEquals("UNVERIFIED", eventString(eventId, "verification_status"));
+        assertEquals("UNKNOWN", eventString(eventId, "settlement_status"));
+        assertEquals("PENDING", jdbc.queryForObject(
+                "select status from deposit_claims where id=?", String.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_verification_attempts where deposit_claim_id=?",
+                Integer.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
+                Integer.class, claimId));
+        assertEquals(0, jdbc.queryForObject(
+                "select count(*) from wallet_transactions where reference_type='DEPOSIT_CLAIM' and reference_id=?",
+                Integer.class, claimId));
+    }
+
+    @Test
     void requeuesAnEarlierPaymentWhenItsDepositArrivesLater() throws Exception {
         TestGateway gateway = registerGateway();
         String reference = "PAYMENT-FIRST-" + runId;
@@ -805,7 +1182,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         assertEquals("MATCHED", matchingStatus(eventId));
 
         User otherPlayer = saveUser(UserRole.PLAYER, "competing-player");
-        additionalPlayers.add(otherPlayer);
+        additionalUsers.add(otherPlayer);
         assertThrows(ConflictException.class, () -> createDeposit(reference, new BigDecimal("25.00"),
                 accountId, otherPlayer, otherPlayer.getNormalizedPhone()));
 
@@ -821,7 +1198,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                         + "(select id from payment_gateway_events where event_identifier=?)",
                 Integer.class, eventId));
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(
-                claimId, new BingoUserPrincipal(admin),
+                claimId, new BingoUserPrincipal(financeOfficer),
                 new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
                 UUID.randomUUID().toString()));
     }
@@ -829,7 +1206,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     @Test
     void simultaneousReferenceClaimsCommitOneClaimAndDurableConflictBeforeApprovalCanProceed() throws Exception {
         User secondPlayer = saveUser(UserRole.PLAYER, "parallel-claim-player");
-        additionalPlayers.add(secondPlayer);
+        additionalUsers.add(secondPlayer);
         String reference = "PARALLEL-CLAIM-" + runId;
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -873,7 +1250,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 + "where normalized_transaction_reference=? and status='OPEN'", Integer.class,
                 com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer.canonicalize(reference)));
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(claimId,
-                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                new BingoUserPrincipal(financeOfficer), new DepositApprovalRequest(reference,
                         DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()));
         assertEquals(0, jdbc.queryForObject(
                 "select count(*) from deposit_accounting_journals where deposit_claim_id=?",
@@ -890,7 +1267,8 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 player.getNormalizedPhone(), "1234", matchingTime);
         String matchingEvent = submitGatewayEvent(gateway, matchingReference, new BigDecimal("25.00"),
                 player.getNormalizedPhone(), "PAYMENT", "INCOMING", matchingTime);
-        assertEquals("MATCHED", matchingStatus(matchingEvent));
+        assertEquals("MATCHED", matchingStatus(matchingEvent),
+                "Unexpected payment matching exception: " + eventString(matchingEvent, "exception_code"));
 
         String wrongRecipientReference = "WRONG-RECIPIENT-" + runId;
         createDeposit(wrongRecipientReference, new BigDecimal("25.00"), accountId, player,
@@ -914,7 +1292,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
         Long claimId = createDeposit(reference, new BigDecimal("25.00"), accountId, player,
                 player.getNormalizedPhone());
         User competingPlayer = saveUser(UserRole.PLAYER, "approval-conflict-player");
-        additionalPlayers.add(competingPlayer);
+        additionalUsers.add(competingPlayer);
         jdbc.update("""
                 insert into deposit_payment_claim_conflicts
                     (normalized_transaction_reference, existing_deposit_claim_id, competing_player_id,
@@ -926,7 +1304,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 Timestamp.from(Instant.now()));
 
         assertThrows(ConflictException.class, () -> depositFinancialService.approve(
-                claimId, new BingoUserPrincipal(admin),
+                claimId, new BingoUserPrincipal(financeOfficer),
                 new DepositApprovalRequest(reference, DepositApprovalReason.PAYMENT_RECEIVED),
                 UUID.randomUUID().toString()));
         assertEquals("PENDING", jdbc.queryForObject(
@@ -946,11 +1324,10 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
                 player.getNormalizedPhone(), "PAYMENT", "INCOMING", Instant.now().minusSeconds(10));
         assertEquals("MATCHED", matchingStatus(eventId));
         assertEquals("COMPLETION_PENDING", depositFinancialService.approve(claimId,
-                new BingoUserPrincipal(admin), new DepositApprovalRequest(reference,
+                new BingoUserPrincipal(financeOfficer), new DepositApprovalRequest(reference,
                         DepositApprovalReason.PAYMENT_RECEIVED), UUID.randomUUID().toString()).body().status());
 
-        User checker = saveUser(UserRole.ADMIN, "sms-only-checker");
-        additionalPlayers.add(checker);
+        User checker = financeApprover;
         ConflictException rejected = assertThrows(ConflictException.class, () ->
                 depositFinancialService.confirmApproval(claimId, new BingoUserPrincipal(checker),
                         UUID.randomUUID().toString()));
@@ -1113,6 +1490,7 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
             throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/admin/payment-gateway/enrollments")
                 .header("Authorization", adminToken)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(invitationBody(receivingAccountId, subscriptionId, singleSimAuthorized)))
                 .andExpect(status().isOk())
@@ -1331,17 +1709,75 @@ class PaymentGatewaySecurityIntegrationTest extends MySqlIntegrationTest {
     private User saveUser(UserRole role, String label) {
         String phone = String.format(java.util.Locale.ROOT, "09%08d",
                 new java.security.SecureRandom().nextInt(100_000_000));
-        return users.save(User.create(phoneNormalizer.normalize(phone), label,
-                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, Set.of(role), Instant.now()));
+        User user = User.create(phoneNormalizer.normalize(phone), label,
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+                Set.of(role), Instant.now());
+        return users.save(user);
+    }
+
+    private User saveStaffUser(String roleKey, String label) {
+        String phone = String.format(java.util.Locale.ROOT, "09%08d",
+                new java.security.SecureRandom().nextInt(100_000_000));
+        User user = User.create(phoneNormalizer.normalize(phone), label,
+                passwordEncoder.encode("GatewayTest!"), AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(),
+                Instant.now());
+        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(roleKey))));
+        return users.save(user);
+    }
+
+    private void assertProviderReportRejected(String reportReference, String idempotencyKey,
+            Instant coverageStart, Instant coverageEnd, List<? extends java.util.Map<String, String>> transactions)
+            throws Exception {
+        String request = objectMapper.writeValueAsString(java.util.Map.of(
+                "receivingBankAccountId", accountId,
+                "reportReference", reportReference,
+                "coverageStart", coverageStart.toString(),
+                "coverageEnd", coverageEnd.toString(),
+                "transactions", transactions));
+        mockMvc.perform(post("/api/v1/admin/payment-gateway/provider-reports/import")
+                .header("Authorization", adminToken)
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request))
+                .andExpect(status().isBadRequest());
+    }
+
+    private List<Long> activeTelebirrAccounts() {
+        return jdbc.query("""
+                select id from deposit_receiving_bank_accounts
+                where lower(bank_name)='telebirr' and currency='ETB' and active=true
+                order by id
+                """, (row, index) -> row.getLong(1));
+    }
+
+    private void insertProviderReport(Long receivingAccountId, String reportReference,
+            Instant coverageStart, Instant coverageEnd) {
+        Instant importedAt = Instant.now();
+        jdbc.update("""
+                insert into payment_gateway_provider_report_imports
+                    (receiving_bank_account_id, report_reference, idempotency_key,
+                     request_fingerprint, coverage_start, coverage_end,
+                     imported_by_user_id, imported_at, transaction_count)
+                values (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                """, receivingAccountId, reportReference, "key-" + reportReference, "a".repeat(64),
+                Timestamp.from(coverageStart), Timestamp.from(coverageEnd), admin.getId(),
+                Timestamp.from(importedAt));
+    }
+
+    private LocalDate testBusinessDate(int dayOffset) {
+        int offset = (int) (Long.parseLong(runId.substring(0, 8), 16) % 300);
+        return LocalDate.of(2037, 1, 1).plusDays(offset + dayOffset);
     }
 
     private Long createAccount(Long userId, String bankName) {
         jdbc.update("""
                 insert into deposit_receiving_bank_accounts
-                    (bank_name, account_number_ciphertext, masked_account_number, account_holder_name,
-                     currency, active, player_deposits_enabled, created_by_user_id, updated_by_user_id,
+                    (bank_name, payment_provider_code, account_number_ciphertext, masked_account_number, account_holder_name,
+                     currency, active, player_deposits_enabled, gateway_assignment_enabled,
+                     created_by_user_id, updated_by_user_id,
                      created_at, updated_at)
-                values (?, 'synthetic-ciphertext', '****1234', 'Gateway Test', 'ETB', true, true, ?, ?, ?, ?)
+                values (?, 'TELEBIRR', 'synthetic-ciphertext', '****1234', 'Gateway Test',
+                        'ETB', true, true, true, ?, ?, ?, ?)
                 """, bankName, userId, userId, Timestamp.from(Instant.now()), Timestamp.from(Instant.now()));
         return jdbc.queryForObject("select last_insert_id()", Long.class);
     }

@@ -15,6 +15,7 @@
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
     "e2e": "playwright test",
+    "e2e:payment-gateway": "playwright test tests/e2e/payment-gateways-sidebar.spec.ts",
     "e2e:list": "playwright test --list"
   },
   "dependencies": {

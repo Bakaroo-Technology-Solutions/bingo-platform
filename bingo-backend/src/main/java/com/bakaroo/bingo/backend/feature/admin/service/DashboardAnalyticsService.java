@@ -45,7 +45,7 @@ public class DashboardAnalyticsService {
                 select count(*) as total,
                        coalesce(sum(case when u.status='ACTIVE' then 1 else 0 end), 0) as active,
                        coalesce(sum(case when u.status='SUSPENDED' then 1 else 0 end), 0) as suspended
-                from users u where exists (select 1 from user_roles r where r.user_id=u.id and r.role='PLAYER')
+                from users u where u.identity_type='PLAYER'
                 """, (rs, row) -> new long[] { rs.getLong("total"), rs.getLong("active"), rs.getLong("suspended") });
         if (totals.size() != 1) throw new IllegalStateException("Player totals unavailable");
 
@@ -53,12 +53,13 @@ public class DashboardAnalyticsService {
                 select %s as business_date, count(*) as metric
                 from users u
                 where u.created_at>=:from and u.created_at<:to
-                  and exists (select 1 from user_roles r where r.user_id=u.id and r.role='PLAYER')
+                  and u.identity_type='PLAYER'
                 group by business_date
                 """.formatted(DAY.formatted("u.created_at")), range);
         Map<LocalDate, Long> participants = grouped("""
                 select %s as business_date, count(distinct t.owner_id) as metric
                 from bingo_sessions s join bingo_tickets t on t.session_id=s.id
+                join users u on u.id=t.owner_id and u.identity_type='PLAYER'
                 where s.started_at>=:from and s.started_at<:to
                 group by business_date
                 """.formatted(DAY.formatted("s.started_at")), range);
@@ -70,7 +71,8 @@ public class DashboardAnalyticsService {
                 """.formatted(DAY.formatted("s.ended_at")), range);
         Map<LocalDate, Long> tickets = grouped("""
                 select %s as business_date, count(*) as metric
-                from bingo_tickets t where t.purchased_at>=:from and t.purchased_at<:to
+                from bingo_tickets t join users u on u.id=t.owner_id and u.identity_type='PLAYER'
+                where t.purchased_at>=:from and t.purchased_at<:to
                 group by business_date
                 """.formatted(DAY.formatted("t.purchased_at")), range);
         List<DashboardAnalyticsDay> daily = new ArrayList<>(days);

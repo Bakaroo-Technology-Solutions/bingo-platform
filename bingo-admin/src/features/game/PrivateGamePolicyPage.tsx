@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { activatePrivateGamePolicy, createPrivateGamePolicy, deactivatePrivateGamePolicy, privateGamePolicyHistory } from "../../api/admin";
 import type { PrivateGamePolicyItemResponse } from "../../api/admin";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -59,7 +59,7 @@ export function PrivateGamePolicyPage() {
   const [uncertainTransition, setUncertainTransition] = useState<PolicyActivation | null>(null);
   const policies = history.data?.content ?? [];
   const activePolicy = policies.find(policy => policy.status === "ACTIVE");
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const isAdmin = hasPermission(session?.user, "GAME_POLICY_MANAGE");
 
   useEffect(() => {
     if (!initializedFromActive && activePolicy) {

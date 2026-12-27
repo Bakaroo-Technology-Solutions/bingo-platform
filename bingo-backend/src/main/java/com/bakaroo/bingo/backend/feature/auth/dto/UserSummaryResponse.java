@@ -4,6 +4,7 @@ import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.PasswordResetEmailStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import java.time.Instant;
 import java.util.Set;
 
@@ -23,5 +24,10 @@ public record UserSummaryResponse(
         Instant activationEmailSentAt,
         Instant activationEmailStatusUpdatedAt,
         PasswordResetEmailStatus passwordResetEmailStatus,
-        Instant passwordResetEmailStatusUpdatedAt) {
+        Instant passwordResetEmailStatusUpdatedAt,
+        Set<String> staffRoles,
+        Set<String> effectivePermissions,
+        long securityTokenVersion,
+        UserIdentityType identityType,
+        StaffOnboardingState onboardingState) {
 }

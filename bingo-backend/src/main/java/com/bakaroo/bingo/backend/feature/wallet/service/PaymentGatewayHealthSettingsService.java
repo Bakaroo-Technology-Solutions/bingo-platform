@@ -2,8 +2,8 @@ package com.bakaroo.bingo.backend.feature.wallet.service;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayHealthSettingsResponse;
 import java.sql.Timestamp;
@@ -42,8 +42,10 @@ public class PaymentGatewayHealthSettingsService {
     public PaymentGatewayHealthSettingsResponse update(BingoUserPrincipal principal,
             PaymentGatewayHealthSettingsRequest request) {
         User actor = principal == null ? null : principal.getUser();
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "An active Admin is required");
+        if (principal == null || actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_DEVICE_MANAGE)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "An active staff account with gateway-device management permission is required");
         }
         if (request == null || request.reason() == null || request.reason().isBlank()
                 || request.staleAfterMinutes() < 45 || request.staleAfterMinutes() > 240

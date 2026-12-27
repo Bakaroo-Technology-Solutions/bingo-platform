@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.admin.repository;
 
 import com.bakaroo.bingo.backend.feature.admin.entity.PlayerVerificationReview;
 import com.bakaroo.bingo.backend.feature.user.entity.PlayerVerificationStatus;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -14,12 +15,10 @@ public interface PlayerVerificationReviewRepository extends JpaRepository<Player
 
     List<PlayerVerificationReview> findByPlayer_IdOrderByReviewedAtDescIdDesc(Long playerId);
 
-    Page<PlayerVerificationReview> findByReviewedAtGreaterThanEqualAndReviewedAtLessThanOrderByReviewedAtDescIdDesc(
-            Instant from, Instant to, Pageable pageable);
-
     @Query("""
             select r from PlayerVerificationReview r
             where r.reviewedAt >= :from and r.reviewedAt < :to
+                and r.player.identityType = :identityType
                 and (:status is null or r.status = :status)
                 and (:query is null
                     or lower(r.player.displayName) like concat('%', :query, '%')
@@ -35,6 +34,7 @@ public interface PlayerVerificationReviewRepository extends JpaRepository<Player
             @Param("to") Instant to,
             @Param("query") String query,
             @Param("numericQuery") Long numericQuery,
+            @Param("identityType") UserIdentityType identityType,
             @Param("status") PlayerVerificationStatus status,
             Pageable pageable);
 }

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, Card, CardContent, FormControlLabel, LinearProgress, Stack, Switch, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   createPlayerAnnouncement,
   deletePlayerAnnouncement,
@@ -22,8 +23,8 @@ import {
   type PlayerAppSettingsRequest,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
-import { TelebirrDepositAccountsPage } from "../wallet/TelebirrDepositAccountsPage";
 
 const emptySettings: PlayerAppSettingsRequest = {
   bannerTitleEn: "", bannerTitleAm: "", bannerBodyEn: "", bannerBodyAm: "",
@@ -35,14 +36,24 @@ const emptyAnnouncement: PlayerAnnouncementRequest = {
   showInCarousel: false, displayOrder: 0,
 };
 
+const playerAppTabIds = new Set(["information", "carousel", "messages", "apk"]);
+
 export function PlayerAppPage() {
   const { t } = useTranslation();
+  const { tab } = useParams<{ tab?: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const session = useSession();
+  const canManageApp = hasPermission(session?.user, "ADMIN_PLAYER_APP_MANAGE");
+  const canManageApk = hasPermission(session?.user, "ADMIN_APK_MANAGE");
+  const isApkRoute = location.pathname === "/player-app/apk";
   const client = useQueryClient();
-  const settingsQuery = useQuery({ queryKey: ["player-app-settings"], queryFn: playerAppSettings });
-  const sessionDurationQuery = useQuery({ queryKey: ["player-app-session-duration"], queryFn: playerSessionDuration });
-  const messagesQuery = useQuery({ queryKey: ["player-app-messages"], queryFn: playerAnnouncements });
-  const bannersQuery = useQuery({ queryKey: ["player-app-banners"], queryFn: playerBannerSlides });
-  const apkQuery = useQuery({ queryKey: ["player-app-apk"], queryFn: playerApkRelease });
+  const activeTab = isApkRoute ? "apk" : tab && playerAppTabIds.has(tab) ? tab : "information";
+  const settingsQuery = useQuery({ queryKey: ["player-app-settings"], queryFn: playerAppSettings, enabled: canManageApp && activeTab === "information" });
+  const sessionDurationQuery = useQuery({ queryKey: ["player-app-session-duration"], queryFn: playerSessionDuration, enabled: canManageApp && activeTab === "information" });
+  const messagesQuery = useQuery({ queryKey: ["player-app-messages"], queryFn: playerAnnouncements, enabled: canManageApp && activeTab === "messages" });
+  const bannersQuery = useQuery({ queryKey: ["player-app-banners"], queryFn: playerBannerSlides, enabled: canManageApp && activeTab === "carousel" });
+  const apkQuery = useQuery({ queryKey: ["player-app-apk"], queryFn: playerApkRelease, enabled: canManageApk && activeTab === "apk" });
   const [settings, setSettings] = useState(emptySettings);
   const [sessionDurationHours, setSessionDurationHours] = useState(72);
   const [sessionDurationNotice, setSessionDurationNotice] = useState(false);
@@ -51,15 +62,27 @@ export function PlayerAppPage() {
   const [banner, setBanner] = useState<PlayerAnnouncementRequest>({ ...emptyAnnouncement, showInCarousel: true });
   const [editingBannerId, setEditingBannerId] = useState<number | null>(null);
   const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
-  const [activeTab, setActiveTab] = useState(() =>
-    new URLSearchParams(window.location.search).get("tab") === "telebirr"
-      ? "telebirr"
-      : "information",
-  );
   const [apkFile, setApkFile] = useState<File | null>(null);
   const [apkProgress, setApkProgress] = useState(0);
   const [apkNotice, setApkNotice] = useState<string | null>(null);
   const [apkFileError, setApkFileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (location.pathname === "/player-app" && location.search) {
+      const legacyTab = new URLSearchParams(location.search).get("tab");
+      if (legacyTab === "telebirr") {
+        navigate("/payment-gateways/receiving-accounts", { replace: true });
+      } else if (legacyTab && playerAppTabIds.has(legacyTab)) {
+        navigate(legacyTab === "information" ? "/player-app" : `/player-app/${legacyTab}`, { replace: true });
+      } else {
+        navigate("/player-app", { replace: true });
+      }
+    } else if (tab === "telebirr") {
+      navigate("/payment-gateways/receiving-accounts", { replace: true });
+    } else if (tab && !playerAppTabIds.has(tab)) {
+      navigate("/player-app", { replace: true });
+    }
+  }, [location.pathname, location.search, navigate, tab]);
 
   useEffect(() => {
     if (settingsQuery.data) setSettings({
@@ -153,26 +176,25 @@ export function PlayerAppPage() {
     .map(error => getUserFacingErrorMessage(error) ?? t("Something went wrong. Please try again."));
 
   return <Box>
-    <AdminPageHeader title={t("Player app content")} description={t("Manage the banner, contact links, legal information, and player announcements.")} />
+    <AdminPageHeader title={t(isApkRoute ? "Android APK" : "Player app content")} description={t(isApkRoute ? "Manage the Android APK release available to players." : "Manage the banner, contact links, legal information, and player announcements.")} />
     {errors.map((error, index) => <Alert key={`${index}-${error}`} severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>)}
 
-    <Tabs
+    {canManageApp || canManageApk ? <Tabs
       value={activeTab}
-      onChange={(_, value: string) => setActiveTab(value)}
+      onChange={(_, value: string) => navigate(value === "information" ? "/player-app" : `/player-app/${value}`)}
       variant="scrollable"
       scrollButtons="auto"
       allowScrollButtonsMobile
       aria-label={t("Player app sections")}
       sx={{ mb: 2, borderBottom: 1, borderColor: "divider" }}
     >
-      <Tab id="player-app-tab-information" aria-controls="player-app-panel-information" value="information" label={t("App information")} />
-      <Tab id="player-app-tab-carousel" aria-controls="player-app-panel-carousel" value="carousel" label={t("Carousel slides")} />
-      <Tab id="player-app-tab-messages" aria-controls="player-app-panel-messages" value="messages" label={t("Messages and announcements")} />
-      <Tab id="player-app-tab-telebirr" aria-controls="player-app-panel-telebirr" value="telebirr" label={t("nav.telebirrNumbers")} />
-      <Tab id="player-app-tab-apk" aria-controls="player-app-panel-apk" value="apk" label={t("Android APK")} />
-    </Tabs>
+      {canManageApp ? <Tab id="player-app-tab-information" aria-controls="player-app-panel-information" value="information" label={t("App information")} /> : null}
+      {canManageApp ? <Tab id="player-app-tab-carousel" aria-controls="player-app-panel-carousel" value="carousel" label={t("Carousel slides")} /> : null}
+      {canManageApp ? <Tab id="player-app-tab-messages" aria-controls="player-app-panel-messages" value="messages" label={t("Messages and announcements")} /> : null}
+      {canManageApk ? <Tab id="player-app-tab-apk" aria-controls="player-app-panel-apk" value="apk" label={t("Android APK")} /> : null}
+    </Tabs> : null}
 
-    <Box role="tabpanel" id="player-app-panel-information" aria-labelledby="player-app-tab-information" hidden={activeTab !== "information"}>
+    {canManageApp ? <Box role="tabpanel" id="player-app-panel-information" aria-labelledby="player-app-tab-information" hidden={activeTab !== "information"}>
     <Card sx={{ mb: 3 }}>
       <CardContent>
         <Typography variant="h6" gutterBottom>{t("Player app information")}</Typography>
@@ -215,13 +237,9 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
-    </Box>
+    </Box> : null}
 
-    <Box role="tabpanel" id="player-app-panel-telebirr" aria-labelledby="player-app-tab-telebirr" hidden={activeTab !== "telebirr"}>
-      {activeTab === "telebirr" && <TelebirrDepositAccountsPage embedded />}
-    </Box>
-
-    <Box role="tabpanel" id="player-app-panel-apk" aria-labelledby="player-app-tab-apk" hidden={activeTab !== "apk"}>
+    {canManageApk ? <Box role="tabpanel" id="player-app-panel-apk" aria-labelledby="player-app-tab-apk" hidden={activeTab !== "apk"}>
       <Card>
         <CardContent>
           <Typography variant="h6" gutterBottom>{t("Android production APK")}</Typography>
@@ -307,9 +325,9 @@ export function PlayerAppPage() {
           </>}
         </CardContent>
       </Card>
-    </Box>
+    </Box> : null}
 
-    <Box role="tabpanel" id="player-app-panel-carousel" aria-labelledby="player-app-tab-carousel" hidden={activeTab !== "carousel"}>
+    {canManageApp ? <Box role="tabpanel" id="player-app-panel-carousel" aria-labelledby="player-app-tab-carousel" hidden={activeTab !== "carousel"}>
     <Card sx={{ mb: 3 }}>
       <CardContent>
         <Typography variant="h6" gutterBottom>{t("Profile carousel slides")}</Typography>
@@ -347,9 +365,9 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
-    </Box>
+    </Box> : null}
 
-    <Box role="tabpanel" id="player-app-panel-messages" aria-labelledby="player-app-tab-messages" hidden={activeTab !== "messages"}>
+    {canManageApp ? <Box role="tabpanel" id="player-app-panel-messages" aria-labelledby="player-app-tab-messages" hidden={activeTab !== "messages"}>
     <Card>
       <CardContent>
         <Typography variant="h6" gutterBottom>{t("Player messages and announcements")}</Typography>
@@ -381,6 +399,6 @@ export function PlayerAppPage() {
         </Stack>
       </CardContent>
     </Card>
-    </Box>
+    </Box> : null}
   </Box>;
 }

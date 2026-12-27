@@ -15,7 +15,7 @@ import com.bakaroo.bingo.backend.feature.notification.entity.NotificationCategor
 import com.bakaroo.bingo.backend.feature.notification.entity.NotificationPriority;
 import com.bakaroo.bingo.backend.feature.notification.service.NotificationEventService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.config.WalletProperties;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositClaimRequest;
@@ -134,6 +134,7 @@ public class WalletService {
 
     @Transactional(readOnly = true)
     public Page<WalletTransactionResponse> getAdminPlayerTransactions(Long playerId, Pageable pageable) {
+        requirePlayerTarget(playerId);
         return walletTransactionRepository.findByOwnerId(playerId, pageable).map(this::toTransactionResponse);
     }
 
@@ -148,6 +149,7 @@ public class WalletService {
     public Page<DepositClaimResponse> getAdminPlayerDeposits(Long playerId, Pageable pageable,
             BingoUserPrincipal principal) {
         User viewer = requireFinanceViewer(principal);
+        requirePlayerTarget(playerId);
         return depositClaimRepository.findByPlayerId(playerId, pageable)
                 .map(claim -> toDepositResponse(claim, canVerifyReference(viewer, claim)));
     }
@@ -237,11 +239,27 @@ public class WalletService {
                                 "Deposit amount exceeds the configured maximum of "
                                         + maximumDepositAmount.toPlainString());
                     }
+                    com.bakaroo.bingo.backend.feature.wallet.dto.DepositBankAccountResponse receivingAccount = null;
                     if (request.receivingBankAccountId() != null) {
-                        depositBankAccountService.requireActive(request.receivingBankAccountId(), request.currency());
+                        receivingAccount = depositBankAccountService.requireActive(
+                                request.receivingBankAccountId(), request.currency());
+                    }
+                    String paymentProviderCode = receivingAccount == null
+                            ? paymentProvider.currentInstructions().providerName()
+                            : receivingAccount.paymentProviderCode();
+                    if (paymentProviderCode == null || paymentProviderCode.isBlank()) {
+                        paymentProviderCode = receivingAccount == null
+                                ? null
+                                : PaymentGatewayProviderCatalog.providerCodeForReceivingAccount(
+                                        receivingAccount.bankName());
+                    }
+                    if (!PaymentGatewayProviderCatalog.supportsPlayerDeposits(paymentProviderCode)) {
+                        throw new BadRequestException("UNSUPPORTED_PAYMENT_PROVIDER",
+                                "The selected payment provider is not available for player deposits");
                     }
                     DepositClaim existingClaim = depositClaimRepository
-                            .findByNormalizedTelebirrReference(normalizedReference).orElse(null);
+                            .findByPaymentProviderAndNormalizedPaymentReference(
+                                    paymentProviderCode, normalizedReference).orElse(null);
                     Instant submittedAt = Instant.now();
                     String payerPhoneNumber = request.payerPhoneNumber();
                     if (payerPhoneNumber == null || payerPhoneNumber.isBlank()) {
@@ -258,12 +276,13 @@ public class WalletService {
                                 || !java.util.Objects.equals(existingClaim.getPayerPhoneFingerprint(),
                                         payerFingerprint == null ? null : payerFingerprint.value());
                         if (competing) {
-                            claimConflictRecorder.record(existingClaim.getId(), normalizedReference, player.getId(),
-                                    submittedAmount, request.currency(), request.receivingBankAccountId(),
+                            claimConflictRecorder.record(paymentProviderCode, existingClaim.getId(),
+                                    normalizedReference, player.getId(), submittedAmount, request.currency(),
+                                    request.receivingBankAccountId(),
                                     payerFingerprint, operationId);
                         }
                         throw new PersistedConflictException("DUPLICATE_TELEBIRR_REFERENCE",
-                                "That telebirr reference has already been submitted");
+                                "That payment reference has already been submitted");
                     }
 
                     BigDecimal cashAmount = MoneyValues.requireMoneyPrecision(request.submittedCashAmount());
@@ -285,6 +304,7 @@ public class WalletService {
                             payerFingerprint == null ? null : payerFingerprint.expiresAt(),
                             request.recipientAccountSuffix(),
                             request.playerTransactionAt());
+                    claim.setPaymentIdentity(paymentProviderCode, normalizedReference);
                     claim.setSubmissionMethod(request.submissionMethod() == null
                             ? DepositSubmissionMethod.MANUAL : request.submissionMethod());
                     claim = depositClaimRepository.save(claim);
@@ -299,22 +319,26 @@ public class WalletService {
                     return toDepositResponse(claim, false);
                     });
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
-            if (isDuplicateTelebirrReference(exception)) {
+            if (isDuplicatePaymentReference(exception)) {
                 throw new ConflictException("DUPLICATE_TELEBIRR_REFERENCE",
-                        "That telebirr reference has already been submitted");
+                        "That payment reference has already been submitted");
             }
             throw exception;
         }
     }
 
-    private boolean isDuplicateTelebirrReference(Throwable failure) {
+    private boolean isDuplicatePaymentReference(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException constraintFailure
-                    && "uk_deposit_claims_reference".equalsIgnoreCase(constraintFailure.getConstraintName())) {
+                    && ("uk_deposit_claims_provider_reference".equalsIgnoreCase(
+                            constraintFailure.getConstraintName())
+                    || "uk_deposit_claims_reference".equalsIgnoreCase(constraintFailure.getConstraintName()))) {
                 return true;
             }
             String message = cause.getMessage();
-            if (message != null && message.toLowerCase(Locale.ROOT).contains("uk_deposit_claims_reference")) {
+            if (message != null && (message.toLowerCase(Locale.ROOT)
+                    .contains("uk_deposit_claims_provider_reference")
+                    || message.toLowerCase(Locale.ROOT).contains("uk_deposit_claims_reference"))) {
                 return true;
             }
         }
@@ -326,7 +350,7 @@ public class WalletService {
             BingoUserPrincipal principal,
             DepositReviewRequest request,
             String idempotencyKey) {
-        requireAdmin(principal);
+        principal.requirePermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE.name());
         throw new ConflictException("DEPOSIT_VERIFICATION_REQUIRED",
                 "An unverified deposit cannot be approved or credited");
     }
@@ -336,7 +360,7 @@ public class WalletService {
             BingoUserPrincipal principal,
             WalletAdjustmentRequest request,
             String idempotencyKey) {
-        requireAdmin(principal);
+        principal.requirePermission(StaffPermission.FINANCE_WALLET_ADJUSTMENT_REQUEST.name());
         throw new ConflictException("WALLET_ADJUSTMENT_MAKER_CHECKER_REQUIRED",
                 "Direct wallet adjustments are disabled; submit a maker-checker request instead");
     }
@@ -353,18 +377,16 @@ public class WalletService {
 
     private User requirePlayer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.hasRole(UserRole.PLAYER)) {
+        if (!user.isPlayerIdentity()) {
             throw new BadRequestException("PLAYER_ROLE_REQUIRED", "This endpoint is available to player accounts only");
         }
         return user;
     }
 
-    private User requireAdmin(BingoUserPrincipal principal) {
-        User user = principal.getUser();
-        if (!(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
-            throw new BadRequestException("ADMIN_ROLE_REQUIRED", "This endpoint is available to admin or support accounts only");
-        }
-        return user;
+    private User requirePlayerTarget(Long playerId) {
+        return userRepository.findById(playerId)
+                .filter(User::isPlayerIdentity)
+                .orElseThrow(() -> new NotFoundException("PLAYER_NOT_FOUND", "Player account not found"));
     }
 
     private Wallet ensureWallet(User owner) {
@@ -444,7 +466,10 @@ public class WalletService {
                 paymentProgress(claim),
                 claim.getSubmissionMethod().name(),
                 claim.getRecipientAccountSuffix(),
-                claim.getPlayerTransactionAt());
+                claim.getPlayerTransactionAt(),
+                claim.getPaymentProvider(),
+                revealReference ? claim.getNormalizedPaymentReference()
+                        : maskReference(claim.getNormalizedPaymentReference()));
     }
 
     private boolean hasSufficientVerificationEvidence(DepositClaim claim) {
@@ -454,9 +479,17 @@ public class WalletService {
         Integer count = jdbc.queryForObject("""
                 select count(*) from deposit_verification_attempts v
                 join deposit_bank_statement_entries s on s.id=v.statement_entry_id
-                join users verifier on verifier.id=v.reviewer_user_id and verifier.status='ACTIVE'
-                join user_roles role on role.user_id=verifier.id and role.role in ('SUPPORT','ADMIN')
-                where v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
+                join users verifier on verifier.id=v.reviewer_user_id
+                    and verifier.status='ACTIVE' and verifier.identity_type='STAFF'
+                where exists (
+                    select 1 from user_staff_roles assignment
+                    join staff_roles assigned_role on assigned_role.role_key=assignment.role_key
+                        and assigned_role.active=1
+                    join staff_role_permissions role_permission on role_permission.role_key=assigned_role.role_key
+                        and role_permission.permission_key='FINANCE_DEPOSIT_VERIFY'
+                    where assignment.user_id=verifier.id
+                )
+                  and v.id=(select max(id) from deposit_verification_attempts where deposit_claim_id=?)
                   and v.outcome='MATCHED' and v.reviewer_user_id=? and s.settlement_state='SETTLED'
                   and s.receiving_bank_account_id=? and s.transaction_reference=?
                   and s.amount=? and s.currency=?
@@ -503,17 +536,19 @@ public class WalletService {
 
     private User requireFinanceViewer(BingoUserPrincipal principal) {
         User user = principal.getUser();
-        if (!user.isActive() || !(user.hasRole(UserRole.ADMIN) || user.hasRole(UserRole.SUPPORT))) {
+        if (!user.isActive() || !user.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VIEW)) {
             throw new ConflictException("DEPOSIT_STAFF_AUTHORIZATION_REQUIRED",
-                    "An active support or administrator account is required");
+                    "An active staff account with deposit-view permission is required");
         }
         return user;
     }
 
     private boolean canVerifyReference(User viewer, DepositClaim claim) {
         return viewer.isActive() && claim.getReceivingBankAccountId() != null && claim.getVerifiedBy() == null
-                && (claim.getStatus() == DepositClaimStatus.PENDING && viewer.hasRole(UserRole.SUPPORT)
-                        || claim.getStatus() == DepositClaimStatus.REJECTED && viewer.hasRole(UserRole.ADMIN));
+                && (claim.getStatus() == DepositClaimStatus.PENDING
+                                && viewer.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_VERIFY)
+                        || claim.getStatus() == DepositClaimStatus.REJECTED
+                                && viewer.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_APPROVAL_PREPARE));
     }
 
     private String maskReference(String reference) {

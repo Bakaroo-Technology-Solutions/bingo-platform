@@ -12,7 +12,6 @@ import { ListRefreshButton, ListRefreshError } from "../../components/ListRefres
 import { StatusState } from "../../components/StatusState";
 import { useListSessionState } from "../../components/useListSessionState";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
-import { useSession } from "../../api/session";
 import { translateAdminStatus } from "../../i18n";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
@@ -24,7 +23,6 @@ export function DepositsPage() {
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
-  const authSession = useSession();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = usePrivateListSearch("deposits");
   const [status, setStatus] = useListSessionState(
@@ -39,10 +37,7 @@ export function DepositsPage() {
     queryFn: () => deposits(page, pageSize, normalizedQuery || undefined, status || undefined),
     placeholderData: keepPreviousData,
   });
-  const isAdmin = authSession?.user.roles.includes("ADMIN") ?? false;
-  const isSupport = authSession?.user.roles.includes("SUPPORT") ?? false;
-  const displayPaymentReference = (reference: string) =>
-    isSupport && !isAdmin ? maskPaymentReference(reference) : reference;
+  const displayPaymentReference = (reference: string) => maskPaymentReference(reference);
 
   if (depositsQuery.isLoading) {
     return <StatusState title={t("Loading deposits")} loading message={t("Fetching deposit queue")} />;

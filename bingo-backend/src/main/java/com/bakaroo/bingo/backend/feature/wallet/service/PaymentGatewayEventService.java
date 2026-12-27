@@ -426,7 +426,8 @@ public class PaymentGatewayEventService {
                 select d.id
                 from payment_gateway_events e
                 left join deposit_claims d
-                  on d.normalized_telebirr_reference=e.normalized_transaction_reference
+                  on d.payment_provider=e.payment_provider
+                 and d.normalized_payment_reference=e.normalized_transaction_reference
                 where e.id=?
                 order by d.id
                 limit 1
@@ -589,11 +590,13 @@ public class PaymentGatewayEventService {
 
     private boolean isReceivingAccountActive(Long accountId) {
         Boolean active = jdbc.query("""
-                select active
+                select active, gateway_assignment_enabled
                 from deposit_receiving_bank_accounts
                 where id=?
                 for update
-                """, result -> result.next() ? result.getBoolean(1) : null, accountId);
+                """, result -> result.next()
+                        ? result.getBoolean("active") && result.getBoolean("gateway_assignment_enabled")
+                        : null, accountId);
         return Boolean.TRUE.equals(active);
     }
 

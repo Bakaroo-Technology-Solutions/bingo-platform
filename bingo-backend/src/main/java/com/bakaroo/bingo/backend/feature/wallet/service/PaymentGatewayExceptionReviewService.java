@@ -16,7 +16,7 @@ public class PaymentGatewayExceptionReviewService {
     }
 
     @Transactional(readOnly = true)
-    public List<PaymentGatewayReviewCaseResponse> openCases() {
+    public List<PaymentGatewayReviewCaseResponse> listOpenCases() {
         return jdbc.query("""
                 select case_type, case_id, payment_event_id, deposit_claim_id, reason_code, status,
                        normalized_reference, event_amount, contested_amount, currency,

@@ -21,8 +21,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 class AdminNotificationControllerTest {
     @Test
-    void adminEndpointsRequireAdminRole() {
-        assertEquals("hasRole('ADMIN')", AdminNotificationController.class.getAnnotation(PreAuthorize.class).value());
+    void notificationEndpointsRequireExplicitPermissions() throws NoSuchMethodException {
+        assertEquals("denyAll()", AdminNotificationController.class.getAnnotation(PreAuthorize.class).value());
+        assertEquals("hasAuthority('NOTIFICATION_VIEW')",
+                AdminNotificationController.class.getMethod("overview").getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -54,6 +56,7 @@ class AdminNotificationControllerTest {
         ResponseStatusException error=assertThrows(ResponseStatusException.class,()->controller.notificationDetail(31,9001));
         assertEquals(HttpStatus.NOT_FOUND,error.getStatusCode());
         verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("where n.id=? and nr.user_id=?"),eq(31L),eq(9001L));
+        verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("u.identity_type='PLAYER'"),eq(31L),eq(9001L));
     }
 
     @Test

@@ -2,8 +2,8 @@ package com.bakaroo.bingo.backend.feature.wallet.service;
 
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.DepositAutomationControlResponse;
 import java.sql.Timestamp;
@@ -36,9 +36,10 @@ public class DepositAutomationControlService {
 
     @Transactional
     public DepositAutomationControlResponse update(User actor, DepositAutomationControlRequest request) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.FINANCE_DEPOSIT_POLICY_MANAGE)) {
             throw new ConflictException("DEPOSIT_AUTOMATION_ADMIN_REQUIRED",
-                    "An active administrator is required to change deposit automation controls");
+                    "An active staff account with deposit-policy permission is required");
         }
         DepositAutomationControlResponse current = jdbc.queryForObject("""
                 select paused, version, updated_by_user_id, updated_at, update_reason

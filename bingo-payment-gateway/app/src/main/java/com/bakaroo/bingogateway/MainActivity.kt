@@ -49,12 +49,21 @@ class MainActivity : ComponentActivity() {
         val app = gateway
         val scope = rememberCoroutineScope()
         var config by remember { mutableStateOf(app.config()) }
-        var url by remember { mutableStateOf(config?.backendUrl ?: BuildConfig.DEFAULT_BACKEND_URL) }
-        var deviceName by remember { mutableStateOf("Sunset Gateway Device") }
-        var invitationToken by remember { mutableStateOf("") }
+        var pendingEnrollment by remember { mutableStateOf(app.pendingEnrollmentRequest()) }
+        var pendingEnrollmentUnavailable by remember {
+            mutableStateOf(app.hasPendingEnrollmentRequest() && app.pendingEnrollmentRequest() == null)
+        }
+        var deviceName by remember {
+            mutableStateOf(pendingEnrollment?.displayName ?: "Sunset Gateway Device")
+        }
+        var invitationToken by remember {
+            mutableStateOf(pendingEnrollment?.invitationToken ?: "")
+        }
         var pendingRotation by remember { mutableStateOf(app.pendingRotation()) }
         var pendingEnrollmentKey by remember { mutableStateOf(app.pendingEnrollmentKey()) }
         var confirmRotateCredential by remember { mutableStateOf(false) }
+        var confirmResetPendingEnrollment by remember { mutableStateOf(false) }
+        var enrollmentInProgress by remember { mutableStateOf(false) }
         var events by remember { mutableStateOf(emptyList<PaymentEvent>()) }
         var counts by remember { mutableStateOf(intArrayOf(0, 0, 0, 0, 0, 0, 0)) }
         var lastEventDelivery by remember { mutableStateOf<Long?>(null) }
@@ -82,6 +91,9 @@ class MainActivity : ComponentActivity() {
             lastSuccessfulSync = app.lastSuccessfulSync()
             lastSuccessfulHeartbeat = app.lastSuccessfulHeartbeat()
             config = app.config()
+            pendingEnrollment = app.pendingEnrollmentRequest()
+            pendingEnrollmentUnavailable =
+                app.hasPendingEnrollmentRequest() && pendingEnrollment == null
             diagnostic = app.lastDiagnostic()
             smsGranted = ContextCompat.checkSelfPermission(
                 this@MainActivity,
@@ -89,6 +101,7 @@ class MainActivity : ComponentActivity() {
             ) == PackageManager.PERMISSION_GRANTED
         }
         LaunchedEffect(Unit) { while (true) { refresh(); delay(5_000) } }
+        val savedConfigurationUnverified = config == null && app.hasStoredConfig()
 
         Scaffold(topBar = { TopAppBar(title = { Text("Sunset Bingo • Payment Gateway") }) }) { pad ->
             LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -96,37 +109,71 @@ class MainActivity : ComponentActivity() {
                 item {
                     Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Device registration", style = MaterialTheme.typography.titleLarge)
+                        Text("Environment: ${GatewayEnvironment.name}")
                         Text(when {
+                            config?.environmentConflict == true -> "Backend environment conflict"
+                            savedConfigurationUnverified -> "Saved configuration requires recovery"
                             config?.credentialRevoked == true -> "Credential revoked by server"
                             config?.configured == true -> "Enrolled • ${config?.deviceId}"
                             else -> "Not provisioned"
                         })
-                        if (config?.configured != true) {
-                            Text("Environment: ${BuildConfig.ENVIRONMENT_NAME}")
-                            OutlinedTextField(url, { url = it }, label = { Text("Backend HTTPS URL") },
-                                readOnly = BuildConfig.BACKEND_URL_LOCKED,
-                                supportingText = if (BuildConfig.BACKEND_URL_LOCKED) {
-                                    { Text("Pinned by this build variant") }
-                                } else null,
-                                singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Company device name") },
-                                singleLine = true, modifier = Modifier.fillMaxWidth())
+                        if (config?.environmentConflict == true || savedConfigurationUnverified) {
+                            Text(
+                                if (config?.environmentConflict == true) {
+                                    "The saved device registration belongs to another backend environment. " +
+                                        "Payment synchronization is disabled; the registration and queued events are preserved. " +
+                                        "Install the matching environment build or contact an Admin for authorized recovery."
+                                } else {
+                                    "The saved configuration could not be verified. Payment synchronization is paused; " +
+                                        "saved credentials and queued events are preserved. Contact an Admin for authorized recovery."
+                                },
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else if (pendingEnrollmentUnavailable) {
+                            Text(
+                                "An interrupted enrollment record cannot be decrypted. Do not start another enrollment; " +
+                                    "ask an Admin to check for and revoke any device created by the original invitation.",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            OutlinedButton(onClick = { confirmResetPendingEnrollment = true }) {
+                                Text("Reset after Admin recovery")
+                            }
+                        } else if (config?.configured != true) {
+                            if (pendingEnrollment != null) {
+                                Text(
+                                    "An enrollment attempt is saved securely. Retry with the same invitation and " +
+                                        "device key to recover if the server completed registration. Reset only " +
+                                        "after an Admin confirms no device was created or has revoked the orphan.",
+                                )
+                            }
+                            OutlinedTextField(
+                                deviceName,
+                                { deviceName = it },
+                                label = { Text("Company device name") },
+                                enabled = pendingEnrollment == null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             OutlinedTextField(
                                 invitationToken, { invitationToken = it },
                                 label = { Text("Admin enrollment invitation") },
                                 supportingText = { Text("Single-use invitation; expires after 10 minutes.") },
                                 visualTransformation = PasswordVisualTransformation(),
+                                enabled = pendingEnrollment == null,
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                             )
-                            Button(onClick = {
-                                val enrollmentUrl = url.trim()
-                                val enrollmentName = deviceName.trim()
-                                val token = invitationToken.trim()
+                            Button(
+                                enabled = !enrollmentInProgress
+                                    && (pendingEnrollment == null
+                                        || pendingEnrollmentKey?.keyId == pendingEnrollment?.signingKeyId),
+                                onClick = {
+                                val savedRequest = pendingEnrollment
+                                val enrollmentName = savedRequest?.displayName ?: deviceName.trim()
+                                val token = savedRequest?.invitationToken ?: invitationToken.trim()
                                 if (token.isBlank() || enrollmentName.isBlank()) {
                                     message = "Enter the Admin invitation and device name"
-                                } else if (!AppContainer.isBackendUrlAllowed(enrollmentUrl)) {
-                                    message = "Backend URL does not match this build environment"
                                 } else {
+                                    enrollmentInProgress = true
                                     scope.launch {
                                         try {
                                             val signingKey = pendingEnrollmentKey ?: withContext(Dispatchers.IO) {
@@ -135,40 +182,66 @@ class MainActivity : ComponentActivity() {
                                                 app.savePendingEnrollmentKey(it)
                                                 pendingEnrollmentKey = it
                                             }
+                                            val enrollmentRequest = savedRequest ?: PendingGatewayEnrollment(
+                                                token,
+                                                enrollmentName,
+                                                BuildConfig.VERSION_NAME,
+                                                signingKey.keyId,
+                                            ).also {
+                                                app.savePendingEnrollmentRequest(it)
+                                                pendingEnrollment = it
+                                                invitationToken = it.invitationToken
+                                                deviceName = it.displayName
+                                            }
+                                            check(signingKey.keyId == enrollmentRequest.signingKeyId) {
+                                                "PENDING_ENROLLMENT_KEY_MISMATCH"
+                                            }
                                             val enrollment = withContext(Dispatchers.IO) {
-                                                GatewayEnrollmentApi().enroll(enrollmentUrl, token, enrollmentName,
-                                                    BuildConfig.VERSION_NAME, signingKey)
+                                                GatewayEnrollmentApi().enroll(
+                                                    enrollmentRequest.invitationToken,
+                                                    enrollmentRequest.displayName,
+                                                    enrollmentRequest.applicationVersion,
+                                                    signingKey,
+                                                )
                                             }
                                             val enrolledConfig = GatewayConfig(
-                                                enrollmentUrl, enrollment.deviceId, enrollment.credentialKeyId,
-                                                signingKey.alias, emptySet(),
+                                                deviceId = enrollment.deviceId,
+                                                credentialKeyId = enrollment.credentialKeyId,
+                                                signingKeyAlias = signingKey.alias,
+                                                allowedSenderIds = emptySet(),
                                                 paymentProvider = enrollment.paymentProvider,
                                                 receivingBankAccountId = enrollment.receivingBankAccountId,
                                                 authorizedSubscriptionId = enrollment.receivingSubscriptionId,
                                                 singleSimAuthorized = enrollment.singleSimAuthorized,
                                                 assignmentVersion = enrollment.assignmentVersion,
                                             )
-                                            withContext(Dispatchers.IO) { app.saveConfig(enrolledConfig) }
-                                            app.clearPendingEnrollmentKey(deleteKey = false)
+                                            withContext(Dispatchers.IO) { app.saveEnrolledConfig(enrolledConfig) }
                                             pendingEnrollmentKey = null
+                                            pendingEnrollment = null
+                                            pendingEnrollmentUnavailable = false
                                             config = app.config()
-                                            url = enrollmentUrl
                                             invitationToken = ""
                                             enqueueSync(heartbeat = true)
                                             message = "Device enrolled; signed heartbeat queued"
                                         } catch (failure: Exception) {
                                             message = (failure as? com.bakaroo.bingogateway.sync.GatewayHttpException)
                                                 ?.safeCode ?: "ENROLLMENT_FAILED"
+                                        } finally {
+                                            enrollmentInProgress = false
                                         }
                                     }
                                 }
-                            }) { Text("Enroll this device") }
-                            if (pendingEnrollmentKey != null) {
-                                OutlinedButton(onClick = {
-                                    app.clearPendingEnrollmentKey()
-                                    pendingEnrollmentKey = null
-                                    message = "Pending local enrollment key removed"
-                                }) { Text("Reset pending enrollment key") }
+                            }) {
+                                Text(when {
+                                    enrollmentInProgress -> "Enrollment in progress"
+                                    pendingEnrollment == null -> "Enroll this device"
+                                    else -> "Retry enrollment recovery"
+                                })
+                            }
+                            if (pendingEnrollment != null || pendingEnrollmentUnavailable) {
+                                OutlinedButton(onClick = { confirmResetPendingEnrollment = true }) {
+                                    Text("Reset after Admin recovery")
+                                }
                             }
                         } else {
                             Text("Device-bound P-256 signing key • key ID ${config?.credentialKeyId?.take(12)}…")
@@ -177,7 +250,7 @@ class MainActivity : ComponentActivity() {
                                     else "Retry pending credential rotation")
                             }
                         }
-                        if (config != null) {
+                        if (config != null && config?.environmentConflict != true) {
                             OutlinedButton(onClick = { confirmClearCredentials = true }) {
                                 Text("Clear local credentials")
                             }
@@ -258,6 +331,11 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = { enqueueSync(heartbeat = false); message = "Retry queued events" }) { Text("Retry queue") }
                         }
                         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Diagnostics: ${GatewayEnvironment.backendHost} • app ${BuildConfig.VERSION_NAME} • " +
+                                "event payloads encrypted • SMS bodies are not retained",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         diagnostic?.let { Text("Last diagnostic: $it", style = MaterialTheme.typography.bodySmall) }
                     } }
                 }
@@ -274,7 +352,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                item { Text("Diagnostics: app ${BuildConfig.VERSION_NAME} • event payloads encrypted • SMS bodies are not retained", style = MaterialTheme.typography.bodySmall) }
             }
         }
 
@@ -329,6 +406,40 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        if (confirmResetPendingEnrollment) {
+            AlertDialog(
+                onDismissRequest = { confirmResetPendingEnrollment = false },
+                title = { Text("Reset interrupted enrollment?") },
+                text = {
+                    Text(
+                        "Continue only after an Admin confirms the original invitation did not create a device, " +
+                            "or has revoked the orphan device. This removes the saved invitation and pending " +
+                            "signing key; queued payment events are not deleted.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        try {
+                            app.clearPendingEnrollmentRequest()
+                            app.clearPendingEnrollmentKey()
+                            pendingEnrollment = null
+                            pendingEnrollmentKey = null
+                            pendingEnrollmentUnavailable = false
+                            invitationToken = ""
+                            deviceName = "Sunset Gateway Device"
+                            message = "Pending enrollment reset after Admin recovery"
+                        } catch (_: Exception) {
+                            message = "PENDING_ENROLLMENT_RESET_FAILED"
+                        }
+                        confirmResetPendingEnrollment = false
+                    }) { Text("Reset enrollment") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmResetPendingEnrollment = false }) { Text("Cancel") }
+                },
+            )
+        }
+
         if (confirmClearCredentials) {
             AlertDialog(
                 onDismissRequest = { confirmClearCredentials = false },
@@ -338,7 +449,6 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = {
                         app.clearLocalCredentials()
                         config = null
-                        url = ""
                         invitationToken = ""
                         pendingRotation = null
                         pendingEnrollmentKey = null

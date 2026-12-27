@@ -33,5 +33,7 @@ public record DepositClaimResponse(
         String paymentProgress,
         String submissionMethod,
         String recipientAccountSuffix,
-        Instant playerTransactionAt) {
+        Instant playerTransactionAt,
+        String paymentProvider,
+        String paymentReference) {
 }

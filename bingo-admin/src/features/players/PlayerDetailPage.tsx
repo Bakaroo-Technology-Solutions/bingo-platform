@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   ButtonBase,
@@ -16,10 +17,12 @@ import {
   Grid,
   MenuItem,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@mui/material";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { Link as RouterLink } from "react-router-dom";
 import {
   playerDetail,
@@ -28,6 +31,7 @@ import {
   updatePlayerStatus,
   walletAdjustmentHistory,
 } from "../../api/admin";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminStatusChip } from "../../components/AdminStatusChip";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -95,20 +99,25 @@ function PlayerActivityCard({
   title: string;
   value: ReactNode;
   description: string;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
   const { t } = useTranslation();
   return (
     <Card sx={{ border: "1px solid", borderColor: "divider", height: "100%" }}>
       <ButtonBase
         onClick={onClick}
+        disabled={!onClick}
         sx={{
           display: "block",
           height: "100%",
           textAlign: "left",
           width: "100%",
         }}
-        aria-label={t("View {{title}} details", { title: title.toLowerCase() })}
+        aria-label={
+          onClick
+            ? t("View {{title}} details", { title: title.toLowerCase() })
+            : undefined
+        }
       >
         <Box sx={{ p: 2 }}>
           <Typography variant="overline">{title}</Typography>
@@ -124,11 +133,53 @@ function PlayerActivityCard({
 
 export function PlayerDetailPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
   const { playerId } = useParams();
   const id = Number(playerId);
   const validPlayerId = Number.isSafeInteger(id) && id > 0;
+  const playerSections = ["player-activity", "player-wallet", "player-account"] as const;
+  const activePlayerSection = playerSections.includes(
+    location.hash.slice(1) as (typeof playerSections)[number],
+  ) ? location.hash.slice(1) : "player-activity";
+  const session = useSession();
+  const canViewWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_VIEW",
+  );
+  const canRequestWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+  );
+  const canApproveWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_APPROVE",
+  );
+  const canRejectWalletAdjustments = hasPermission(
+    session?.user,
+    "FINANCE_WALLET_ADJUSTMENT_REJECT",
+  );
+  const canViewWalletActivity = hasPermission(
+    session?.user,
+    "FINANCE_LEDGER_VIEW",
+  );
+  const canViewDepositActivity = hasPermission(
+    session?.user,
+    "FINANCE_DEPOSIT_VIEW",
+  );
+  const canViewSupportActivity = hasPermission(
+    session?.user,
+    "SUPPORT_TICKET_VIEW",
+  );
+  const canViewTicketActivity = hasPermission(
+    session?.user,
+    "GAME_TICKET_VIEW",
+  );
+  const canViewClaimActivity = hasPermission(
+    session?.user,
+    "GAME_CLAIM_REVIEW",
+  );
   const queryClient = useQueryClient();
   const adjustmentIdempotency = useIdempotencyKey(
     validPlayerId ? `wallet-adjustment-submit:${id}` : undefined,
@@ -159,7 +210,7 @@ export function PlayerDetailPage() {
   const adjustmentHistoryQuery = useQuery({
     queryKey: ["wallet-adjustment-history", id],
     queryFn: () => walletAdjustmentHistory(id),
-    enabled: validPlayerId,
+    enabled: validPlayerId && canViewWalletAdjustments,
   });
   const adjustmentMutation = useMutation({
     mutationFn: async (body: AdjustmentDraft) => {
@@ -306,67 +357,129 @@ export function PlayerDetailPage() {
 
   return (
     <Stack spacing={2}>
-      <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
-        gap={2}
-        flexWrap="wrap"
-      >
-        <div>
-          <Box sx={{ mb: 1 }}>{backButton}</Box>
+      <Box sx={{ mb: -0.5 }}>{backButton}</Box>
+      <Card variant="outlined" sx={{ borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 2, sm: 3 }, "&:last-child": { pb: { xs: 2, sm: 3 } } }}>
           <Stack
-            direction="row"
-            spacing={1.5}
-            alignItems="center"
-            flexWrap="wrap"
+            direction={{ xs: "column", md: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "stretch", md: "center" }}
+            gap={2.5}
           >
-            <Typography variant="h4">{player.displayName}</Typography>
-            <AdminStatusChip
-              status={player.status}
-              label={translateAdminStatus(player.status, t)}
-              size="small"
-            />
+            <Stack direction="row" spacing={2} alignItems="center" minWidth={0}>
+              <Avatar
+                aria-hidden="true"
+                sx={{
+                  width: 56,
+                  height: 56,
+                  fontSize: "1.15rem",
+                  fontWeight: 700,
+                  bgcolor: "primary.main",
+                }}
+              >
+                {player.displayName
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part.charAt(0))
+                  .join("")
+                  .toLocaleUpperCase() || t("P")}
+              </Avatar>
+              <Stack spacing={0.75} minWidth={0}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                  <Typography variant="h4" component="h1" sx={{ fontSize: { xs: "1.65rem", sm: "2rem" } }}>
+                    {player.displayName}
+                  </Typography>
+                  <AdminStatusChip
+                    status={player.status}
+                    label={translateAdminStatus(player.status, t)}
+                    size="small"
+                  />
+                </Stack>
+                <Typography color="text.secondary" variant="body2">
+                  {t("Player #")}{player.id} {t("·")} {player.normalizedPhone}
+                </Typography>
+                <Typography color="text.secondary" variant="body2" sx={{ overflowWrap: "anywhere" }}>
+                  {player.email ?? t("No email provided")}
+                </Typography>
+              </Stack>
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} flexShrink={0}>
+              <Button
+                variant="outlined"
+                onClick={() => {
+                  if (!allowedNextStatus) return;
+                  statusMutation.reset();
+                  setNextStatus(allowedNextStatus);
+                  setStatusReason("");
+                  setStatusDialogOpen(true);
+                }}
+                disabled={!player.roles.includes("PLAYER") || !allowedNextStatus}
+              >
+                {t("Change account status")}
+              </Button>
+              <Button
+                variant="contained"
+                onClick={() => {
+                  adjustmentMutation.reset();
+                  setDraft({ ...emptyDraft, currency: player.walletCurrency ?? "ETB" });
+                }}
+                disabled={
+                  !canRequestWalletAdjustments ||
+                  !player.roles.includes("PLAYER") ||
+                  adjustmentOutcomeUnknown
+                }
+              >
+                {t("Adjust wallet")}
+              </Button>
+            </Stack>
           </Stack>
-          <Typography color="text.secondary">
-            {t("Player #")}
-            {player.id} {t("·")} {player.normalizedPhone} {t("·")}{" "}
-            {player.email ?? t("No email provided")}
-          </Typography>
-        </div>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              if (!allowedNextStatus) return;
-              statusMutation.reset();
-              setNextStatus(allowedNextStatus);
-              setStatusReason("");
-              setStatusDialogOpen(true);
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(2, minmax(180px, 220px))" },
+              gap: 1,
+              mt: 2.5,
             }}
-            disabled={
-              !player.roles.includes("PLAYER") || !allowedNextStatus
-            }
           >
-            {t("Change account status")}
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              adjustmentMutation.reset();
-              setDraft({
-                ...emptyDraft,
-                currency: player.walletCurrency ?? "ETB",
-              });
-            }}
-            disabled={
-              !player.roles.includes("PLAYER") || adjustmentOutcomeUnknown
-            }
-          >
-            {t("Adjust wallet")}
-          </Button>
-        </Stack>
-      </Box>
+            <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+              <Typography variant="caption" color="text.secondary">{t("Available cash")}</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {player.walletAvailableBalance == null
+                  ? t("No wallet")
+                  : formatCurrency(player.walletAvailableBalance, player.walletCurrency)}
+              </Typography>
+            </Box>
+            <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: "action.hover" }}>
+              <Typography variant="caption" color="text.secondary">{t("Promotional balance")}</Typography>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {player.walletPromotionalBalance == null
+                  ? t("No wallet")
+                  : formatCurrency(player.walletPromotionalBalance, player.walletCurrency)}
+              </Typography>
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+
+      <Tabs
+        value={activePlayerSection}
+        onChange={(_event, value: string) => {
+          navigate(
+            { pathname: location.pathname, search: location.search, hash: `#${value}` },
+            { replace: true },
+          );
+        }}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        aria-label={t("Player sections")}
+        sx={{ borderBottom: 1, borderColor: "divider" }}
+      >
+        <Tab id="player-tab-activity" aria-controls="player-activity" value="player-activity" label={t("Activity")} />
+        <Tab id="player-tab-wallet" aria-controls="player-wallet" value="player-wallet" label={t("Wallet & adjustments")} />
+        <Tab id="player-tab-account" aria-controls="player-account" value="player-account" label={t("Account details")} />
+      </Tabs>
 
       {statusMutation.isError ? (
         <Alert severity="error" onClose={() => statusMutation.reset()}>
@@ -410,6 +523,12 @@ export function PlayerDetailPage() {
         </Alert>
       ) : null}
 
+      <Box
+        id="player-activity"
+        role="tabpanel"
+        aria-labelledby="player-tab-activity"
+        hidden={activePlayerSection !== "player-activity"}
+      >
       <Box component="section" aria-labelledby="player-activity-heading">
         <Typography
           id="player-activity-heading"
@@ -429,36 +548,53 @@ export function PlayerDetailPage() {
           <PlayerActivityCard
             title={t("Wallet transactions")}
             value={player.walletTransactionCount}
-            description={t("View wallet history")}
-            onClick={() => setActivity("wallet")}
+            description={canViewWalletActivity ? t("View wallet history") : ""}
+            onClick={
+              canViewWalletActivity ? () => setActivity("wallet") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Deposits")}
             value={player.depositClaimCount}
-            description={t("View deposit claims")}
-            onClick={() => setActivity("deposits")}
+            description={canViewDepositActivity ? t("View deposit claims") : ""}
+            onClick={
+              canViewDepositActivity ? () => setActivity("deposits") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Support tickets")}
             value={player.supportTicketCount}
-            description={t("View support history")}
-            onClick={() => setActivity("support")}
+            description={canViewSupportActivity ? t("View support history") : ""}
+            onClick={
+              canViewSupportActivity ? () => setActivity("support") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Game tickets")}
             value={player.ticketCount}
-            description={t("View purchased tickets")}
-            onClick={() => setActivity("tickets")}
+            description={canViewTicketActivity ? t("View purchased tickets") : ""}
+            onClick={
+              canViewTicketActivity ? () => setActivity("tickets") : undefined
+            }
           />
           <PlayerActivityCard
             title={t("Win claims")}
             value={player.winClaimCount}
-            description={t("View win claim history")}
-            onClick={() => setActivity("wins")}
+            description={canViewClaimActivity ? t("View win claim history") : ""}
+            onClick={
+              canViewClaimActivity ? () => setActivity("wins") : undefined
+            }
           />
         </Box>
       </Box>
+      </Box>
 
+      <Box
+        id="player-wallet"
+        role="tabpanel"
+        aria-labelledby="player-tab-wallet"
+        hidden={activePlayerSection !== "player-wallet"}
+      >
       <Box component="section" aria-labelledby="player-wallet-heading">
         <Typography
           id="player-wallet-heading"
@@ -479,8 +615,14 @@ export function PlayerDetailPage() {
                       ? t("No wallet")
                       : formatCurrency(player.walletAvailableBalance, player.walletCurrency)
                   }
-                  description={t("View wallet history")}
-                  onClick={() => setActivity("wallet")}
+                  description={
+                    canViewWalletActivity ? t("View wallet history") : ""
+                  }
+                  onClick={
+                    canViewWalletActivity
+                      ? () => setActivity("wallet")
+                      : undefined
+                  }
                 />
               </Grid>
               <Grid item xs={12} sm={6}>
@@ -491,13 +633,19 @@ export function PlayerDetailPage() {
                       ? t("No wallet")
                       : formatCurrency(player.walletPromotionalBalance, player.walletCurrency)
                   }
-                  description={t("View wallet history")}
-                  onClick={() => setActivity("wallet")}
+                  description={
+                    canViewWalletActivity ? t("View wallet history") : ""
+                  }
+                  onClick={
+                    canViewWalletActivity
+                      ? () => setActivity("wallet")
+                      : undefined
+                  }
                 />
               </Grid>
             </Grid>
           </Grid>
-          <Grid item xs={12} md={7}>
+          {canViewWalletAdjustments ? <Grid item xs={12} md={7}>
             <Card sx={{ border: "1px solid", borderColor: "divider" }}>
               <CardContent>
                 <Stack spacing={1}>
@@ -569,37 +717,43 @@ export function PlayerDetailPage() {
                             {t("Checker review note:")} {request.reviewNote}
                           </Typography>
                         ) : null}
-                        {request.status === "PENDING" ? (
+                        {request.status === "PENDING" &&
+                        (canApproveWalletAdjustments ||
+                          canRejectWalletAdjustments) ? (
                           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-                            <Button
-                              size="small"
-                              disabled={uncertainReviewRequestIds.has(
-                                request.id,
-                              )}
-                              onClick={() => {
-                                adjustmentReviewMutation.reset();
-                                setReviewDecision("approve");
-                                setReviewNote("");
-                                setReviewRequestId(request.id);
-                              }}
-                            >
-                              {t("Approve request")}
-                            </Button>
-                            <Button
-                              size="small"
-                              color="error"
-                              disabled={uncertainReviewRequestIds.has(
-                                request.id,
-                              )}
-                              onClick={() => {
-                                adjustmentReviewMutation.reset();
-                                setReviewDecision("reject");
-                                setReviewNote("");
-                                setReviewRequestId(request.id);
-                              }}
-                            >
-                              {t("Reject request")}
-                            </Button>
+                            {canApproveWalletAdjustments ? (
+                              <Button
+                                size="small"
+                                disabled={uncertainReviewRequestIds.has(
+                                  request.id,
+                                )}
+                                onClick={() => {
+                                  adjustmentReviewMutation.reset();
+                                  setReviewDecision("approve");
+                                  setReviewNote("");
+                                  setReviewRequestId(request.id);
+                                }}
+                              >
+                                {t("Approve request")}
+                              </Button>
+                            ) : null}
+                            {canRejectWalletAdjustments ? (
+                              <Button
+                                size="small"
+                                color="error"
+                                disabled={uncertainReviewRequestIds.has(
+                                  request.id,
+                                )}
+                                onClick={() => {
+                                  adjustmentReviewMutation.reset();
+                                  setReviewDecision("reject");
+                                  setReviewNote("");
+                                  setReviewRequestId(request.id);
+                                }}
+                              >
+                                {t("Reject request")}
+                              </Button>
+                            ) : null}
                           </Stack>
                         ) : null}
                       </Box>
@@ -619,14 +773,23 @@ export function PlayerDetailPage() {
                 </Stack>
               </CardContent>
             </Card>
-          </Grid>
+          </Grid> : null}
         </Grid>
       </Box>
+      </Box>
 
-      <Card sx={{ border: "1px solid", borderColor: "divider" }}>
+      <Card
+        id="player-account"
+        role="tabpanel"
+        aria-labelledby="player-tab-account"
+        hidden={activePlayerSection !== "player-account"}
+        sx={{ border: "1px solid", borderColor: "divider" }}
+      >
         <CardContent>
           <Stack spacing={2}>
-            <Typography variant="h6">{t("Account details")}</Typography>
+            <Typography id="player-account-heading" variant="h6" component="h2">
+              {t("Account details")}
+            </Typography>
             <Grid container spacing={2}>
               <Grid item xs={12} sm={6} md={4}>
                 <Typography variant="overline" color="text.secondary">

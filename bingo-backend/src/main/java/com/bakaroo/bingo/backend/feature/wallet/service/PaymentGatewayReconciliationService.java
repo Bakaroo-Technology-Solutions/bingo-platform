@@ -4,13 +4,13 @@ import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayDailyReconciliationResponse;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProcessingRunResponse;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +36,8 @@ public class PaymentGatewayReconciliationService {
     private final ScheduledProcessHealthRegistry processHealth;
     private final AuditLogService audit;
     private final int batchSize;
+    @Value("${app.business-timezone:Africa/Addis_Ababa}")
+    private String businessTimezone = "Africa/Addis_Ababa";
 
     public PaymentGatewayReconciliationService(JdbcTemplate jdbc, PaymentGatewayMatchingProcessor matching,
             PaymentGatewayProcessingRunStore runs, PaymentGatewayHealthMonitor healthMonitor,
@@ -60,7 +62,8 @@ public class PaymentGatewayReconciliationService {
     }
 
     public PaymentGatewayProcessingRunResponse runManualMatching(User actor) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_RECONCILIATION_MANAGE)) {
             throw new ConflictException("PAYMENT_GATEWAY_RECONCILIATION_AUTHORIZATION_REQUIRED",
                     "An active administrator is required to run reconciliation");
         }
@@ -150,11 +153,12 @@ public class PaymentGatewayReconciliationService {
     }
 
     public PaymentGatewayProcessingRunResponse runScheduledDailyReport() {
-        return runDailyReport(null, LocalDate.now(ZoneOffset.UTC).minusDays(1), false);
+        return runDailyReport(null, LocalDate.now(ZoneId.of(businessTimezone)).minusDays(1), false);
     }
 
     public PaymentGatewayProcessingRunResponse runManualDailyReport(User actor, LocalDate businessDate) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_RECONCILIATION_MANAGE)) {
             throw new ConflictException("PAYMENT_GATEWAY_RECONCILIATION_AUTHORIZATION_REQUIRED",
                     "An active administrator is required to run reconciliation");
         }

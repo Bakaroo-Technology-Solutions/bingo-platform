@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSession, type AdminAuthSession } from "../../api/session";
 import {
   financialLedgerBackfillReport,
   financialLedgerJournal,
@@ -24,12 +25,39 @@ vi.mock("../../api/admin", () => ({
   financialLedgerWalletReconciliation: vi.fn(),
 }));
 
+vi.mock("../../api/session", () => ({
+  hasPermission: vi.fn((user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true),
+  useSession: vi.fn(),
+}));
+
 const journalMock = vi.mocked(financialLedgerJournal);
 const backfillMock = vi.mocked(financialLedgerBackfillReport);
 const journalsMock = vi.mocked(financialLedgerJournals);
 const trialBalanceMock = vi.mocked(financialLedgerTrialBalance);
 const integrityMock = vi.mocked(financialLedgerUnbalancedJournals);
 const reconciliationMock = vi.mocked(financialLedgerWalletReconciliation);
+const sessionMock = vi.mocked(useSession);
+
+function sessionWithPermissions(effectivePermissions: string[]): AdminAuthSession {
+  return {
+    accessToken: "test-token",
+    tokenType: "Bearer",
+    user: {
+      id: 7,
+      displayName: "Finance staff",
+      email: null,
+      phoneNumber: null,
+      roles: [],
+      identityType: "STAFF",
+      staffRoles: [],
+      effectivePermissions,
+      status: "ACTIVE",
+      createdAt: "",
+      updatedAt: "",
+    },
+  };
+}
 
 function createWrapper({ children }: PropsWithChildren) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -56,6 +84,10 @@ describe("FinancialLedgerPage", () => {
 
   beforeEach(async () => {
     await i18n.changeLanguage("en");
+    sessionMock.mockReset().mockReturnValue(sessionWithPermissions([
+      "FINANCE_LEDGER_VIEW",
+      "FINANCE_LEDGER_BACKFILL_PREVIEW",
+    ]));
     backfillMock.mockReset();
     journalMock.mockReset();
     journalsMock.mockReset().mockResolvedValue({
@@ -202,6 +234,7 @@ describe("FinancialLedgerPage", () => {
       }],
       assessmentsTruncated: false,
     });
+
     render(<FinancialLedgerPage />, { wrapper: createWrapper });
 
     expect(backfillMock).not.toHaveBeenCalled();
@@ -221,6 +254,16 @@ describe("FinancialLedgerPage", () => {
     await userEvent.click(exceptionSummary);
     expect(exceptionSummary.closest("details")).toHaveAttribute("open");
     expect(screen.getByText("wallet transaction #5: missing transfer evidence")).toBeInTheDocument();
+  });
+
+  it("hides the preview action and skips the API call without preview permission", () => {
+    sessionMock.mockReturnValue(sessionWithPermissions(["FINANCE_LEDGER_VIEW"]));
+    render(<FinancialLedgerPage />, {
+      wrapper: createWrapperAt("/finance/ledger?source-check=run"),
+    });
+
+    expect(screen.queryByRole("button", { name: "Preview historical backfill" })).not.toBeInTheDocument();
+    expect(backfillMock).not.toHaveBeenCalled();
   });
 
   it("loads the trial balance for the selected currency", async () => {

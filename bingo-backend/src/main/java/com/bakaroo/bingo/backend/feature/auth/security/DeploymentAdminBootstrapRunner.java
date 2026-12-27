@@ -2,42 +2,105 @@ package com.bakaroo.bingo.backend.feature.auth.security;
 
 import java.util.Arrays;
 import java.util.List;
-import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+/** Runs only explicitly authorized initial provisioning or expired-invitation recovery. */
 @Component
 @Profile("prod")
+@Order(10)
 public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(DeploymentAdminBootstrapRunner.class);
     private final DeploymentAdminBootstrapService service;
+    private final boolean initialBootstrapEnabled;
     private final String emails;
+    private final String initialOperator;
+    private final String initialApprover;
+    private final String initialIdentityVerificationReference;
+    private final String initialApprovalReference;
+    private final boolean recoveryEnabled;
+    private final String recoveryOperator;
+    private final String recoveryApprover;
+    private final String recoveryIdentityVerificationReference;
+    private final String recoveryApprovalReference;
+    private final String recoveryReason;
+    private final String deploymentEnvironment;
 
     public DeploymentAdminBootstrapRunner(DeploymentAdminBootstrapService service,
-            @Value("${ADMIN_BOOTSTRAP_EMAILS:}") String emails) {
+            @Value("${ADMIN_INITIAL_BOOTSTRAP_ENABLED:false}") boolean initialBootstrapEnabled,
+            @Value("${ADMIN_BOOTSTRAP_EMAILS:}") String emails,
+            @Value("${ADMIN_BOOTSTRAP_OPERATOR:}") String initialOperator,
+            @Value("${ADMIN_BOOTSTRAP_APPROVER:}") String initialApprover,
+            @Value("${ADMIN_BOOTSTRAP_IDENTITY_VERIFICATION_REFERENCE:}") String initialIdentityVerificationReference,
+            @Value("${ADMIN_BOOTSTRAP_APPROVAL_REFERENCE:}") String initialApprovalReference,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_ENABLED:false}") boolean recoveryEnabled,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_OPERATOR:}") String recoveryOperator,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_APPROVER:}") String recoveryApprover,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_IDENTITY_VERIFICATION_REFERENCE:}") String recoveryIdentityVerificationReference,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_APPROVAL_REFERENCE:}") String recoveryApprovalReference,
+            @Value("${ADMIN_BOOTSTRAP_RECOVERY_REASON:}") String recoveryReason,
+            @Value("${DEPLOY_ENVIRONMENT:}") String deploymentEnvironment) {
         this.service = service;
+        this.initialBootstrapEnabled = initialBootstrapEnabled;
         this.emails = emails;
+        this.initialOperator = initialOperator;
+        this.initialApprover = initialApprover;
+        this.initialIdentityVerificationReference = initialIdentityVerificationReference;
+        this.initialApprovalReference = initialApprovalReference;
+        this.recoveryEnabled = recoveryEnabled;
+        this.recoveryOperator = recoveryOperator;
+        this.recoveryApprover = recoveryApprover;
+        this.recoveryIdentityVerificationReference = recoveryIdentityVerificationReference;
+        this.recoveryApprovalReference = recoveryApprovalReference;
+        this.recoveryReason = recoveryReason;
+        this.deploymentEnvironment = deploymentEnvironment;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        if (emails.isBlank()) {
-            throw new IllegalStateException("ADMIN_BOOTSTRAP_EMAILS is required for test and production deployments.");
+        if (!"prod".equalsIgnoreCase(deploymentEnvironment.trim())
+                && (initialBootstrapEnabled || recoveryEnabled || !emails.isBlank())) {
+            throw new IllegalStateException(
+                    "Production administrator bootstrap controls must be disabled outside DEPLOY_ENVIRONMENT=prod.");
         }
-        // Validate the complete list before creating any accounts.
+        if (initialBootstrapEnabled && recoveryEnabled) {
+            throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
+        }
+        if (service.isInitialBootstrapCompleted()) {
+            if (recoveryEnabled) {
+                boolean resent = service.resendExpiredInitialInvitation(
+                        recoveryOperator, recoveryApprover, recoveryIdentityVerificationReference,
+                        recoveryApprovalReference, recoveryReason);
+                log.info("Initial administrator invitation recovery completed: resent={}", resent);
+            }
+            return;
+        }
+        if (!initialBootstrapEnabled && !recoveryEnabled) {
+            return;
+        }
+        if (recoveryEnabled) {
+            service.resendExpiredInitialInvitation(
+                    recoveryOperator, recoveryApprover, recoveryIdentityVerificationReference,
+                    recoveryApprovalReference, recoveryReason);
+            return;
+        }
+
         List<String> identities = Arrays.stream(emails.split(",", -1))
-                .map(DeploymentAdminBootstrapService::normalizeEmail).distinct().toList();
-        log.info("Checking {} configured Admin bootstrap email address(es).", identities.size());
-        int created = 0;
-        for (String email : identities) {
-            if (service.bootstrap(email)) created++;
+                .map(DeploymentAdminBootstrapService::normalizeEmail)
+                .toList();
+        if (identities.size() != 1) {
+            throw new IllegalStateException(
+                    "Initial administrator bootstrap requires exactly one configured email address.");
         }
-        log.info("Deployment admin bootstrap completed: {} created, {} existing identities skipped.",
-                created, identities.size() - created);
+        boolean created = service.initializeInitialAdministrator(
+                identities.getFirst(), initialOperator, initialApprover,
+                initialIdentityVerificationReference, initialApprovalReference);
+        log.info("Initial administrator bootstrap completed: created={}", created);
     }
 }

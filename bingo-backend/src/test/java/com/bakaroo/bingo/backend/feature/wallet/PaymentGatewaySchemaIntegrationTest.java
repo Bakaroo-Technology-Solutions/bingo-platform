@@ -118,6 +118,26 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
                 "select count(*) from flyway_schema_history where version='135' and success=true", Integer.class));
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version='136' and success=true", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version='150' and success=true", Integer.class));
+        assertEquals(3, jdbc.queryForObject(
+                "select count(*) from payment_provider_registry where provider_code in "
+                        + "('TELEBIRR','CBE_BIRR','M_PESA')", Integer.class));
+        assertEquals(2, jdbc.queryForObject("""
+                select count(*) from payment_provider_registry
+                where provider_code in ('CBE_BIRR','M_PESA')
+                  and integration_status='NOT_INTEGRATED' and administratively_enabled=false
+                  and json_length(supported_currencies)=0 and json_length(supported_integration_methods)=0
+                  and sms_parsing_supported=false and payment_matching_supported=false
+                  and trusted_verification_supported=false and automatic_approval_eligible=false
+                  and reconciliation_supported=false and deposits_available=false and withdrawals_available=false
+                """, Integer.class));
+        assertEquals(2, jdbc.queryForObject("""
+                select count(*) from information_schema.statistics
+                where table_schema=database() and table_name='deposit_claims'
+                  and index_name='uk_deposit_claims_provider_reference' and non_unique=0
+                  and column_name in ('payment_provider','normalized_payment_reference')
+                """, Integer.class));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from payment_gateway_provider_configuration_history
                 where provider_name='TELEBIRR' and configuration_version=(
@@ -433,10 +453,10 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
     }
 
     private long createAccount(String label) {
-        jdbc.update("insert into deposit_receiving_bank_accounts (bank_name,account_number_ciphertext,"
+        jdbc.update("insert into deposit_receiving_bank_accounts (bank_name,payment_provider_code,account_number_ciphertext,"
                         + "masked_account_number,account_holder_name,currency,active,player_deposits_enabled,"
                         + "created_by_user_id,updated_by_user_id,created_at,updated_at) "
-                        + "values ('Test Bank','test-ciphertext','****1234','Test Holder','ETB',true,true,?,?,?,?)",
+                        + "values ('Test Bank','TELEBIRR','test-ciphertext','****1234','Test Holder','ETB',true,true,?,?,?,?)",
                 playerId, playerId, now(), now());
         return jdbc.queryForObject("select id from deposit_receiving_bank_accounts "
                         + "where created_by_user_id=? order by id desc limit 1", Long.class, playerId);
@@ -461,12 +481,17 @@ class PaymentGatewaySchemaIntegrationTest extends MySqlIntegrationTest {
 
     private long createClaim(String label) {
         String operationId = UUID.randomUUID().toString();
+        String reference = ref(label);
         jdbc.update("insert into deposit_claims (player_id,submitted_cash_amount,currency,conversion_rate_snapshot,"
-                        + "calculated_credit_amount,normalized_telebirr_reference,status,submitted_at,operation_id,"
-                        + "receiving_bank_account_id) values (?,10.00,'ETB',1.000000,10.00,?,'PENDING',?,?,?)",
-                playerId, ref(label), now(), operationId, accountId);
+                        + "calculated_credit_amount,normalized_telebirr_reference,payment_provider,"
+                        + "normalized_payment_reference,status,submitted_at,operation_id,receiving_bank_account_id) "
+                        + "values (?,10.00,'ETB',1.000000,10.00,?,'TELEBIRR',?,'PENDING',?,?,?)",
+                playerId, reference,
+                com.bakaroo.bingo.backend.feature.wallet.service.TelebirrReferenceNormalizer
+                        .canonicalize(reference),
+                now(), operationId, accountId);
         return jdbc.queryForObject("select id from deposit_claims where normalized_telebirr_reference=?",
-                Long.class, ref(label));
+                Long.class, reference);
     }
 
     private long insertEvent(String eventName, String transactionReference, long receivingAccountId) {

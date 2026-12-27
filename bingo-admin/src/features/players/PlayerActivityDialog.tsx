@@ -36,6 +36,7 @@ import {
   type WalletTransactionResponse,
   type WinClaimResponse,
 } from "../../api/admin";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, type PageResponse } from "../../api/types";
 import { StatusState } from "../../components/StatusState";
 import { AdminTablePagination } from "../../components/AdminTablePagination";
@@ -56,12 +57,16 @@ interface PlayerActivityDialogProps {
   onClose: () => void;
 }
 
-const activityTabs: { value: PlayerActivityType; label: string }[] = [
-  { value: "wallet", label: "Wallet" },
-  { value: "deposits", label: "Deposits" },
-  { value: "support", label: "Support" },
-  { value: "tickets", label: "Game tickets" },
-  { value: "wins", label: "Win claims" },
+const activityTabs: {
+  value: PlayerActivityType;
+  label: string;
+  permission: string;
+}[] = [
+  { value: "wallet", label: "Wallet", permission: "FINANCE_LEDGER_VIEW" },
+  { value: "deposits", label: "Deposits", permission: "FINANCE_DEPOSIT_VIEW" },
+  { value: "support", label: "Support", permission: "SUPPORT_TICKET_VIEW" },
+  { value: "tickets", label: "Game tickets", permission: "GAME_TICKET_VIEW" },
+  { value: "wins", label: "Win claims", permission: "GAME_CLAIM_REVIEW" },
 ];
 
 type PlayerActivityPage =
@@ -79,14 +84,21 @@ export function PlayerActivityDialog({
 }: PlayerActivityDialogProps) {
   const { t } = useTranslation();
   const formatCurrency = useAdminCurrencyFormatter();
+  const session = useSession();
   const [activity, setActivity] = useState(initialActivity);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+  const visibleTabs = activityTabs.filter((tab) =>
+    hasPermission(session?.user, tab.permission),
+  );
+  const activeActivity = visibleTabs.some((tab) => tab.value === activity)
+    ? activity
+    : visibleTabs[0]?.value ?? activity;
 
   const activityQuery = useQuery<PlayerActivityPage>({
-    queryKey: ["player-activity", playerId, activity, page, pageSize],
+    queryKey: ["player-activity", playerId, activeActivity, page, pageSize],
     queryFn: async (): Promise<PlayerActivityPage> => {
-      switch (activity) {
+      switch (activeActivity) {
         case "wallet":
           return playerWalletTransactions(playerId, page, pageSize);
         case "deposits":
@@ -99,7 +111,7 @@ export function PlayerActivityDialog({
           return playerWinClaims(playerId, page, pageSize);
       }
     },
-    enabled: open,
+    enabled: open && visibleTabs.length > 0,
   });
 
   const walletRows =
@@ -121,7 +133,7 @@ export function PlayerActivityDialog({
       ?.content ?? [];
   const totalElements = activityQuery.data?.totalElements ?? 0;
   const label = t(
-    activityTabs.find((tab) => tab.value === activity)?.label ?? "Activity",
+    activityTabs.find((tab) => tab.value === activeActivity)?.label ?? "Activity",
   );
 
   return (
@@ -139,7 +151,7 @@ export function PlayerActivityDialog({
       <DialogContent dividers>
         <Stack spacing={2}>
           <Tabs
-            value={activity}
+            value={activeActivity}
             onChange={(_, value: PlayerActivityType) => {
               setActivity(value);
               setPage(0);
@@ -148,10 +160,16 @@ export function PlayerActivityDialog({
             scrollButtons="auto"
             aria-label={t("Player activity categories")}
           >
-            {activityTabs.map((tab) => (
+            {visibleTabs.map((tab) => (
               <Tab key={tab.value} value={tab.value} label={t(tab.label)} />
             ))}
           </Tabs>
+
+          {visibleTabs.length === 0 ? (
+            <Alert severity="info">
+              {t("You don’t have permission to view player activity.")}
+            </Alert>
+          ) : null}
 
           <Stack direction="row" justifyContent="flex-end">
             <ListRefreshButton
@@ -213,7 +231,7 @@ export function PlayerActivityDialog({
                   playerId,
                 })}
               >
-                {activity === "wallet" ? (
+                {activeActivity === "wallet" ? (
                   <>
                     <TableHead>
                       <TableRow>
@@ -263,7 +281,7 @@ export function PlayerActivityDialog({
                   </>
                 ) : null}
 
-                {activity === "deposits" ? (
+                {activeActivity === "deposits" ? (
                   <>
                     <TableHead>
                       <TableRow>
@@ -318,7 +336,7 @@ export function PlayerActivityDialog({
                   </>
                 ) : null}
 
-                {activity === "support" ? (
+                {activeActivity === "support" ? (
                   <>
                     <TableHead>
                       <TableRow>
@@ -362,7 +380,7 @@ export function PlayerActivityDialog({
                   </>
                 ) : null}
 
-                {activity === "tickets" ? (
+                {activeActivity === "tickets" ? (
                   <>
                     <TableHead>
                       <TableRow>
@@ -407,7 +425,7 @@ export function PlayerActivityDialog({
                   </>
                 ) : null}
 
-                {activity === "wins" ? (
+                {activeActivity === "wins" ? (
                   <>
                     <TableHead>
                       <TableRow>

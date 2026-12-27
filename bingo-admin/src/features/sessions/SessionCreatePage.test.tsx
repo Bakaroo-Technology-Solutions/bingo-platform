@@ -108,7 +108,7 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("combobox", { name: "Room" }));
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
     const nameInput = screen.getByRole("textbox", { name: "Session name" });
-    expect(nameInput).toHaveValue("Evening Room");
+    expect(nameInput).toHaveValue("Daily Evening Room");
     const prizeCalculation = await screen.findByRole("region", {
       name: "Prize calculation",
     });
@@ -215,15 +215,15 @@ describe("SessionCreatePage", () => {
     await user.click(await screen.findByRole("option", { name: "Evening Room" }));
 
     const nameInput = screen.getByRole("textbox", { name: "Session name" });
-    expect(nameInput).toHaveValue("Evening Room");
+    expect(nameInput).toHaveValue("Daily Evening Room");
 
     await user.click(screen.getByRole("combobox", { name: "Pattern" }));
     await user.click(await screen.findByRole("option", { name: "Two lines" }));
-    expect(nameInput).toHaveValue("Two lines");
+    expect(nameInput).toHaveValue("Daily Two lines");
 
     await user.click(screen.getByRole("combobox", { name: "Pattern" }));
     await user.click(await screen.findByRole("option", { name: "Four corners" }));
-    expect(nameInput).toHaveValue("Four corners");
+    expect(nameInput).toHaveValue("Daily Four corners");
   });
 
   it("does not offer settlement choices and credits approved prizes to the player wallet", async () => {

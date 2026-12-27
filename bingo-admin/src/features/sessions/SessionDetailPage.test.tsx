@@ -12,9 +12,13 @@ import {
   sessionWinners,
   updateSessionState,
 } from "../../api/admin";
+import { parseApiError } from "../../api/types";
 import { SessionDetailPage } from "./SessionDetailPage";
 
-const sessionState = vi.hoisted(() => ({ roles: ["ADMIN"] as string[] }));
+const sessionState = vi.hoisted(() => ({
+  roles: [] as string[],
+  permissions: ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"] as string[],
+}));
 
 vi.mock("../../api/admin", () => ({
   postDraw: vi.fn(),
@@ -29,8 +33,10 @@ vi.mock("../../api/admin", () => ({
 vi.mock("../../api/session", () => ({
   useSession: () => ({
     accessToken: "test-token",
-    user: { roles: sessionState.roles },
+    user: { roles: sessionState.roles, effectivePermissions: sessionState.permissions },
   }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
   consumeSessionExpired: () => false,
 }));
 
@@ -68,7 +74,8 @@ describe("SessionDetailPage automatic draws", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionState.roles = ["ADMIN"];
+    sessionState.roles = [];
+    sessionState.permissions = ["GAME_SESSION_START", "GAME_SESSION_UPDATE", "GAME_SESSION_CANCEL", "FINANCE_LEDGER_VIEW"];
     vi.mocked(sessionDetail).mockResolvedValue(sessionFixture());
     vi.mocked(sessionDraws).mockResolvedValue([]);
     vi.mocked(sessionSettlementReconciliation).mockResolvedValue({
@@ -227,6 +234,40 @@ describe("SessionDetailPage automatic draws", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("shows why an open session with no tickets cannot be started", async () => {
+    const user = userEvent.setup();
+    vi.mocked(sessionDetail).mockResolvedValue({
+      ...sessionFixture("OPEN"),
+      ticketCount: 0,
+      startedAt: null,
+    });
+    vi.mocked(updateSessionState).mockRejectedValue(
+      parseApiError({
+        response: { status: 409, data: { code: "SESSION_NO_TICKETS_SOLD" } },
+      }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/sessions/9"]}>
+          <Routes>
+            <Route path="/sessions/:sessionId" element={<SessionDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId("session-transition-started"));
+
+    expect(
+      await screen.findByText(
+        "This game cannot be started because no tickets have been sold.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("previews configured patterns from session details", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -338,7 +379,8 @@ describe("SessionDetailPage automatic draws", () => {
   });
 
   it("does not allow SUPPORT users to trigger draws", async () => {
-    sessionState.roles = ["SUPPORT"];
+    sessionState.roles = [];
+    sessionState.permissions = [];
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>

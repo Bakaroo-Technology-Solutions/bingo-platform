@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,42 +19,56 @@ import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 
 @Service
 public class PaymentGatewayFinancialReconciliationService {
     private final JdbcTemplate jdbc;
     private final AuditLogService audit;
+    private final String businessTimezone;
+    private final ZoneId businessZone;
 
-    public PaymentGatewayFinancialReconciliationService(JdbcTemplate jdbc, AuditLogService audit) {
+    public PaymentGatewayFinancialReconciliationService(JdbcTemplate jdbc, AuditLogService audit,
+            @Value("${app.business-timezone:Africa/Addis_Ababa}") String businessTimezone) {
         this.jdbc = jdbc;
         this.audit = audit;
+        this.businessZone = ZoneId.of(businessTimezone);
+        this.businessTimezone = businessZone.getId();
     }
 
     @Transactional
     public PaymentGatewayDailyReconciliationResponse reconcile(LocalDate businessDate, User actor) {
-        Instant start = businessDate.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant end = businessDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant start = businessDate.atStartOfDay(businessZone).toInstant();
+        Instant end = businessDate.plusDays(1).atStartOfDay(businessZone).toInstant();
         Timestamp from = Timestamp.from(start);
         Timestamp until = Timestamp.from(end);
 
-        boolean providerCoverage = count("""
-                select count(*) from payment_gateway_provider_report_imports
-                where coverage_start < ? and coverage_end > ?
-                """, until, from) > 0;
+        ProviderCoverage providerCoverage = providerCoverage(start, end);
         CountAmount provider = aggregate("""
-                select count(r.id) as record_count, coalesce(sum(r.amount), 0.00) as amount
-                from payment_gateway_provider_report_rows r
-                join payment_gateway_provider_report_imports i on i.id=r.import_id
-                where r.event_kind='PAYMENT' and r.transaction_direction='INCOMING'
-                  and r.currency='ETB' and r.provider_transaction_at>=? and r.provider_transaction_at<?
-                  and i.coverage_start<? and i.coverage_end>?
-                  and not exists (
-                      select 1 from payment_gateway_provider_report_imports newer
-                      where newer.receiving_bank_account_id=i.receiving_bank_account_id
-                        and newer.coverage_start<? and newer.coverage_end>?
-                        and newer.imported_at>i.imported_at
-                  )
-                """, from, until, until, from, until, from);
+                select count(*) as record_count, coalesce(sum(amount), 0.00) as amount
+                from (
+                    select i.receiving_bank_account_id, r.normalized_transaction_reference,
+                           r.event_kind, r.transaction_direction, max(r.amount) as amount
+                    from payment_gateway_provider_report_rows r
+                    join payment_gateway_provider_report_imports i on i.id=r.import_id
+                    join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
+                    where r.event_kind='PAYMENT' and r.transaction_direction='INCOMING'
+                      and r.currency='ETB' and r.provider_transaction_at>=? and r.provider_transaction_at<?
+                      and i.coverage_start<=r.provider_transaction_at
+                      and i.coverage_end>r.provider_transaction_at
+                      and not exists (
+                          select 1 from payment_gateway_provider_report_imports newer
+                          where newer.receiving_bank_account_id=i.receiving_bank_account_id
+                            and newer.coverage_start<=r.provider_transaction_at
+                            and newer.coverage_end>r.provider_transaction_at
+                            and (newer.imported_at>i.imported_at
+                                 or (newer.imported_at=i.imported_at and newer.id>i.id))
+                      )
+                    group by i.receiving_bank_account_id, r.normalized_transaction_reference,
+                             r.event_kind, r.transaction_direction
+                    having count(distinct r.amount, r.currency, r.provider_transaction_at)=1
+                ) official_transactions
+                """, from, until);
         CountAmount events = aggregate("""
                 select count(*) as record_count, coalesce(sum(amount), 0.00) as amount
                 from payment_gateway_events
@@ -105,13 +121,61 @@ public class PaymentGatewayFinancialReconciliationService {
         long openExceptions = eventExceptions.count() + claimConflicts.count();
 
         List<Finding> findings = new ArrayList<>();
+        if (providerCoverage.incompleteAccounts() > 0) {
+            findings.add(new Finding("PROVIDER_STATEMENT_COVERAGE_GAP",
+                    providerCoverage.incompleteAccounts(), BigDecimal.ZERO));
+        }
+        add(findings, "DUPLICATE_PROVIDER_ROWS", aggregate("""
+                select count(*) as record_count, coalesce(sum(amount), 0.00) as amount
+                from (
+                    select min(r.amount) as amount
+                    from payment_gateway_provider_report_rows r
+                    join payment_gateway_provider_report_imports i on i.id=r.import_id
+                    where r.provider_transaction_at>=? and r.provider_transaction_at<?
+                      and not exists (
+                          select 1 from payment_gateway_provider_report_imports newer
+                          where newer.receiving_bank_account_id=i.receiving_bank_account_id
+                            and newer.coverage_start<=r.provider_transaction_at
+                            and newer.coverage_end>r.provider_transaction_at
+                            and (newer.imported_at>i.imported_at
+                                 or (newer.imported_at=i.imported_at and newer.id>i.id))
+                      )
+                    group by i.receiving_bank_account_id, r.normalized_transaction_reference,
+                             r.event_kind, r.transaction_direction, r.amount, r.currency,
+                             r.provider_transaction_at
+                    having count(*)>1
+                ) duplicate_rows
+                """, from, until));
+        add(findings, "CONFLICTING_PROVIDER_RECORDS", aggregate("""
+                select count(*) as record_count, 0.00 as amount
+                from (
+                    select i.receiving_bank_account_id, r.normalized_transaction_reference,
+                           r.event_kind, r.transaction_direction
+                    from payment_gateway_provider_report_rows r
+                    join payment_gateway_provider_report_imports i on i.id=r.import_id
+                    where r.provider_transaction_at>=? and r.provider_transaction_at<?
+                      and not exists (
+                          select 1 from payment_gateway_provider_report_imports newer
+                          where newer.receiving_bank_account_id=i.receiving_bank_account_id
+                            and newer.coverage_start<=r.provider_transaction_at
+                            and newer.coverage_end>r.provider_transaction_at
+                            and (newer.imported_at>i.imported_at
+                                 or (newer.imported_at=i.imported_at and newer.id>i.id))
+                      )
+                    group by i.receiving_bank_account_id, r.normalized_transaction_reference,
+                             r.event_kind, r.transaction_direction
+                    having count(distinct r.amount, r.currency, r.provider_transaction_at)>1
+                ) conflicting_rows
+                """, from, until));
         add(findings, "OFFICIAL_PAYMENT_WITHOUT_GATEWAY_EVENT", aggregate("""
                 select count(*) as record_count, coalesce(sum(r.amount), 0.00) as amount
                 from payment_gateway_provider_report_rows r
                 join payment_gateway_provider_report_imports i on i.id=r.import_id
+                join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
                 where r.event_kind='PAYMENT' and r.transaction_direction='INCOMING'
                   and r.provider_transaction_at>=? and r.provider_transaction_at<?
-                  and i.coverage_start<? and i.coverage_end>?
+                  and i.coverage_start<=r.provider_transaction_at
+                  and i.coverage_end>r.provider_transaction_at
                   and not exists (
                       select 1 from payment_gateway_events e
                       where e.payment_provider='TELEBIRR'
@@ -123,38 +187,46 @@ public class PaymentGatewayFinancialReconciliationService {
                   and not exists (
                       select 1 from payment_gateway_provider_report_imports newer
                       where newer.receiving_bank_account_id=i.receiving_bank_account_id
-                        and newer.coverage_start<? and newer.coverage_end>?
-                        and newer.imported_at>i.imported_at
+                        and newer.coverage_start<=r.provider_transaction_at
+                        and newer.coverage_end>r.provider_transaction_at
+                        and (newer.imported_at>i.imported_at
+                             or (newer.imported_at=i.imported_at and newer.id>i.id))
                   )
-                """, from, until, until, from, from, until, until, from));
+                """, from, until, from, until));
         add(findings, "OFFICIAL_PAYMENT_WITHOUT_DEPOSIT_REQUEST", aggregate("""
                 select count(*) as record_count, coalesce(sum(r.amount), 0.00) as amount
                 from payment_gateway_provider_report_rows r
                 join payment_gateway_provider_report_imports i on i.id=r.import_id
+                join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
                 where r.event_kind='PAYMENT' and r.transaction_direction='INCOMING'
                   and r.provider_transaction_at>=? and r.provider_transaction_at<?
                   and not exists (
                       select 1 from deposit_claims d
-                      where d.normalized_telebirr_reference=r.normalized_transaction_reference
+                      where d.payment_provider=a.payment_provider_code
+                        and d.normalized_payment_reference=r.normalized_transaction_reference
                         and d.receiving_bank_account_id=i.receiving_bank_account_id
                   )
                   and not exists (
                       select 1 from payment_gateway_provider_report_imports newer
                       where newer.receiving_bank_account_id=i.receiving_bank_account_id
-                        and newer.coverage_start<? and newer.coverage_end>?
-                        and newer.imported_at>i.imported_at
+                        and newer.coverage_start<=r.provider_transaction_at
+                        and newer.coverage_end>r.provider_transaction_at
+                        and (newer.imported_at>i.imported_at
+                             or (newer.imported_at=i.imported_at and newer.id>i.id))
                   )
-                """, from, until, until, from));
+                """, from, until));
         add(findings, "GATEWAY_PAYMENT_WITHOUT_OFFICIAL_PROVIDER_EVIDENCE", aggregate("""
                 select count(*) as record_count, coalesce(sum(e.amount), 0.00) as amount
                 from payment_gateway_events e
-                where e.payment_provider='TELEBIRR' and e.event_kind='PAYMENT'
+                join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
+                where e.payment_provider=a.payment_provider_code and e.event_kind='PAYMENT'
                   and e.transaction_direction='INCOMING' and e.ingestion_status='ACCEPTED'
                   and e.provider_transaction_at>=? and e.provider_transaction_at<?
                   and exists (
                       select 1 from payment_gateway_provider_report_imports i
                       where i.receiving_bank_account_id=e.receiving_bank_account_id
-                        and i.coverage_start<? and i.coverage_end>?
+                        and i.coverage_start<=e.provider_transaction_at
+                        and i.coverage_end>e.provider_transaction_at
                   )
                   and not exists (
                       select 1 from payment_gateway_provider_report_rows r
@@ -164,56 +236,123 @@ public class PaymentGatewayFinancialReconciliationService {
                         and r.event_kind=e.event_kind and r.transaction_direction=e.transaction_direction
                         and r.amount=e.amount and r.currency=e.currency
                         and r.provider_transaction_at>=? and r.provider_transaction_at<?
-                        and i.coverage_start<? and i.coverage_end>?
                         and not exists (
                             select 1 from payment_gateway_provider_report_imports newer
                             where newer.receiving_bank_account_id=i.receiving_bank_account_id
-                              and newer.coverage_start<? and newer.coverage_end>?
-                              and newer.imported_at>i.imported_at
+                              and newer.coverage_start<=r.provider_transaction_at
+                              and newer.coverage_end>r.provider_transaction_at
+                              and (newer.imported_at>i.imported_at
+                                   or (newer.imported_at=i.imported_at and newer.id>i.id))
                         )
                   )
-                """, from, until, until, from, from, until, until, from, until, from));
+                """, from, until, from, until));
         add(findings, "PROVIDER_EVENT_AMOUNT_OR_CURRENCY_MISMATCH", aggregate("""
                 select count(*) as record_count, coalesce(sum(abs(r.amount-e.amount)), 0.00) as amount
                 from payment_gateway_provider_report_rows r
                 join payment_gateway_provider_report_imports i on i.id=r.import_id
+                join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
                 join payment_gateway_events e
-                  on e.payment_provider='TELEBIRR'
+                  on e.payment_provider=a.payment_provider_code
                  and e.receiving_bank_account_id=i.receiving_bank_account_id
                  and e.normalized_transaction_reference=r.normalized_transaction_reference
                  and e.event_kind=r.event_kind and e.transaction_direction=r.transaction_direction
                  and e.provider_transaction_at>=? and e.provider_transaction_at<?
                 where r.provider_transaction_at>=? and r.provider_transaction_at<?
                   and (r.amount<>e.amount or r.currency<>e.currency)
-                  and i.coverage_start<? and i.coverage_end>?
+                  and i.coverage_start<=r.provider_transaction_at
+                  and i.coverage_end>r.provider_transaction_at
                   and not exists (
                       select 1 from payment_gateway_provider_report_imports newer
                       where newer.receiving_bank_account_id=i.receiving_bank_account_id
-                        and newer.coverage_start<? and newer.coverage_end>?
-                        and newer.imported_at>i.imported_at
+                        and newer.coverage_start<=r.provider_transaction_at
+                        and newer.coverage_end>r.provider_transaction_at
+                        and (newer.imported_at>i.imported_at
+                             or (newer.imported_at=i.imported_at and newer.id>i.id))
                   )
-                """, from, until, from, until, until, from, until, from));
+                """, from, until, from, until));
         add(findings, "RECEIVED_PAYMENT_WITHOUT_DEPOSIT_REQUEST", aggregate("""
                 select count(*) as record_count, coalesce(sum(e.amount), 0.00) as amount
                 from payment_gateway_events e
-                where e.payment_provider='TELEBIRR' and e.event_kind='PAYMENT'
+                join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
+                where e.payment_provider=a.payment_provider_code and e.event_kind='PAYMENT'
                   and e.transaction_direction='INCOMING' and e.ingestion_status='ACCEPTED'
                   and e.provider_transaction_at>=? and e.provider_transaction_at<?
                   and not exists (
                       select 1 from deposit_claims d
-                      where d.normalized_telebirr_reference=e.normalized_transaction_reference
+                      where d.payment_provider=e.payment_provider
+                        and d.normalized_payment_reference=e.normalized_transaction_reference
                         and d.receiving_bank_account_id=e.receiving_bank_account_id
                   )
                 """, from, until));
+        add(findings, "OFFICIAL_REVERSAL_WITHOUT_GATEWAY_EVENT", aggregate("""
+                select count(*) as record_count, coalesce(sum(r.amount), 0.00) as amount
+                from payment_gateway_provider_report_rows r
+                join payment_gateway_provider_report_imports i on i.id=r.import_id
+                join deposit_receiving_bank_accounts a on a.id=i.receiving_bank_account_id
+                where r.event_kind='REVERSAL' and r.transaction_direction='OUTGOING'
+                  and r.provider_transaction_at>=? and r.provider_transaction_at<?
+                  and i.coverage_start<=r.provider_transaction_at
+                  and i.coverage_end>r.provider_transaction_at
+                  and not exists (
+                      select 1 from payment_gateway_events e
+                      where e.payment_provider=a.payment_provider_code
+                        and e.receiving_bank_account_id=i.receiving_bank_account_id
+                        and e.normalized_transaction_reference=r.normalized_transaction_reference
+                        and e.event_kind=r.event_kind and e.transaction_direction=r.transaction_direction
+                        and e.amount=r.amount and e.currency=r.currency
+                        and e.provider_transaction_at>=? and e.provider_transaction_at<?
+                        and e.ingestion_status='ACCEPTED'
+                  )
+                  and not exists (
+                      select 1 from payment_gateway_provider_report_imports newer
+                      where newer.receiving_bank_account_id=i.receiving_bank_account_id
+                        and newer.coverage_start<=r.provider_transaction_at
+                        and newer.coverage_end>r.provider_transaction_at
+                        and (newer.imported_at>i.imported_at
+                             or (newer.imported_at=i.imported_at and newer.id>i.id))
+                  )
+                """, from, until, from, until));
+        add(findings, "GATEWAY_REVERSAL_WITHOUT_OFFICIAL_PROVIDER_EVIDENCE", aggregate("""
+                select count(*) as record_count, coalesce(sum(e.amount), 0.00) as amount
+                from payment_gateway_events e
+                join deposit_receiving_bank_accounts a on a.id=e.receiving_bank_account_id
+                where e.payment_provider=a.payment_provider_code and e.event_kind='REVERSAL'
+                  and e.transaction_direction='OUTGOING' and e.ingestion_status='ACCEPTED'
+                  and e.provider_transaction_at>=? and e.provider_transaction_at<?
+                  and exists (
+                      select 1 from payment_gateway_provider_report_imports i
+                      where i.receiving_bank_account_id=e.receiving_bank_account_id
+                        and i.coverage_start<=e.provider_transaction_at
+                        and i.coverage_end>e.provider_transaction_at
+                  )
+                  and not exists (
+                      select 1 from payment_gateway_provider_report_rows r
+                      join payment_gateway_provider_report_imports i on i.id=r.import_id
+                      where i.receiving_bank_account_id=e.receiving_bank_account_id
+                        and r.normalized_transaction_reference=e.normalized_transaction_reference
+                        and r.event_kind=e.event_kind and r.transaction_direction=e.transaction_direction
+                        and r.amount=e.amount and r.currency=e.currency
+                        and r.provider_transaction_at>=? and r.provider_transaction_at<?
+                        and not exists (
+                            select 1 from payment_gateway_provider_report_imports newer
+                            where newer.receiving_bank_account_id=i.receiving_bank_account_id
+                              and newer.coverage_start<=r.provider_transaction_at
+                              and newer.coverage_end>r.provider_transaction_at
+                              and (newer.imported_at>i.imported_at
+                                   or (newer.imported_at=i.imported_at and newer.id>i.id))
+                        )
+                  )
+                """, from, until, from, until));
         add(findings, "PENDING_DEPOSIT_WITHOUT_PAYMENT", aggregate("""
                 select count(*) as record_count, coalesce(sum(d.submitted_cash_amount), 0.00) as amount
                 from deposit_claims d
                 where d.status='PENDING' and d.submitted_at<?
                   and not exists (
                       select 1 from payment_gateway_events e
-                      where e.payment_provider='TELEBIRR' and e.event_kind='PAYMENT'
+                      where e.event_kind='PAYMENT'
                         and e.transaction_direction='INCOMING' and e.ingestion_status='ACCEPTED'
-                        and e.normalized_transaction_reference=d.normalized_telebirr_reference
+                        and e.payment_provider=d.payment_provider
+                        and e.normalized_transaction_reference=d.normalized_payment_reference
                         and e.receiving_bank_account_id=d.receiving_bank_account_id
                         and e.amount=d.submitted_cash_amount and e.currency=d.currency
                   )
@@ -336,17 +475,20 @@ public class PaymentGatewayFinancialReconciliationService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         categories.add(new Category("FINANCIAL_DISCREPANCIES", findings.stream()
                 .filter(finding -> finding.recordCount() > 0).count(), discrepancyAmount));
-        String status = !providerCoverage ? "NO_PROVIDER_COVERAGE"
-                : hasDiscrepancies ? "DISCREPANCIES" : "RECONCILED";
+        String status = !providerCoverage.anyCoverage() ? "NO_PROVIDER_COVERAGE"
+                : !providerCoverage.complete() ? "INSUFFICIENT_PROVIDER_COVERAGE"
+                        : hasDiscrepancies ? "DISCREPANCIES" : "RECONCILED";
         Instant generatedAt = Instant.now();
         jdbc.update("""
                 insert into payment_gateway_daily_reconciliation_reports
-                    (business_date, status, provider_evidence_count, gateway_event_count,
+                    (business_date, business_timezone, period_start_utc, period_end_utc,
+                     status, provider_evidence_count, gateway_event_count,
                      matched_deposit_count, verified_deposit_count, wallet_credit_count,
                      ledger_entry_count, open_exception_count, provider_amount, gateway_amount,
                      verified_amount, wallet_credit_amount, ledger_amount, generated_at, generated_by_user_id)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                on duplicate key update status=values(status),
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                on duplicate key update period_start_utc=values(period_start_utc),
+                    period_end_utc=values(period_end_utc), status=values(status),
                     provider_evidence_count=values(provider_evidence_count),
                     gateway_event_count=values(gateway_event_count),
                     matched_deposit_count=values(matched_deposit_count),
@@ -358,13 +500,16 @@ public class PaymentGatewayFinancialReconciliationService {
                     verified_amount=values(verified_amount), wallet_credit_amount=values(wallet_credit_amount),
                     ledger_amount=values(ledger_amount), generated_at=values(generated_at),
                     generated_by_user_id=values(generated_by_user_id)
-                """, java.sql.Date.valueOf(businessDate), status, provider.count(), events.count(), matches.count(),
+                """, java.sql.Date.valueOf(businessDate), businessTimezone,
+                LocalDateTime.ofInstant(start, ZoneOffset.UTC), LocalDateTime.ofInstant(end, ZoneOffset.UTC),
+                status, provider.count(), events.count(), matches.count(),
                 verified.count(), walletCredits.count(), ledger.count(), openExceptions, provider.amount(),
                 events.amount(), verified.amount(), walletCredits.amount(), ledger.amount(),
                 Timestamp.from(generatedAt), actor == null ? null : actor.getId());
         Long reportId = jdbc.queryForObject("""
-                select id from payment_gateway_daily_reconciliation_reports where business_date=?
-                """, Long.class, java.sql.Date.valueOf(businessDate));
+                select id from payment_gateway_daily_reconciliation_reports
+                where business_date=? and business_timezone=?
+                """, Long.class, java.sql.Date.valueOf(businessDate), businessTimezone);
         jdbc.update("delete from payment_gateway_daily_reconciliation_findings where report_id=?", reportId);
         for (Category category : categories) {
             jdbc.update("""
@@ -386,24 +531,37 @@ public class PaymentGatewayFinancialReconciliationService {
             audit.record(actor, "PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_RUN",
                     "PAYMENT_GATEWAY_DAILY_REPORT", reportId, "Authorized reconciliation snapshot generated",
                     null, Map.of("businessDate", businessDate.toString(), "status", status,
+                            "businessTimezone", businessTimezone,
                             "findingCount", findings.stream().filter(f -> f.recordCount() > 0).count()));
         }
-        return new PaymentGatewayDailyReconciliationResponse(reportId, businessDate, status, provider.count(),
-                events.count(), matches.count(), verified.count(), walletCredits.count(), ledger.count(),
+        return new PaymentGatewayDailyReconciliationResponse(reportId, businessDate, businessTimezone, start, end,
+                status, provider.count(), events.count(), matches.count(), verified.count(), walletCredits.count(), ledger.count(),
                 openExceptions, provider.amount(), events.amount(), verified.amount(), walletCredits.amount(),
                 ledger.amount(), generatedAt, categories, findings.stream().filter(f -> f.recordCount() > 0).toList());
     }
 
     @Transactional(readOnly = true)
     public PaymentGatewayDailyReconciliationResponse get(LocalDate businessDate) {
+        return get(businessDate, businessTimezone);
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentGatewayDailyReconciliationResponse get(LocalDate businessDate, String requestedTimezone) {
+        String timezone = ZoneId.of(requestedTimezone).getId();
         PaymentGatewayDailyReconciliationResponse report = jdbc.query("""
-                select id, business_date, status, provider_evidence_count, gateway_event_count,
+                select id, business_date, business_timezone, period_start_utc, period_end_utc,
+                       status, provider_evidence_count, gateway_event_count,
                        matched_deposit_count, verified_deposit_count, wallet_credit_count,
                        ledger_entry_count, open_exception_count, provider_amount, gateway_amount,
                        verified_amount, wallet_credit_amount, ledger_amount, generated_at
-                from payment_gateway_daily_reconciliation_reports where business_date=?
+                from payment_gateway_daily_reconciliation_reports
+                where business_date=? and business_timezone=?
                 """, result -> result.next() ? new PaymentGatewayDailyReconciliationResponse(
-                result.getLong("id"), result.getDate("business_date").toLocalDate(), result.getString("status"),
+                result.getLong("id"), result.getDate("business_date").toLocalDate(),
+                result.getString("business_timezone"),
+                result.getObject("period_start_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                result.getObject("period_end_utc", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                result.getString("status"),
                 result.getLong("provider_evidence_count"), result.getLong("gateway_event_count"),
                 result.getLong("matched_deposit_count"), result.getLong("verified_deposit_count"),
                 result.getLong("wallet_credit_count"), result.getLong("ledger_entry_count"),
@@ -411,10 +569,10 @@ public class PaymentGatewayFinancialReconciliationService {
                 result.getBigDecimal("gateway_amount"), result.getBigDecimal("verified_amount"),
                 result.getBigDecimal("wallet_credit_amount"), result.getBigDecimal("ledger_amount"),
                 result.getTimestamp("generated_at").toInstant(), List.of(), List.of()) : null,
-                java.sql.Date.valueOf(businessDate));
+                java.sql.Date.valueOf(businessDate), timezone);
         if (report == null) {
             throw new NotFoundException("PAYMENT_GATEWAY_RECONCILIATION_NOT_FOUND",
-                    "No reconciliation report exists for that UTC business date");
+                    "No reconciliation report exists for that business date and timezone");
         }
         List<Finding> savedRows = jdbc.query("""
                 select finding_code, record_count, amount
@@ -428,7 +586,8 @@ public class PaymentGatewayFinancialReconciliationService {
                         row.recordCount(), row.amount())).toList();
         List<Finding> findings = savedRows.stream()
                 .filter(row -> !row.code().startsWith("CATEGORY_")).toList();
-        return new PaymentGatewayDailyReconciliationResponse(report.reportId(), report.businessDate(), report.status(),
+        return new PaymentGatewayDailyReconciliationResponse(report.reportId(), report.businessDate(),
+                report.businessTimezone(), report.periodStartUtc(), report.periodEndUtc(), report.status(),
                 report.providerEvidenceCount(), report.gatewayEventCount(), report.matchedDepositCount(),
                 report.verifiedDepositCount(), report.walletCreditCount(), report.ledgerEntryCount(),
                 report.openExceptionCount(), report.providerAmount(), report.gatewayAmount(),
@@ -436,9 +595,64 @@ public class PaymentGatewayFinancialReconciliationService {
                 report.generatedAt(), categories, findings);
     }
 
-    private long count(String sql, Object... args) {
-        Long count = jdbc.queryForObject(sql, Long.class, args);
-        return count == null ? 0L : count;
+    private ProviderCoverage providerCoverage(Instant start, Instant end) {
+        Timestamp from = Timestamp.from(start);
+        Timestamp until = Timestamp.from(end);
+        List<Long> requiredAccounts = jdbc.query("""
+                select id from deposit_receiving_bank_accounts
+                where payment_provider_code='TELEBIRR' and currency='ETB' and active=true
+                union
+                select receiving_bank_account_id from payment_gateway_events
+                where payment_provider='TELEBIRR' and provider_transaction_at>=?
+                  and provider_transaction_at<?
+                union
+                select receiving_bank_account_id from deposit_claims
+                where receiving_bank_account_id is not null and submitted_at>=? and submitted_at<?
+                union
+                select receiving_bank_account_id from payment_gateway_provider_report_imports
+                where coverage_start<? and coverage_end>?
+                order by 1
+                """, (row, index) -> row.getLong(1), from, until, from, until, until, from);
+        if (requiredAccounts.isEmpty()) {
+            return new ProviderCoverage(false, false, 0);
+        }
+
+        Map<Long, List<CoverageInterval>> intervalsByAccount = new java.util.HashMap<>();
+        jdbc.query("""
+                select receiving_bank_account_id, coverage_start, coverage_end
+                from payment_gateway_provider_report_imports
+                where coverage_start<? and coverage_end>?
+                order by receiving_bank_account_id, coverage_start, coverage_end
+                """, (row) -> {
+            Long accountId = row.getLong("receiving_bank_account_id");
+            intervalsByAccount.computeIfAbsent(accountId, ignored -> new ArrayList<>()).add(
+                    new CoverageInterval(row.getTimestamp("coverage_start").toInstant(),
+                            row.getTimestamp("coverage_end").toInstant()));
+        }, until, from);
+
+        boolean anyCoverage = false;
+        int incompleteAccounts = 0;
+        for (Long accountId : requiredAccounts) {
+            Instant coveredUntil = start;
+            List<CoverageInterval> intervals = intervalsByAccount.getOrDefault(accountId, List.of());
+            anyCoverage |= !intervals.isEmpty();
+            for (CoverageInterval interval : intervals) {
+                if (!interval.end().isAfter(coveredUntil)) {
+                    continue;
+                }
+                if (interval.start().isAfter(coveredUntil)) {
+                    break;
+                }
+                coveredUntil = interval.end();
+                if (!coveredUntil.isBefore(end)) {
+                    break;
+                }
+            }
+            if (coveredUntil.isBefore(end)) {
+                incompleteAccounts++;
+            }
+        }
+        return new ProviderCoverage(anyCoverage, incompleteAccounts == 0, incompleteAccounts);
     }
 
     private CountAmount aggregate(String sql, Object... args) {
@@ -457,5 +671,11 @@ public class PaymentGatewayFinancialReconciliationService {
     }
 
     private record CountAmount(long count, BigDecimal amount) {
+    }
+
+    private record CoverageInterval(Instant start, Instant end) {
+    }
+
+    private record ProviderCoverage(boolean anyCoverage, boolean complete, int incompleteAccounts) {
     }
 }

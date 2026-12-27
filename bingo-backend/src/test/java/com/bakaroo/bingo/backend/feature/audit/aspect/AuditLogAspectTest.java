@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.audit.aspect;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -7,14 +9,19 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.wallet.service.PaymentGatewayExceptionReviewService;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Method;
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -81,6 +88,23 @@ class AuditLogAspectTest {
 
         verify(auditLogService).record(isNull(), eq("ADJUST_PLAYER_WALLET"), eq("ChangeResult"), eq(91L), isNull(),
                 any(), any());
+    }
+
+    @Test
+    void doesNotAuditListingOpenGatewayExceptions() throws Throwable {
+        ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+        MethodSignature signature = mock(MethodSignature.class);
+        Method method = PaymentGatewayExceptionReviewService.class.getMethod("listOpenCases");
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(joinPoint.getTarget()).thenReturn(new PaymentGatewayExceptionReviewService(mock(JdbcTemplate.class)));
+        when(joinPoint.getArgs()).thenReturn(new Object[0]);
+        when(signature.getMethod()).thenReturn(method);
+        when(signature.getParameterNames()).thenReturn(new String[0]);
+        when(joinPoint.proceed()).thenReturn(java.util.List.of());
+
+        aspect.recordMutations(joinPoint);
+
+        verifyNoInteractions(auditLogService);
     }
 
     @Test
@@ -194,7 +218,12 @@ class AuditLogAspectTest {
         User actor = mock(User.class);
         when(actor.getId()).thenReturn(7L);
         when(actor.getDisplayName()).thenReturn("Admin Example");
-        when(actor.getRoles()).thenReturn(java.util.Set.of(com.bakaroo.bingo.backend.feature.user.entity.UserRole.ADMIN));
+        when(actor.getRoles()).thenReturn(java.util.Set.of());
+        when(actor.getIdentityType()).thenReturn(UserIdentityType.STAFF);
+        when(actor.isStaffIdentity()).thenReturn(true);
+        StaffRole systemAdmin = mock(StaffRole.class);
+        when(systemAdmin.getRoleKey()).thenReturn("SYSTEM_ADMIN");
+        when(actor.getStaffRoles()).thenReturn(java.util.Set.of(systemAdmin));
         when(userRepository.findById(7L)).thenReturn(java.util.Optional.of(actor));
         when(joinPoint.getSignature()).thenReturn(signature);
         when(joinPoint.getTarget()).thenReturn(new MutationService());
@@ -210,7 +239,7 @@ class AuditLogAspectTest {
                 metadataCaptor.capture());
         String json = new ObjectMapper().writeValueAsString(metadataCaptor.getValue());
         assertThat(json).contains("Admin Example").contains("[REDACTED]").doesNotContain("hidden-token")
-                .doesNotContain("hidden-password");
+                .doesNotContain("hidden-password").contains("SYSTEM_ADMIN");
     }
 
     public static class MutationService {

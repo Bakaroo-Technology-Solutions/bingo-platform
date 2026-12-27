@@ -54,6 +54,12 @@ type AuditFilterDraft = {
   to: string;
 };
 
+interface RoleAssignmentReasonMetadata {
+  reasonLabelEn?: string;
+  reasonLabelAm?: string;
+  reasonDetails?: string;
+}
+
 const emptyDraft: AuditFilterDraft = {
   query: "",
   actorUserId: "",
@@ -65,6 +71,22 @@ const emptyDraft: AuditFilterDraft = {
   from: "",
   to: "",
 };
+
+function parseRoleAssignmentReasonMetadata(metadataJson: string | null): RoleAssignmentReasonMetadata | null {
+  if (!metadataJson) return null;
+  try {
+    const metadata: unknown = JSON.parse(metadataJson);
+    if (!metadata || typeof metadata !== "object") return null;
+    const candidate = metadata as Record<string, unknown>;
+    return {
+      reasonLabelEn: typeof candidate.reasonLabelEn === "string" ? candidate.reasonLabelEn : undefined,
+      reasonLabelAm: typeof candidate.reasonLabelAm === "string" ? candidate.reasonLabelAm : undefined,
+      reasonDetails: typeof candidate.reasonDetails === "string" ? candidate.reasonDetails : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function parseOptionalId(value: string) {
   if (!value.trim()) return undefined;
@@ -136,7 +158,7 @@ function downloadAuditCsv(entries: AdminAuditLogSummaryResponse[]) {
 }
 
 export function AuditLogsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [page, setPage] = useListSessionState("audit-logs:page", 0);
   const [pageSize, setPageSize] = useListSessionState("audit-logs:size", 20);
   const [draftFilters, setDraftFilters] = useListSessionState(
@@ -238,6 +260,12 @@ export function AuditLogsPage() {
       setIsExporting(false);
     }
   };
+  const assignmentReasonMetadata = parseRoleAssignmentReasonMetadata(
+    detailQuery.data?.metadataJson ?? null,
+  );
+  const localizedAssignmentReason = i18n.language.startsWith("am")
+    ? assignmentReasonMetadata?.reasonLabelAm
+    : assignmentReasonMetadata?.reasonLabelEn;
 
   return (
     <AdminTablePage>
@@ -559,10 +587,6 @@ export function AuditLogsPage() {
                   ],
                   ["Target type", detailQuery.data.targetType],
                   ["Target ID", detailQuery.data.targetId ?? "n/a"],
-                  [
-                    "Reason",
-                    detailQuery.data.reason ?? t("No reason provided"),
-                  ],
                   ["Operation ID", detailQuery.data.operationId ?? "n/a"],
                 ].map(([label, value]) => (
                   <Box key={label}>
@@ -576,6 +600,24 @@ export function AuditLogsPage() {
                     </Typography>
                   </Box>
                 ))}
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("Reason")}
+                  </Typography>
+                  <Typography sx={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                    {localizedAssignmentReason ?? detailQuery.data.reason ?? t("No reason provided")}
+                  </Typography>
+                  {assignmentReasonMetadata?.reasonDetails ? (
+                    <>
+                      <Typography variant="caption" color="text.secondary">
+                        {t("Additional details")}
+                      </Typography>
+                      <Typography sx={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                        {assignmentReasonMetadata.reasonDetails}
+                      </Typography>
+                    </>
+                  ) : null}
+                </Box>
                 {detailQuery.data.metadataJson ? (
                   <Box>
                     <Typography variant="subtitle2" gutterBottom>

@@ -21,7 +21,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.jsonwebtoken.JwtException;
+import com.bakaroo.bingo.backend.feature.auth.service.JwtTokenException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 @Component
@@ -56,7 +56,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 BingoUserPrincipal principal = userDetailsService.loadById(userId);
                 boolean validToken = jwtService.isTokenValidForUser(token, principal.getUser().getId(),
                         principal.getUser().getSecurityTokenVersion());
-                if (validToken && principal.getUser().hasRole(com.bakaroo.bingo.backend.feature.user.entity.UserRole.PLAYER)) {
+                if (validToken && principal.getUser().isPlayerIdentity()) {
                     String tokenSessionId = jwtService.extractPlayerSessionId(token);
                     replacedPlayerSession = tokenSessionId == null
                             || !tokenSessionId.equals(principal.getUser().getActivePlayerSessionId());
@@ -66,7 +66,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         && principal.isAccountNonLocked()) {
                     authenticatedPrincipal = principal;
                 }
-            } catch (JwtException | UsernameNotFoundException | IllegalArgumentException expectedFailure) {
+            } catch (JwtTokenException | UsernameNotFoundException | IllegalArgumentException expectedFailure) {
                 log.debug("JWT authentication rejected failureType={}",
                         expectedFailure.getClass().getSimpleName());
                 SecurityContextHolder.clearContext();

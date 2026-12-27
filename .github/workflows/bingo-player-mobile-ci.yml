@@ -2,11 +2,7 @@ name: Bingo Player Flutter CI
 
 on:
   pull_request:
-    paths:
-      - bingo-player/**
-      - scripts/ci/run-component-checks.mjs
-      - scripts/ci/validate-player-localizations.py
-      - .github/workflows/bingo-player-mobile-ci.yml
+    branches: [develop, release, main]
   workflow_dispatch:
 
 permissions:

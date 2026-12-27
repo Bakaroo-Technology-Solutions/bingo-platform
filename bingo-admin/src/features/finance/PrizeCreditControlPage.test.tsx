@@ -8,7 +8,11 @@ vi.mock("../../api/admin", () => ({
   prizeCreditControl: vi.fn(),
   updatePrizeCreditControl: vi.fn(),
 }));
-vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: { id: 7, effectivePermissions: ["FINANCE_PRIZE_CREDIT_CONTROL"] } }),
+  hasPermission: (user: { effectivePermissions?: string[] } | null | undefined, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+}));
 
 const controlMock = vi.mocked(prizeCreditControl);
 const updateMock = vi.mocked(updatePrizeCreditControl);

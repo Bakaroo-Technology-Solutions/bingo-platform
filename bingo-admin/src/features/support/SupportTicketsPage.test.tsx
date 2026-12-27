@@ -35,7 +35,9 @@ describe("SupportTicketsPage", () => {
     await i18n.changeLanguage("en");
     supportAssigneesMock.mockReset();
     supportTicketsMock.mockReset();
-    supportAssigneesMock.mockResolvedValue([{ userId: 7, displayName: "Support Specialist", roles: ["SUPPORT"] }]);
+    supportAssigneesMock.mockResolvedValue([
+      { userId: 7, displayName: "Support Specialist", staffRoles: ["CUSTOMER_SUPPORT"] },
+    ]);
     supportTicketsMock.mockResolvedValue({
       content: [
         {

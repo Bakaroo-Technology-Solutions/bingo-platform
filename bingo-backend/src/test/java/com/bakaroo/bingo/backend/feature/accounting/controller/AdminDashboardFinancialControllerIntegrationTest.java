@@ -1,7 +1,10 @@
 package com.bakaroo.bingo.backend.feature.accounting.controller;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.TestUserTokens;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -24,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired StaffRoleRepository staffRoleRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EthiopianPhoneNormalizer phoneNormalizer;
     @Autowired JwtService jwtService;
@@ -32,7 +36,7 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
 
     @BeforeEach
     void setUp() {
-        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService);
+        tokens = new TestUserTokens(userRepository, passwordEncoder, phoneNormalizer, jwtService, staffRoleRepository);
     }
 
     @AfterEach
@@ -43,14 +47,14 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     @Test
     void supportCannotReadFinancialTotals() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/finance")
-                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .header("Authorization", tokens.bearerForStaffRole("CUSTOMER_SUPPORT")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    void adminReceivesAggregateOnlyWithoutPlayerOrBankDetails() throws Exception {
+    void financeOfficerReceivesAggregateOnlyWithoutPlayerOrBankDetails() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/finance")
-                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
+                .header("Authorization", tokens.bearerForStaffRole("FINANCE_OFFICER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("ETB"))
                 .andExpect(jsonPath("$.grossGamingRevenue").isString())
@@ -62,14 +66,14 @@ class AdminDashboardFinancialControllerIntegrationTest extends MySqlIntegrationT
     @Test
     void supportCannotReadSystemHealth() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
-                .header("Authorization", tokens.bearerFor(UserRole.SUPPORT)))
+                .header("Authorization", tokens.bearerForStaffRole("CUSTOMER_SUPPORT")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void adminReceivesSanitizedSystemHealthIndicators() throws Exception {
         mockMvc.perform(get("/api/v1/admin/dashboard/system-health")
-                .header("Authorization", tokens.bearerFor(UserRole.ADMIN)))
+                .header("Authorization", tokens.bearerForStaffRole("SYSTEM_ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.generatedAt").isString())
                 .andExpect(jsonPath("$.indicators").isArray())

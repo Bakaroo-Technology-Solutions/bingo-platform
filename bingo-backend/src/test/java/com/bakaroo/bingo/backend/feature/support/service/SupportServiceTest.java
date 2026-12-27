@@ -1,10 +1,18 @@
 package com.bakaroo.bingo.backend.feature.support.service;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.common.exception.BadRequestException;
+import com.bakaroo.bingo.backend.common.exception.NotFoundException;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketMessageRequest;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketAssignmentRequest;
 import com.bakaroo.bingo.backend.feature.support.dto.SupportTicketCreateRequest;
@@ -80,6 +88,7 @@ class SupportServiceTest {
     @Mock IdempotencyService idempotencyService;
     @Mock RequestHashService requestHashService;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock TransactionalStaffAuthorizationService staffAuthorization;
     @Mock PlayerNotificationWriter playerNotifications;
 
     ObjectMapper objectMapper = new ObjectMapper();
@@ -96,17 +105,22 @@ class SupportServiceTest {
         service = new SupportService(supportTicketRepository, supportMessageRepository, internalNoteRepository,
                 userRepository, depositClaimRepository, walletRepository, ticketRepository, prizeEntitlementRepository,
                 objectMapper, idempotencyService,
-                requestHashService, eventPublisher);
+                requestHashService, eventPublisher, staffAuthorization);
+        lenient().when(staffAuthorization.lockCurrentPermissions(any())).thenReturn(Set.of(
+                StaffPermission.SUPPORT_TICKET_RESPOND.name(), StaffPermission.SUPPORT_TICKET_RESOLVE.name()));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "playerNotifications", playerNotifications);
         lenient().when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
                 eq(SupportTicketResponse.class), any())).thenAnswer(invocation ->
                         new IdempotentResult<>(invocation.getArgument(4),
                                 ((java.util.function.Supplier<SupportTicketResponse>) invocation.getArgument(6)).get()));
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
-        player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, Set.of(UserRole.PLAYER), now);
-        otherPlayer = User.create("251911000002", "Player Two", "pw", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), now);
-        admin = User.create("251911000003", "Admin", "pw", AccountStatus.ACTIVE, Set.of(UserRole.ADMIN), now);
+        player = User.create("251911000001", "Player One", "pw", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        otherPlayer = User.create("251911000002", "Player Two", "pw", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), now);
+        admin = User.create("251911000003", "Admin", "pw", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), now);
+        admin.replaceStaffRoles(Set.of(supportStaffRole(now)));
         ReflectionTestUtils.setField(player, "id", 1L);
         ReflectionTestUtils.setField(otherPlayer, "id", 2L);
         ReflectionTestUtils.setField(admin, "id", 3L);
@@ -123,6 +137,17 @@ class SupportServiceTest {
         assertThrows(BadRequestException.class,
                 () -> service.updateStatus(11L, new BingoUserPrincipal(admin), new SupportTicketStatusUpdateRequest(
                         SupportTicketStatus.CLOSED, null), "close-key"));
+    }
+
+    @Test
+    void adminPlayerActivityDoesNotReturnTicketsForStaffIdentities() {
+        when(userRepository.findById(admin.getId())).thenReturn(Optional.of(admin));
+
+        assertThrows(NotFoundException.class,
+                () -> service.getAdminPlayerTickets(admin.getId(), PageRequest.of(0, 20)));
+
+        verify(supportTicketRepository, org.mockito.Mockito.never())
+                .findByRequesterIdOrderByCreatedAtDesc(admin.getId(), PageRequest.of(0, 20));
     }
 
     @Test
@@ -179,7 +204,7 @@ class SupportServiceTest {
     void sameKeyPlayerReplyReplaysWithoutCreatingAnotherMessage() {
         when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findAdminUsers(any(), any(), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(userRepository.findActiveStaffWithPermission(any(), any(), any())).thenReturn(List.of());
         when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
         final IdempotentResult<?>[] cached = { null };
@@ -204,14 +229,14 @@ class SupportServiceTest {
 
     @Test
     void playerReplyPublishesStaffNotificationForAfterCommitDelivery() {
-        User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE,
-                Set.of(UserRole.SUPPORT), Instant.parse("2026-01-01T00:00:00Z"));
+        User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(), Instant.parse("2026-01-01T00:00:00Z"));
+        support.replaceStaffRoles(Set.of(supportStaffRole(Instant.parse("2026-01-01T00:00:00Z"))));
         support.setEmail("support@example.test");
         ReflectionTestUtils.setField(support, "id", 4L);
         when(requestHashService.hash(any(), any(), any())).thenReturn("reply-hash");
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findAdminUsers(any(), any(), any(), any()))
-                .thenReturn(new PageImpl<>(List.of(support)));
+        when(userRepository.findActiveStaffWithPermission(any(), any(), any())).thenReturn(List.of(support));
         when(supportMessageRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(supportMessageRepository.findByTicketIdOrderByCreatedAtAsc(11L)).thenReturn(List.of());
         when(idempotencyService.execute(any(), any(), any(), any(), any(Integer.class),
@@ -302,12 +327,14 @@ class SupportServiceTest {
 
     @Test
     void supportStaffCanAssignReplyAndCloseTickets() {
-        User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE, Set.of(UserRole.SUPPORT),
+        User support = User.create("251911000004", "Support", "pw", AccountStatus.ACTIVE,        UserIdentityType.STAFF,
+        Set.of(),
                 Instant.parse("2026-01-01T00:00:00Z"));
+        support.replaceStaffRoles(Set.of(supportStaffRole(Instant.parse("2026-01-01T00:00:00Z"))));
         ReflectionTestUtils.setField(support, "id", 4L);
 
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(4L)).thenReturn(Optional.of(support));
+        when(userRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(support));
         SupportMessage firstReply = SupportMessage.create(ticket, player, "Initial", "op-3");
         ReflectionTestUtils.setField(firstReply, "id", 31L);
         SupportMessage secondReply = SupportMessage.create(ticket, support, "Working on it", "op-4");
@@ -343,10 +370,16 @@ class SupportServiceTest {
         verify(playerNotifications, org.mockito.Mockito.never()).send(any(), eq("SUPPORT_TICKET_INTERNAL_NOTE"), any(), any(), any(), any());
     }
 
+    private static StaffRole supportStaffRole(Instant now) {
+        return new StaffRole("CUSTOMER_SUPPORT", "Customer support", "Support ticket access",
+                true, Set.of(StaffPermission.SUPPORT_TICKET_VIEW, StaffPermission.SUPPORT_TICKET_RESPOND,
+                        StaffPermission.SUPPORT_TICKET_RESOLVE), now);
+    }
+
     @Test
     void rejectsAssignmentToPlayerAccounts() {
         when(supportTicketRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(player));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(player));
 
         assertThrows(BadRequestException.class,
                 () -> service.assignTicket(11L, new BingoUserPrincipal(admin),

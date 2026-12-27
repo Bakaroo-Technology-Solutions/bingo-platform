@@ -34,7 +34,7 @@ import java.time.Instant;
 
 @RestController
 @RequestMapping("/api/v1/admin/support/tickets")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminSupportController {
 
     private final SupportService supportService;
@@ -44,6 +44,7 @@ public class AdminSupportController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public PageResponse<SupportTicketSummaryResponse> search(@RequestParam(required = false) String query,
             @RequestParam(required = false) SupportTicketStatus status,
             @RequestParam(required = false) SupportTicketCategory category,
@@ -55,6 +56,7 @@ public class AdminSupportController {
     }
 
     @GetMapping("/report")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public PageResponse<SupportTicketSummaryResponse> report(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -66,16 +68,19 @@ public class AdminSupportController {
     }
 
     @GetMapping("/assignees")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public java.util.List<SupportAssigneeResponse> assignees() {
         return supportService.listAssignees();
     }
 
     @GetMapping("/{ticketId}")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_VIEW')")
     public SupportTicketResponse detail(@PathVariable Long ticketId) {
         return supportService.getTicket(ticketId);
     }
 
     @PostMapping("/{ticketId}/assign")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_RESPOND')")
     public ResponseEntity<SupportTicketResponse> assign(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody SupportTicketAssignmentRequest request,
@@ -85,6 +90,7 @@ public class AdminSupportController {
     }
 
     @PostMapping("/{ticketId}/messages")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_RESPOND')")
     public ResponseEntity<SupportTicketResponse> reply(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody SupportTicketMessageRequest request,
@@ -94,6 +100,7 @@ public class AdminSupportController {
     }
 
     @PostMapping("/{ticketId}/notes")
+    @PreAuthorize("hasAuthority('SUPPORT_TICKET_RESPOND')")
     public ResponseEntity<SupportTicketResponse> note(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody SupportTicketMessageRequest request,
@@ -103,6 +110,7 @@ public class AdminSupportController {
     }
 
     @PutMapping("/{ticketId}/status")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_TICKET_RESPOND','SUPPORT_TICKET_RESOLVE')")
     public ResponseEntity<SupportTicketResponse> status(@PathVariable Long ticketId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody SupportTicketStatusUpdateRequest request,

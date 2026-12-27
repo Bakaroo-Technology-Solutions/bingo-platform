@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.community;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import static com.bakaroo.bingo.backend.feature.community.dto.CommunityDtos.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -7,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.service.*;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.community.service.*;
 import com.bakaroo.bingo.backend.feature.game.dto.*;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
@@ -38,6 +41,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper json;
   @Autowired UserRepository users;
+  @Autowired StaffRoleRepository staffRoleRepository;
   @Autowired BingoGameService games;
   @Autowired PrivateGameService privateGames;
   @Autowired PrivateGamePolicyService privateGamePolicy;
@@ -55,7 +59,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
     host = user(UserRole.PLAYER);
     member = user(UserRole.PLAYER);
     outsider = user(UserRole.PLAYER);
-    admin = user(UserRole.ADMIN);
+    admin = staffUser(StaffRoleTemplate.SYSTEM_ADMIN);
     template =
         games
             .createRoom(
@@ -108,23 +112,44 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   }
 
   private User user(UserRole role) {
-    var user =
-        users.save(
-            User.create(
+    return saveUser(
+        User.create(
                 "2519"
                     + String.format(
                         "%08d", ThreadLocalRandom.current().nextInt(10000000, 99999999)),
                 "Test private name",
                 "hash",
                 AccountStatus.ACTIVE,
+                UserIdentityType.PLAYER,
                 Set.of(role),
                 Instant.now()));
+  }
+
+  private User staffUser(StaffRoleTemplate role) {
+    User user =
+        User.create(
+            "2519" + String.format("%08d", ThreadLocalRandom.current().nextInt(10000000, 99999999)),
+            "Test private name",
+            "hash",
+            AccountStatus.ACTIVE,
+            UserIdentityType.STAFF,
+            Set.of(),
+            Instant.now());
+    user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(
+        role == StaffRoleTemplate.SYSTEM_ADMIN
+            ? Set.of("SYSTEM_ADMIN", "GAME_OPERATOR")
+            : Set.of(role.name()))));
+    return saveUser(user);
+  }
+
+  private User saveUser(User user) {
+    user = users.save(user);
     actors.add(user.getId());
     return user;
   }
 
   private String bearer(User user) {
-    if (user.hasRole(UserRole.PLAYER)) {
+    if (user.isPlayerIdentity()) {
       String sessionId = user.getActivePlayerSessionId();
       if (sessionId == null) {
         sessionId = jwt.newPlayerSessionId();

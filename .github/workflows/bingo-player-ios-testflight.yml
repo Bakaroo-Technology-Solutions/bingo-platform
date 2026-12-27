@@ -47,11 +47,6 @@ jobs:
       MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
       RELEASE_NOTES: ${{ inputs.release_notes }}
-      APPSTORE_DEPLOYER_KEY: ${{ secrets.APPSTORE_DEPLOYER_KEY }}
-      IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
-      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.BINGO_IOS_PROVISIONING_PROFILE_BASE64 }}
-      IOS_KEYCHAIN_PASSWORD: ${{ secrets.BINGO_IOS_KEYCHAIN_PASSWORD }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -112,7 +107,19 @@ jobs:
             exit 1
           fi
 
+      - name: Validate Player before release signing
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
       - name: Prepare iOS signing assets
+        env:
+          APPSTORE_DEPLOYER_KEY: ${{ secrets.APPSTORE_DEPLOYER_KEY }}
+          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.BINGO_IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.BINGO_IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.BINGO_IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.BINGO_IOS_KEYCHAIN_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
@@ -146,9 +153,6 @@ jobs:
           printf 'IOS_EXPORT_OPTIONS_PLIST=%s\n' "$RUNNER_TEMP/bingo-export-options.plist" >> "$GITHUB_ENV"
 
           printf 'IOS_IPA_PATH=%s\n' "$PWD/build/ios/ipa" >> "$GITHUB_ENV"
-
-      - name: Install Flutter dependencies
-        run: flutter pub get
 
       - name: Build the iOS IPA
         run: |

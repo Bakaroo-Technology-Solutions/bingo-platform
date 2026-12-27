@@ -28,6 +28,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
+import { hasPermission, useSession } from "../../api/session";
 import {
   financialLedgerJournal,
   financialLedgerJournals,
@@ -58,6 +59,8 @@ function money(value: number | string, currency: string) {
 
 export function FinancialLedgerPage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canPreviewBackfill = hasPermission(session?.user, "FINANCE_LEDGER_BACKFILL_PREVIEW");
   const [searchParams, setSearchParams] = useSearchParams();
   const sourceCheckRequested = searchParams.get("source-check") === "run";
   const [tab, setTab] = useState<LedgerTab>(() => {
@@ -106,7 +109,7 @@ export function FinancialLedgerPage() {
   const backfillQuery = useQuery({
     queryKey: ["financial-ledger-backfill-report"],
     queryFn: financialLedgerBackfillReport,
-    enabled: sourceCheckRequested,
+    enabled: sourceCheckRequested && canPreviewBackfill,
   });
 
   const activeQuery = tab === "journals"
@@ -129,7 +132,7 @@ export function FinancialLedgerPage() {
         <AdminPageHeader
           title={t("Finance ledger")}
           description={t("Review immutable journals, account balances, and wallet-to-ledger differences.")}
-          actions={
+          actions={canPreviewBackfill ? (
             <Button
               variant="outlined"
               onClick={() => void backfillQuery.refetch()}
@@ -137,7 +140,7 @@ export function FinancialLedgerPage() {
             >
               {backfillQuery.isFetching ? t("Previewing backfill…") : t("Preview historical backfill")}
             </Button>
-          }
+          ) : undefined}
           refresh={{ isFetching: activeQuery.isFetching, failed: activeQuery.isRefetchError, error: activeQuery.error, onRefresh: () => activeQuery.refetch() }}
         />
         <Alert severity="warning">

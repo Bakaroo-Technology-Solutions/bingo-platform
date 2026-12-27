@@ -2,6 +2,7 @@ package com.bakaroo.bingogateway.sync
 
 import com.bakaroo.bingogateway.GatewayConfig
 import com.bakaroo.bingogateway.AppContainer
+import com.bakaroo.bingogateway.GatewayEnvironment
 import com.bakaroo.bingogateway.data.EventPayload
 import com.bakaroo.bingogateway.data.PaymentEvent
 import com.bakaroo.bingogateway.security.CryptoVault
@@ -173,7 +174,7 @@ class GatewayApi(
         val body = json.toString().toByteArray(StandardCharsets.UTF_8)
         val keyId = config.credentialKeyId
         val requestBuilder = Request.Builder()
-            .url(config.backendUrl.trimEnd('/') + path)
+            .url(GatewayEnvironment.backendBaseUrl + path)
             .header("Accept", "application/json")
             .post(body.toRequestBody(jsonType))
         val canonical = canonicalRequest("POST", requestBuilder.build().url.encodedPath,
@@ -188,18 +189,6 @@ class GatewayApi(
             .header("X-Gateway-Signature", signature)
             .build()
         return http.newCall(request).execute()
-    }
-
-    private fun gatewayHttpException(response: okhttp3.Response): GatewayHttpException {
-        val fallback = "GATEWAY_HTTP_${response.code}"
-        val safeCode = runCatching {
-            response.body?.let { body ->
-                val bytes = readBoundedResponseBody(body, MAX_ACK_BYTES, "GATEWAY_ERROR_TOO_LARGE")
-                JSONObject(bytes.toString(Charsets.UTF_8)).optString("code")
-                    .takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
-            }
-        }.getOrNull() ?: fallback
-        return GatewayHttpException(response.code, safeCode)
     }
 
     private fun canonicalRequest(
@@ -220,6 +209,18 @@ class GatewayApi(
         const val VERIFICATION_STATUS = "UNVERIFIED"
         private const val MAX_ACK_BYTES = 64 * 1024L
     }
+}
+
+internal fun gatewayHttpException(response: okhttp3.Response): GatewayHttpException {
+    val fallback = "GATEWAY_HTTP_${response.code}"
+    val safeCode = runCatching {
+        response.body.let { body ->
+            val bytes = readBoundedResponseBody(body, 64 * 1024L, "GATEWAY_ERROR_TOO_LARGE")
+            JSONObject(bytes.toString(Charsets.UTF_8)).optString("code")
+                .takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
+        }
+    }.getOrNull() ?: fallback
+    return GatewayHttpException(response.code, safeCode)
 }
 
 data class UploadResult(

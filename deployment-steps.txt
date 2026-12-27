@@ -33,11 +33,16 @@ secret values. GitHub secrets are write-only.
 
 Configure and verify every required GitHub Environment variable using the
 canonical guide. This includes database, URL/origin, email, wallet/payout,
-public-site, and bootstrap settings. Set `ADMIN_BOOTSTRAP_EMAILS` to the
-intended comma-separated Admin addresses in both `test` and `prod`; bootstrap
-runs automatically on backend deployments from `develop` and `release`.
-Confirm current Environment values in GitHub Settings; a variable name
-existing does not prove its value is correct.
+and public-site settings. Ordinary deployments must leave
+`ADMIN_INITIAL_BOOTSTRAP_ENABLED` and `ADMIN_BOOTSTRAP_RECOVERY_ENABLED` set to
+`false`, and leave `ADMIN_BOOTSTRAP_EMAILS` empty in both Environments.
+Bootstrap is not automatic: initial provisioning is a separately authorized,
+one-time operation on a fresh production database only. The test environment
+uses its guarded QA bootstrap flow; production bootstrap and recovery controls
+are rejected there. Follow the [Admin bootstrap runbook](deployment/aws/ADMIN_BOOTSTRAP.md)
+for the exceptional production operation, and remove its temporary settings
+after success. Confirm current Environment values in GitHub Settings; a
+variable name existing does not prove its value is correct.
 
 ## 4. Add deployment secrets to both Environments
 

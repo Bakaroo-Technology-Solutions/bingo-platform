@@ -109,6 +109,13 @@
       }
     }
   },
+  "ticketsPurchasedForGame": "{count} ቲኬቶች ለ{gameName} ተገዝተዋል።",
+  "@ticketsPurchasedForGame": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "gameName": { "type": "String" }
+    }
+  },
   "purchaseOutcomeSummary": "ከ{requested} ቲኬቶች {purchased} ተገዝተዋል። የቲኬት መለያዎች፦ {ticketIds}። የቀሩ፦ {remaining}። የተከፈለ፦ {amount} {currency}።",
   "@purchaseOutcomeSummary": {
     "placeholders": {
@@ -277,6 +284,7 @@
   "supportRequestSaveError": "ይህን ጥያቄ በደህና ማስቀመጥ አልተቻለም። ከመላክዎ በፊት ይሞክሩ።",
   "walletPendingRestoreError": "የቆየውን የቦርሳ ግብይት በደህና መመለስ አልተቻለም። ሌላ ጥያቄ ከማቅረብዎ በፊት እንደገና ይሞክሩ።",
   "walletPendingSaveError": "ይህን ግብይት በደህና ማስቀመጥ አልተቻለም። ከማቅረብዎ በፊት ይሞክሩ።",
+  "walletPendingClearError": "የተቀማጭ ጥያቄዎ መቀበሉ ተረጋግጧል፣ ግን የተቀመጠውን የድጋሚ ሙከራ መዝገብ ማጥፋት አልተቻለም። ሌላ ተቀማጭ ከማቅረብዎ በፊት እዚህ እንደገና ይሞክሩ።",
   "supportLoadMore": "ተጨማሪ ትኬቶችን አሳይ",
   "roomsTitle": "ክፍሎች",
   "liveGameTitle": "የቀጥታ ጨዋታ",
@@ -482,13 +490,13 @@
   "depositSubmissionReceived": "የተቀማጭ ጥያቄዎ ተልኳል። ሁኔታውን እዚህ እናሳያለን፤ የኪስ ቦርሳ ቀሪ ሂሳብ የሚቀየረው ከጸደቀ በኋላ ብቻ ነው።",
   "depositStatusWaitingForPayment": "የክፍያ ማረጋገጫ በመጠባበቅ ላይ",
   "depositStatusPaymentMatched": "ዝርዝሮች ተዛምደዋል፤ ማረጋገጫ በመጠባበቅ ላይ",
-  "depositStatusVerificationInProgress": "ማረጋገጫ በሂደት ላይ",
+  "depositStatusAwaitingFinalApproval": "የመጨረሻ የአስተዳዳሪ ማጽደቅ በመጠባበቅ ላይ",
   "depositStatusAdditionalReview": "ተጨማሪ ግምገማ ያስፈልጋል",
   "depositStatusApproved": "ተቀማጩ ጸድቋል · በኪስ ቦርሳ ገብቷል",
   "depositStatusRejected": "ውድቅ ተደርጓል",
   "depositStatusWaitingDescription": "የክፍያ ዝርዝሮቹ እስኪረጋገጡ ድረስ እየጠበቅን ነው። እስኪጸድቅ ድረስ የኪስ ቦርሳ ቀሪ ሂሳብዎ አይቀየርም።",
   "depositStatusMatchedDescription": "ዝርዝሮችዎ ከክፍያ ማሳወቂያ ጋር ተዛምደዋል። ይህ የመጨረሻ የክፍያ ማረጋገጫ አይደለም፤ እስኪጸድቅ ድረስ ገንዘብ አይጨመርም።",
-  "depositStatusVerificationDescription": "ተቀማጭዎ በግምገማ ላይ ነው። የኪስ ቦርሳ ቀሪ ሂሳብዎ የሚቀየረው ከመጨረሻ ማጽደቅ በኋላ ብቻ ነው።",
+  "depositStatusAwaitingFinalApprovalDescription": "ተቀማጭዎ የመጨረሻ የአስተዳዳሪ ማጽደቅን እየጠበቀ ነው። የኪስ ቦርሳ ቀሪ ሂሳብዎ ተቀማጩ ከጸደቀ በኋላ ብቻ ይቀየራል።",
   "depositStatusAdditionalReviewDescription": "ተቀማጭዎ ተጨማሪ ግምገማ ይፈልጋል። እስኪጸድቅ ድረስ የኪስ ቦርሳ ቀሪ ሂሳብዎ አይቀየርም።",
   "depositStatusApprovedDescription": "ተቀማጭዎ ጸድቋል እና ወደ ኪስ ቦርሳዎ ገብቷል።",
   "depositStatusRejectedDescription": "ይህ ተቀማጭ አልጸደቀም። በመተግበሪያው ውስጥ ያሉ ማሳወቂያዎችን ይመልከቱ ወይም እገዛ ካስፈለገዎት ድጋፍን ያነጋግሩ።",

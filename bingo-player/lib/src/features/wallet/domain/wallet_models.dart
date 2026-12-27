@@ -274,6 +274,7 @@ class PaymentInstructions {
 class DepositReceivingAccount {
   const DepositReceivingAccount({
     required this.id,
+    required this.paymentProviderCode,
     required this.bankName,
     required this.accountNumber,
     required this.accountHolderName,
@@ -281,6 +282,7 @@ class DepositReceivingAccount {
   });
 
   final int id;
+  final String paymentProviderCode;
   final String bankName;
   final String accountNumber;
   final String accountHolderName;
@@ -289,6 +291,7 @@ class DepositReceivingAccount {
   factory DepositReceivingAccount.fromJson(Map<String, dynamic> json) =>
       DepositReceivingAccount(
         id: (json['id'] as num?)?.toInt() ?? 0,
+        paymentProviderCode: json['paymentProviderCode']?.toString() ?? '',
         bankName: json['bankName']?.toString() ?? '',
         accountNumber: json['accountNumber']?.toString() ?? '',
         accountHolderName: json['accountHolderName']?.toString() ?? '',

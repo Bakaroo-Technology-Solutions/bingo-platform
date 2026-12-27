@@ -17,34 +17,34 @@ public class PaymentGatewayClaimConflictRecorder {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void record(long existingClaimId, String normalizedReference, long competingPlayerId,
+    public void record(String paymentProvider, long existingClaimId, String normalizedReference, long competingPlayerId,
             java.math.BigDecimal amount, String currency, Long receivingAccountId,
             PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint, String operationId) {
-        persist(existingClaimId, normalizedReference, competingPlayerId, amount, currency, receivingAccountId,
+        persist(paymentProvider, existingClaimId, normalizedReference, competingPlayerId, amount, currency, receivingAccountId,
                 payerFingerprint, operationId);
     }
 
-    private void persist(long existingClaimId, String normalizedReference, long competingPlayerId,
+    private void persist(String paymentProvider, long existingClaimId, String normalizedReference, long competingPlayerId,
             java.math.BigDecimal amount, String currency, Long receivingAccountId,
             PaymentGatewayPayerPhoneFingerprintService.Fingerprint payerFingerprint, String operationId) {
         Instant now = Instant.now();
         List<Long> eventIds = jdbc.query("""
                 select id from payment_gateway_events
-                where payment_provider='TELEBIRR'
+                where payment_provider=?
                   and normalized_transaction_reference=? and event_kind='PAYMENT'
                   and ingestion_status='ACCEPTED'
                 order by id
                 for update
-                """, (result, row) -> result.getLong(1), normalizedReference);
+                """, (result, row) -> result.getLong(1), paymentProvider, normalizedReference);
 
         jdbc.update("""
                 insert into deposit_payment_claim_conflicts
-                    (normalized_transaction_reference, existing_deposit_claim_id, competing_player_id,
+                    (payment_provider, normalized_transaction_reference, existing_deposit_claim_id, competing_player_id,
                      contested_amount, currency, receiving_bank_account_id, payer_phone_fingerprint,
                      payer_phone_fingerprint_key_id, payer_phone_fingerprint_expires_at,
                      operation_id, status, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
-                """, normalizedReference, existingClaimId, competingPlayerId, amount, currency, receivingAccountId,
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                """, paymentProvider, normalizedReference, existingClaimId, competingPlayerId, amount, currency, receivingAccountId,
                 payerFingerprint == null ? null : payerFingerprint.value(),
                 payerFingerprint == null ? null : payerFingerprint.keyId(),
                 payerFingerprint == null ? null : Timestamp.from(payerFingerprint.expiresAt()),

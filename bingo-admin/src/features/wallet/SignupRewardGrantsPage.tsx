@@ -29,6 +29,7 @@ import {
   promotionalRewardGrants,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
@@ -40,6 +41,11 @@ import { useAdminCurrencyFormatter } from "../../utils/moneyFormatting";
 
 export function SignupRewardGrantsPage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageCampaigns = hasPermission(
+    session?.user,
+    "REWARD_CAMPAIGN_MANAGE",
+  );
   const formatCurrency = useAdminCurrencyFormatter();
   const queryClient = useQueryClient();
   const [campaignId, setCampaignId] = useState("");
@@ -61,6 +67,7 @@ export function SignupRewardGrantsPage() {
   const campaignsQuery = useQuery({
     queryKey: ["promotional-reward-campaigns"],
     queryFn: () => promotionalRewardCampaigns(0, 100),
+    enabled: canManageCampaigns,
   });
   const awardMutation = useMutation({
     mutationFn: () =>
@@ -103,7 +110,7 @@ export function SignupRewardGrantsPage() {
     <AdminTablePage>
       <Stack spacing={3}>
         <AdminPageHeader title={t("Promotional reward grants")} />
-        <Card
+        {canManageCampaigns ? <Card
           elevation={0}
           sx={{ border: "1px solid", borderColor: "divider" }}
         >
@@ -173,7 +180,7 @@ export function SignupRewardGrantsPage() {
               </Alert>
             ) : null}
           </CardContent>
-        </Card>
+        </Card> : null}
         <Stack direction={{ xs: "column", xl: "row" }} spacing={1.5} alignItems={{ xs: "stretch", xl: "center" }}>
           <TextField
             label={t("Search player, phone, campaign, reward, or currency")}
@@ -185,15 +192,19 @@ export function SignupRewardGrantsPage() {
             sx={{ flex: 1, minWidth: { xl: 320 } }}
           />
           <ListRefreshButton
-            refreshing={grantsQuery.isFetching || campaignsQuery.isFetching}
-            onRefresh={() => Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])}
+            refreshing={grantsQuery.isFetching || (canManageCampaigns && campaignsQuery.isFetching)}
+            onRefresh={() => canManageCampaigns
+              ? Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])
+              : grantsQuery.refetch()}
           />
         </Stack>
-        {grantsQuery.isRefetchError || campaignsQuery.isRefetchError ? (
+        {grantsQuery.isRefetchError || (canManageCampaigns && campaignsQuery.isRefetchError) ? (
           <ListRefreshError
-            retrying={grantsQuery.isFetching || campaignsQuery.isFetching}
+            retrying={grantsQuery.isFetching || (canManageCampaigns && campaignsQuery.isFetching)}
             error={grantsQuery.error ?? campaignsQuery.error}
-            onRetry={() => Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])}
+            onRetry={() => canManageCampaigns
+              ? Promise.all([grantsQuery.refetch(), campaignsQuery.refetch()])
+              : grantsQuery.refetch()}
           />
         ) : null}
         {grantsQuery.isFetching && !grantsQuery.isLoading ? (

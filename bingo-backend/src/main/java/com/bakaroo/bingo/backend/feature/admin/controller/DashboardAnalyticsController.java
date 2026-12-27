@@ -10,13 +10,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/dashboard/analytics")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class DashboardAnalyticsController {
     private final DashboardAnalyticsService analytics;
 
     public DashboardAnalyticsController(DashboardAnalyticsService analytics) { this.analytics = analytics; }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('DASHBOARD_VIEW')")
     public DashboardAnalyticsResponse get(@RequestParam(defaultValue = "7") int days) {
         return analytics.get(days);
     }

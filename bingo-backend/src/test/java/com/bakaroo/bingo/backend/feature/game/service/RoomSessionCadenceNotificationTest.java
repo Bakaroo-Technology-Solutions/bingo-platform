@@ -63,6 +63,10 @@ class RoomSessionCadenceNotificationTest {
     void createsAnOpenNextSessionAndDefersPublicPlayerExpansionToTheOutboxWorker() {
         cadence.ensureNextSession(12L);
 
+        ArgumentCaptor<GameSession> session = ArgumentCaptor.forClass(GameSession.class);
+        verify(sessions).saveAndFlush(session.capture());
+        assertEquals("Hourly Evening Room", session.getValue().getSessionName());
+
         ArgumentCaptor<TemplatedNotificationEventRequest> request =
                 ArgumentCaptor.forClass(TemplatedNotificationEventRequest.class);
         verify(notifications).enqueueTemplatedForActivePlayers(request.capture());
@@ -94,6 +98,7 @@ class RoomSessionCadenceNotificationTest {
 
     @Test
     void successfulAutomaticCompletionCreatesOneNextGameEvent() {
+        room.setScheduleRule("WEEKLY");
         GameSession completed = new GameSession();
         ReflectionTestUtils.setField(completed, "id", 80L);
         completed.setRoom(room);
@@ -102,6 +107,10 @@ class RoomSessionCadenceNotificationTest {
         completed.setScheduledStartAt(Instant.now().minus(Duration.ofHours(2)));
 
         cadence.scheduleAfterSuccessfulCompletion(completed, Instant.now());
+
+        ArgumentCaptor<GameSession> session = ArgumentCaptor.forClass(GameSession.class);
+        verify(sessions).saveAndFlush(session.capture());
+        assertEquals("Weekly Evening Room", session.getValue().getSessionName());
 
         ArgumentCaptor<TemplatedNotificationEventRequest> request =
                 ArgumentCaptor.forClass(TemplatedNotificationEventRequest.class);
@@ -125,7 +134,7 @@ class RoomSessionCadenceNotificationTest {
         assertTrue(cadence.deferSessionToNextCadence(deferred, scheduled.plusSeconds(1)));
 
         assertEquals(scheduled.plus(Duration.ofHours(1)), deferred.getScheduledStartAt());
-        assertTrue(deferred.getSessionName().startsWith("Evening Room - "));
+        assertEquals("Hourly Evening Room", deferred.getSessionName());
         verify(sessions, never()).saveAndFlush(any(GameSession.class));
         verify(notifications, never()).enqueueTemplatedForActivePlayers(any());
     }

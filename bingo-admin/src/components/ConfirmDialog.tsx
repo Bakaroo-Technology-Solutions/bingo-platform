@@ -1,4 +1,5 @@
 import { Alert, Dialog, DialogActions, DialogContent, DialogTitle, Button, Stack, Typography } from "@mui/material";
+import type { ReactNode } from "react";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -10,6 +11,7 @@ interface ConfirmDialogProps {
   confirming?: boolean;
   disableConfirm?: boolean;
   error?: string;
+  content?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   confirming,
   disableConfirm,
   error,
+  content,
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
@@ -33,6 +36,7 @@ export function ConfirmDialog({
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Typography>{description}</Typography>
+          {content}
           {error ? <Alert severity="error">{error}</Alert> : null}
         </Stack>
       </DialogContent>

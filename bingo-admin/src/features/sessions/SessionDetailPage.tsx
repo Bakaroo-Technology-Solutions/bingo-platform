@@ -32,7 +32,7 @@ import {
   updateSessionState,
 } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { StatusState } from "../../components/StatusState";
 import {
   ListRefreshButton,
@@ -313,12 +313,22 @@ export function SessionDetailPage() {
   });
 
   const session: GameSessionResponse | undefined = sessionQuery.data;
-  const sessionTransitions = session ? availableTransitions(session) : [];
+  const sessionTransitions = session
+    ? availableTransitions(session).filter((nextState) =>
+        hasPermission(
+          authSession?.user,
+          nextState === "STARTED"
+            ? "GAME_SESSION_START"
+            : nextState === "CANCELLED"
+              ? "GAME_SESSION_CANCEL"
+              : "GAME_SESSION_UPDATE",
+        ),
+      )
+    : [];
   const scheduledStartPassed =
     session?.state === "OPEN" &&
     !isScheduledStartInFuture(session.scheduledStartAt);
-  const roles = authSession?.user.roles ?? [];
-  const canOperateDraws = roles.includes("ADMIN") && !roles.includes("SUPPORT");
+  const canOperateDraws = hasPermission(authSession?.user, "GAME_SESSION_START");
   const sessionCanDraw =
     session?.state === "STARTED" || session?.state === "DRAWING";
 
@@ -472,7 +482,7 @@ export function SessionDetailPage() {
                     ) : null}
                   </Box>
                 ) : null}
-                {session.state === "CLOSED" && roles.includes("ADMIN") ? (
+                {session.state === "CLOSED" && hasPermission(authSession?.user, "FINANCE_LEDGER_VIEW") ? (
                   <Box>
                     <Button
                       size="small"

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.auth;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AuthResponse;
@@ -60,8 +64,8 @@ class AdminTemporaryPasswordIntegrationTest extends MySqlIntegrationTest {
                 String.format("2519%08d", phoneSuffix),
                 "Temporary Admin",
                 passwordEncoder.encode(TEMPORARY_PASSWORD),
-                AccountStatus.ACTIVE,
-                Set.of(UserRole.ADMIN),
+                AccountStatus.ACTIVE,                UserIdentityType.STAFF,
+                Set.of(),
                 Instant.now());
         user.setEmail(email);
         user.requirePasswordChangeUntil(Instant.now().plus(Duration.ofHours(24)));

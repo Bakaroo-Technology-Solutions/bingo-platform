@@ -30,7 +30,8 @@ const session = {
     id: 1,
     displayName: "Admin Tester",
     phoneNumber: "251911000001",
-    roles: ["ADMIN"],
+    roles: [],
+    staffRoles: ["SYSTEM_ADMIN"],
     status: "ACTIVE",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-02T00:00:00.000Z",
@@ -80,6 +81,7 @@ describe("ProfilePage", () => {
     expect(screen.getByText("Review your signed-in admin account details in one focused place.")).toBeInTheDocument();
     expect(screen.getByText("Keep your name and contact number up to date.")).toBeInTheDocument();
     expect(screen.getByText("Use the account menu in the top-right corner for password changes and logout.")).toBeInTheDocument();
+    expect(screen.getAllByText("System Administrator")).toHaveLength(2);
   });
 
   it("renders the language preference with helper text and the saved value selected", async () => {

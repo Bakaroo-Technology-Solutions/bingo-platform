@@ -1,10 +1,14 @@
 package com.bakaroo.bingo.backend.feature.wallet;
 
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -59,6 +63,9 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
     UserRepository userRepository;
 
     @Autowired
+    StaffRoleRepository staffRoleRepository;
+
+    @Autowired
     PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -74,8 +81,8 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        admin = createUser(Set.of(UserRole.ADMIN));
-        support = createUser(Set.of(UserRole.SUPPORT));
+        admin = createStaffUser(StaffRoleTemplate.PAYMENT_GATEWAY_OPERATOR);
+        support = createStaffUser(StaffRoleTemplate.CUSTOMER_SUPPORT);
         player = createUser(Set.of(UserRole.PLAYER));
     }
 
@@ -103,9 +110,11 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
         assertTrue(created.get("active").asBoolean());
         assertFalse(created.get("playerDepositsEnabled").asBoolean());
+        assertTrue(created.path("paymentProviderCode").isNull());
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from deposit_receiving_bank_accounts
-                where id=? and bank_name='Test Bank' and masked_account_number='••••5678'
+                where id=? and bank_name='Test Bank' and payment_provider_code is null
+                  and masked_account_number='••••5678'
                 """, Integer.class, accountId));
         String ciphertext = jdbc.queryForObject("""
                 select account_number_ciphertext from deposit_receiving_bank_accounts where id=?
@@ -132,8 +141,7 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(jsonPath("$.active").value(true));
         mockMvc.perform(put(ENDPOINT + "/" + accountId + "/player-deposit-eligibility?enabled=true")
                 .header("Authorization", bearer(adminToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.playerDepositsEnabled").value(true));
+                .andExpect(status().isConflict());
 
         JsonNode playerAccounts = objectMapper.readTree(mockMvc.perform(get("/api/v1/wallet/deposits/receiving-accounts")
                 .header("Authorization", bearer(token(player))))
@@ -146,7 +154,7 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 containsConfiguredAccount = true;
             }
         }
-        assertTrue(containsConfiguredAccount);
+        assertFalse(containsConfiguredAccount);
 
         mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=false")
                 .header("Authorization", bearer(adminToken))).andExpect(status().isOk());
@@ -171,6 +179,7 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Ephrem Tesfaye"))
                 .andExpect(jsonPath("$.phoneNumber").value("0914708903"))
+                .andExpect(jsonPath("$.paymentProviderCode").value("TELEBIRR"))
                 .andExpect(jsonPath("$.active").value(true))
                 .andExpect(jsonPath("$.playerDepositsEnabled").value(true))
                 .andReturn().getResponse().getContentAsString());
@@ -178,13 +187,19 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
 
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from deposit_receiving_bank_accounts
-                where id=? and bank_name='Telebirr' and player_deposits_enabled=true
+                where id=? and bank_name='Telebirr' and payment_provider_code='TELEBIRR'
+                  and player_deposits_enabled=true
                 """, Integer.class, accountId));
         String ciphertext = jdbc.queryForObject("""
                 select account_number_ciphertext from deposit_receiving_bank_accounts where id=?
                 """, String.class, accountId);
         assertNotNull(ciphertext);
         assertNotEquals("0914708903", ciphertext);
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from audit_log_entries
+                where actor_user_id=? and target_type='DEPOSIT_RECEIVING_ACCOUNT'
+                  and target_id=? and action='RECEIVING_ACCOUNT_CREATED'
+                """, Integer.class, admin.getId(), accountId));
 
         JsonNode adminRecipients = objectMapper.readTree(mockMvc.perform(
                 get(ENDPOINT + "/telebirr")
@@ -218,6 +233,9 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false))
                 .andExpect(jsonPath("$.playerDepositsEnabled").value(false));
+        assertEquals(2, jdbc.queryForObject("""
+                select configuration_version from deposit_receiving_bank_accounts where id=?
+                """, Integer.class, accountId));
         JsonNode inactivePlayerAccounts = objectMapper.readTree(mockMvc.perform(
                 get("/api/v1/wallet/deposits/receiving-accounts")
                         .header("Authorization", bearer(token(player))))
@@ -230,6 +248,9 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(true))
                 .andExpect(jsonPath("$.playerDepositsEnabled").value(true));
+        assertEquals(3, jdbc.queryForObject("""
+                select configuration_version from deposit_receiving_bank_accounts where id=?
+                """, Integer.class, accountId));
     }
 
     @Test
@@ -259,24 +280,89 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
     }
 
     @Test
-    void supportCanUseTheRoutesAuthorizedByTheController() throws Exception {
-        String supportToken = token(support);
-        JsonNode created = createAccount(supportToken);
-        long accountId = created.get("id").asLong();
+    void providerAwareReceivingAccountManagementMasksIdentifiersAndRejectsStaleOrDuplicateChanges()
+            throws Exception {
+        String adminToken = token(admin);
+        String endpoint = "/api/v1/admin/payment-gateway/receiving-accounts";
+        String request = """
+                {
+                  "paymentProviderCode":"TELEBIRR",
+                  "accountType":"Merchant",
+                  "accountHolderName":"Sunset Bingo",
+                  "accountIdentifier":"0914000001",
+                  "currency":"ETB",
+                  "internalDescription":"QA account",
+                  "active":true,
+                  "playerDepositsEnabled":true,
+                  "gatewayAssignmentEnabled":false,
+                  "reason":"Create isolated QA receiving account"
+                }
+                """;
+        mockMvc.perform(post(endpoint)
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentProviderCode").value("TELEBIRR"))
+                .andExpect(jsonPath("$.maskedAccountNumber").value("••••0001"))
+                .andExpect(jsonPath("$.configurationVersion").value(1))
+                .andExpect(jsonPath("$.auditHistory[0].action").value("RECEIVING_ACCOUNT_CREATED"))
+                .andExpect(jsonPath("$.accountIdentifier").doesNotExist());
+        long accountId = jdbc.queryForObject("""
+                select id from deposit_receiving_bank_accounts
+                where payment_provider_code='TELEBIRR' and account_identifier_fingerprint is not null
+                  and masked_account_number='••••0001' and created_by_user_id=?
+                """, Long.class, admin.getId());
+        String ciphertext = jdbc.queryForObject("""
+                select account_number_ciphertext from deposit_receiving_bank_accounts where id=?
+                """, String.class, accountId);
+        assertNotNull(ciphertext);
+        assertNotEquals("0914000001", ciphertext);
 
-        assertListedAccount(supportToken, accountId);
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=false")
-                .header("Authorization", bearer(supportToken)))
+        mockMvc.perform(post(endpoint)
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request))
+                .andExpect(status().isConflict());
+
+        String update = """
+                {
+                  "expectedConfigurationVersion":1,
+                  "internalDescription":"Temporarily paused",
+                  "active":true,
+                  "playerDepositsEnabled":false,
+                  "gatewayAssignmentEnabled":false,
+                  "reason":"Pause deposits during QA"
+                }
+                """;
+        mockMvc.perform(put(endpoint + "/" + accountId)
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(update))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(false));
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/active?active=true")
+                .andExpect(jsonPath("$.playerDepositsEnabled").value(false))
+                .andExpect(jsonPath("$.configurationVersion").value(2))
+                .andExpect(jsonPath("$.auditHistory.length()").value(2));
+        mockMvc.perform(put(endpoint + "/" + accountId)
+                .header("Authorization", bearer(adminToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(update))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void supportCannotUseGatewayAccountManagementRoutes() throws Exception {
+        String supportToken = token(support);
+        mockMvc.perform(get(ENDPOINT).header("Authorization", bearer(supportToken)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(ENDPOINT)
+                .header("Authorization", bearer(supportToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(REQUEST))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put(ENDPOINT + "/1/active?active=false")
                 .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(true));
-        mockMvc.perform(put(ENDPOINT + "/" + accountId + "/player-deposit-eligibility?enabled=true")
-                .header("Authorization", bearer(supportToken)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.playerDepositsEnabled").value(true));
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -334,10 +420,22 @@ class DepositBankAccountIntegrationTest extends MySqlIntegrationTest {
     private User createUser(Set<UserRole> roles) {
         String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
         User user = User.create(phoneNormalizer.normalize(phone), "Bank Account Test User",
-                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, roles, Instant.now());
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, UserIdentityType.PLAYER, roles,
+                Instant.now());
         if (roles.contains(UserRole.PLAYER)) {
             user.startPlayerSession(jwtService.newPlayerSessionId(), jwtService.tokenExpiresAt());
         }
+        user = userRepository.save(user);
+        testUsers.add(user);
+        return user;
+    }
+
+    private User createStaffUser(StaffRoleTemplate role) {
+        String phone = "091" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
+        User user = User.create(phoneNormalizer.normalize(phone), "Bank Account Test Staff",
+                passwordEncoder.encode("TestPass123!"), AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(),
+                Instant.now());
+        user.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of(role.name()))));
         user = userRepository.save(user);
         testUsers.add(user);
         return user;

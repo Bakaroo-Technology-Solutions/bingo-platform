@@ -1,5 +1,7 @@
 export const paymentGatewaySections = [
   { value: "overview", to: "/payment-gateways/overview", label: "Overview" },
+  { value: "providers", to: "/payment-gateways/providers", label: "Payment Providers" },
+  { value: "receiving-accounts", to: "/payment-gateways/receiving-accounts", label: "Receiving Accounts" },
   { value: "devices", to: "/payment-gateways/devices", label: "Gateway Devices" },
   { value: "payments", to: "/payment-gateways/payments", label: "Received Payments" },
   { value: "unmatched", to: "/payment-gateways/unmatched", label: "Unmatched Payments" },

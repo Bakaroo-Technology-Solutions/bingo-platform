@@ -3,7 +3,7 @@ package com.bakaroo.bingo.backend.feature.game.websocket;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserDetailsService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import java.util.List;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,7 +63,7 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
                 throw new IllegalArgumentException("Invalid websocket token");
             }
             if ("/user/queue/notifications".equals(destination)) {
-                if (!principal.getUser().hasRole(UserRole.PLAYER)) {
+                if (principal.getUser().getIdentityType() != UserIdentityType.PLAYER) {
                     throw new IllegalArgumentException("Unsupported or unauthenticated subscription");
                 }
                 return message;
@@ -89,7 +89,7 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
             return user.getId().equals(context.userId())
                     && user.getSecurityTokenVersion() == context.tokenVersion()
                     && current.isEnabled() && current.isAccountNonLocked()
-                    && (!user.hasRole(UserRole.PLAYER)
+                    && (user.getIdentityType() != UserIdentityType.PLAYER
                         || (context.playerSessionId() != null
                             && context.playerSessionId().equals(user.getActivePlayerSessionId())
                             && user.getActivePlayerSessionExpiresAt() != null
@@ -113,7 +113,7 @@ public class GameWebSocketJwtChannelInterceptor implements ChannelInterceptor {
         BingoUserPrincipal principal = userDetailsService.loadById(userId);
         boolean validToken = jwtService.isTokenValidForUser(token, principal.getUser().getId(),
                 principal.getUser().getSecurityTokenVersion());
-        if (validToken && principal.getUser().hasRole(UserRole.PLAYER)) {
+        if (validToken && principal.getUser().getIdentityType() == UserIdentityType.PLAYER) {
             String tokenSessionId = jwtService.extractPlayerSessionId(token);
             validToken = tokenSessionId != null
                     && tokenSessionId.equals(principal.getUser().getActivePlayerSessionId());

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/players/{playerId}")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminPlayerAccountController {
 
     private final AdminPlayerAccountService adminPlayerAccountService;
@@ -23,6 +23,7 @@ public class AdminPlayerAccountController {
     }
 
     @PutMapping("/status")
+    @PreAuthorize("hasAuthority('PLAYER_STATUS_MANAGE')")
     public PlayerStatusResponse updateStatus(@PathVariable Long playerId,
             @Valid @RequestBody PlayerStatusUpdateRequest request) {
         return adminPlayerAccountService.updatePlayerStatus(playerId, request);
