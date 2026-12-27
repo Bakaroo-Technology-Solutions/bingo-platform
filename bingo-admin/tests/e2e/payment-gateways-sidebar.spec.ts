@@ -387,7 +387,7 @@ test.describe("Admin Payment Gateways sidebar", () => {
     await page.getByRole("button", { name: /Back to Gateway Devices/ }).click();
     await page.getByRole("link", { name: "QA Front Desk" }).click();
     await expect(page.getByRole("heading", { name: "QA Front Desk" })).toBeVisible();
-    await expect(page.getByText("Payment activity")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Payment activity" })).toBeVisible();
     await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible();
     await captureScreenshot(page, testInfo, "gateway-device-details");
   });

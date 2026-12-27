@@ -3,15 +3,19 @@ package com.bakaroo.bingogateway
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+
+private enum class GatewayDestination {
+    STATUS,
+    EVENTS,
+    DEVICE_SETUP,
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,10 +80,17 @@ class MainActivity : ComponentActivity() {
         var lastSuccessfulSync by remember { mutableStateOf(app.lastSuccessfulSync()) }
         var lastSuccessfulHeartbeat by remember { mutableStateOf(app.lastSuccessfulHeartbeat()) }
         var diagnostic by remember { mutableStateOf(app.lastDiagnostic()) }
+        var enrollmentError by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf("") }
         var confirmClearCredentials by remember { mutableStateOf(false) }
+        var destinationName by rememberSaveable { mutableStateOf(GatewayDestination.STATUS.name) }
+        val destination = GatewayDestination.valueOf(destinationName)
         var smsGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED) }
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { smsGranted = it }
+
+        BackHandler(enabled = destination != GatewayDestination.STATUS) {
+            destinationName = GatewayDestination.STATUS.name
+        }
 
         suspend fun refresh() {
             val dao = app.database.events()
@@ -103,8 +120,33 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { while (true) { refresh(); delay(5_000) } }
         val savedConfigurationUnverified = config == null && app.hasStoredConfig()
 
-        Scaffold(topBar = { TopAppBar(title = { Text("Sunset Bingo • Payment Gateway") }) }) { pad ->
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            when (destination) {
+                                GatewayDestination.STATUS -> "Sunset Bingo • Payment Gateway"
+                                GatewayDestination.EVENTS -> "Payment events"
+                                GatewayDestination.DEVICE_SETUP -> "Device setup"
+                            },
+                        )
+                    },
+                    navigationIcon = {
+                        if (destination != GatewayDestination.STATUS) {
+                            IconButton(onClick = { destinationName = GatewayDestination.STATUS.name }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+        ) { pad ->
             LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (destination == GatewayDestination.DEVICE_SETUP) {
                 item { Text("Company device operations", style = MaterialTheme.typography.titleMedium) }
                 item {
                     Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,6 +157,7 @@ class MainActivity : ComponentActivity() {
                             savedConfigurationUnverified -> "Saved configuration requires recovery"
                             config?.credentialRevoked == true -> "Credential revoked by server"
                             config?.configured == true -> "Enrolled • ${config?.deviceId}"
+                            pendingEnrollment != null || pendingEnrollmentUnavailable -> "Enrollment needs attention"
                             else -> "Not provisioned"
                         })
                         if (config?.environmentConflict == true || savedConfigurationUnverified) {
@@ -141,10 +184,22 @@ class MainActivity : ComponentActivity() {
                         } else if (config?.configured != true) {
                             if (pendingEnrollment != null) {
                                 Text(
-                                    "An enrollment attempt is saved securely. Retry with the same invitation and " +
-                                        "device key to recover if the server completed registration. Reset only " +
-                                        "after an Admin confirms no device was created or has revoked the orphan.",
+                                    "Enrollment is incomplete. The invitation and device key are saved securely. " +
+                                        "Retry enrollment recovery with those same details. Ask an Admin to check " +
+                                        "the device record before resetting this attempt.",
                                 )
+                            }
+                            enrollmentError?.let { error ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(
+                                        error,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    )
+                                }
                             }
                             OutlinedTextField(
                                 deviceName,
@@ -173,6 +228,8 @@ class MainActivity : ComponentActivity() {
                                 if (token.isBlank() || enrollmentName.isBlank()) {
                                     message = "Enter the Admin invitation and device name"
                                 } else {
+                                    enrollmentError = null
+                                    message = ""
                                     enrollmentInProgress = true
                                     scope.launch {
                                         try {
@@ -219,13 +276,14 @@ class MainActivity : ComponentActivity() {
                                             pendingEnrollmentKey = null
                                             pendingEnrollment = null
                                             pendingEnrollmentUnavailable = false
+                                            enrollmentError = null
                                             config = app.config()
                                             invitationToken = ""
                                             enqueueSync(heartbeat = true)
                                             message = "Device enrolled; signed heartbeat queued"
                                         } catch (failure: Exception) {
-                                            message = (failure as? com.bakaroo.bingogateway.sync.GatewayHttpException)
-                                                ?.safeCode ?: "ENROLLMENT_FAILED"
+                                            enrollmentError = enrollmentFailureMessage(failure)
+                                            message = enrollmentError.orEmpty()
                                         } finally {
                                             enrollmentInProgress = false
                                         }
@@ -309,45 +367,150 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                }
+                if (destination == GatewayDestination.STATUS) {
                 item {
                     Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Gateway status", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            when {
+                                config?.environmentConflict == true || savedConfigurationUnverified ->
+                                    "Configuration needs recovery"
+                                config?.credentialRevoked == true -> "Device credential revoked"
+                                config?.configured != true -> "Device setup required"
+                                !smsGranted -> "SMS permission required"
+                                config?.providerConfigurationValid != true ->
+                                    "Provider configuration unavailable"
+                                config?.receivingAssignmentConfigured != true ->
+                                    "Receiving SIM assignment required"
+                                !isOnline() -> "Offline • events will wait for connectivity"
+                                else -> "Ready to receive payment messages"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                         Text("Connection: ${if (isOnline()) "Online" else "Offline"}")
                         Text("Registration: ${when {
                             config?.credentialRevoked == true -> "CREDENTIAL REVOKED"
                             config?.configured == true -> "ENROLLED"
+                            pendingEnrollment != null || pendingEnrollmentUnavailable -> "ENROLLMENT INCOMPLETE"
                             else -> "NOT PROVISIONED"
                         }}")
+                        Text("Environment: ${GatewayEnvironment.name}")
                         Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
-                        Text("App version: ${BuildConfig.VERSION_NAME}")
-                        Text("Received payment candidates: ${counts[0]}")
+                        Text(
+                            "Provider configuration: ${
+                                if (config?.providerConfigurationValid == true) "Active" else "Unavailable"
+                            }",
+                        )
+                        Text(
+                            "Receiving assignment: ${
+                                if (config?.receivingAssignmentConfigured == true) "Ready" else "Needs Admin"
+                            }",
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusMetric("Candidates", counts[0], Modifier.weight(1f))
+                            StatusMetric("Review", counts[4], Modifier.weight(1f))
+                            StatusMetric("Delivered", counts[6], Modifier.weight(1f))
+                        }
                         Text("Queued: ${counts[1]}   Retrying: ${counts[2]}   Temporarily blocked: ${counts[3]}")
-                        Text("Review required: ${counts[4]}   Permanently invalid: ${counts[5]}   Delivered: ${counts[6]}")
+                        Text("Permanently invalid: ${counts[5]}")
                         Text("Last successful synchronization: ${lastSuccessfulSync?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Text("Last event delivery: ${lastEventDelivery?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Text("Last heartbeat: ${lastSuccessfulHeartbeat?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { enqueueSync(heartbeat = true); message = "Sync and heartbeat queued" }) { Text("Sync now") }
-                            OutlinedButton(onClick = { enqueueSync(heartbeat = false); message = "Retry queued events" }) { Text("Retry queue") }
+                            OutlinedButton(
+                                enabled = counts[1] > 0 || counts[2] > 0,
+                                onClick = { enqueueSync(heartbeat = false); message = "Retry queued events" },
+                            ) { Text("Retry queue") }
                         }
-                        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+                        if (message.isNotBlank()) {
+                            Text(
+                                gatewayMessageForDisplay(message),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         Text(
                             "Diagnostics: ${GatewayEnvironment.backendHost} • app ${BuildConfig.VERSION_NAME} • " +
                                 "event payloads encrypted • SMS bodies are not retained",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        diagnostic?.let { Text("Last diagnostic: $it", style = MaterialTheme.typography.bodySmall) }
+                        diagnostic?.let {
+                            Text(
+                                "Last diagnostic: ${gatewayMessageForDisplay(it)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     } }
                 }
-                item { Text("Recent payment events (reference masked)", style = MaterialTheme.typography.titleLarge) }
-                items(events, key = { it.eventId }) { event ->
-                    EventRow(event, runCatching { EventPayload.decode(app.crypto.decrypt(event.encryptedPayload)) }.getOrNull()) {
-                        scope.launch {
-                            if (app.database.events().authorizedRetry(event.eventId) == 1) {
-                                message = "Authorized retry queued; original payment evidence is unchanged"
-                                enqueueSync(heartbeat = false)
-                            } else {
-                                message = "This event is not eligible for retry; Admin review is required"
+                    item {
+                        NavigationCard(
+                            title = "Payment events",
+                            details = "${counts[0]} candidates • ${counts[4]} need review • ${counts[6]} delivered",
+                            action = "View event history",
+                            onClick = { destinationName = GatewayDestination.EVENTS.name },
+                        )
+                    }
+                    item {
+                        NavigationCard(
+                            title = "Device setup",
+                            details = when {
+                                config?.environmentConflict == true -> "Environment recovery required"
+                                savedConfigurationUnverified -> "Configuration recovery required"
+                                config?.configured == true -> "Enrollment, assignment, and credential controls"
+                                else -> "Enroll and configure this gateway device"
+                            },
+                            action = "Manage device",
+                            onClick = { destinationName = GatewayDestination.DEVICE_SETUP.name },
+                        )
+                    }
+                    item { Text("Latest activity", style = MaterialTheme.typography.titleLarge) }
+                    if (events.isEmpty()) {
+                        item { Text("No payment messages have been received yet.") }
+                    }
+                    items(events.take(3), key = { it.eventId }) { event ->
+                        EventRow(
+                            event,
+                            runCatching {
+                                EventPayload.decode(app.crypto.decrypt(event.encryptedPayload))
+                            }.getOrNull(),
+                            showRetry = false,
+                        ) {}
+                    }
+                    item {
+                        TextButton(onClick = { destinationName = GatewayDestination.EVENTS.name }) {
+                            Text("View all payment events")
+                        }
+                    }
+                }
+                if (destination == GatewayDestination.EVENTS) {
+                    item {
+                        Text("Recent payment events (reference masked)", style = MaterialTheme.typography.titleLarge)
+                    }
+                    item {
+                        Text(
+                            "Showing the latest ${events.size} of ${counts[0]} local events. " +
+                                "Delivered means unverified evidence reached the backend; it is not payment settlement.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (events.isEmpty()) {
+                        item { Text("No payment messages have been received yet.") }
+                    }
+                    items(events, key = { it.eventId }) { event ->
+                        EventRow(
+                            event,
+                            runCatching {
+                                EventPayload.decode(app.crypto.decrypt(event.encryptedPayload))
+                            }.getOrNull(),
+                        ) {
+                            scope.launch {
+                                if (app.database.events().authorizedRetry(event.eventId) == 1) {
+                                    message = "Authorized retry queued; original payment evidence is unchanged"
+                                    enqueueSync(heartbeat = false)
+                                } else {
+                                    message = "This event is not eligible for retry; Admin review is required"
+                                }
                             }
                         }
                     }
@@ -463,7 +626,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun EventRow(event: PaymentEvent, payload: EventPayload?, onAuthorizedRetry: () -> Unit) {
+    @Composable
+    private fun NavigationCard(
+        title: String,
+        details: String,
+        action: String,
+        onClick: () -> Unit,
+    ) {
+        Card {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(details, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onClick) { Text(action) }
+            }
+        }
+    }
+
+    @Composable
+    private fun StatusMetric(label: String, value: Int, modifier: Modifier = Modifier) {
+        Card(modifier = modifier) {
+            Column(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(value.toString(), style = MaterialTheme.typography.titleLarge)
+                Text(label, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    @Composable
+    private fun EventRow(
+        event: PaymentEvent,
+        payload: EventPayload?,
+        showRetry: Boolean = true,
+        onAuthorizedRetry: () -> Unit,
+    ) {
         Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
             if (payload == null) {
                 Text("Payload unavailable; payment details cannot be displayed.")
@@ -474,7 +675,7 @@ class MainActivity : ComponentActivity() {
             Text("Reference: ${if (ref.length > 4) "••••${ref.takeLast(4)}" else "••••"}")
             Text("Received ${DateFormat.getDateTimeInstance().format(Date(event.receivedAtUtc))}")
             event.lastErrorCode?.let { Text("Last error: $it") }
-            if (event.status == "REVIEW_REQUIRED"
+            if (showRetry && event.status == "REVIEW_REQUIRED"
                 && event.lastErrorCode?.let { it in RECOVERABLE_REVIEW_CODES } == true) {
                 OutlinedButton(onClick = onAuthorizedRetry) { Text("Authorize retry with original evidence") }
             }

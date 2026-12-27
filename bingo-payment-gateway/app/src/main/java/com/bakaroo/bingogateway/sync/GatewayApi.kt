@@ -20,6 +20,7 @@ import java.util.Base64
 import java.util.UUID
 import java.util.Locale
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import java.time.ZoneId
 
 class GatewayApi(
@@ -48,9 +49,15 @@ class GatewayApi(
             .put("providerTransactionReference", payload.providerReference)
             .put("normalizedTransactionReference", payload.normalizedReference)
             .put("amount", payload.amount).put("currency", payload.currency)
-            .put("providerTransactionTimestamp", payload.providerTimestampUtc ?: JSONObject.NULL)
-            .put("smsReceivedTimestamp", payload.smsReceivedTimestampUtc)
-            .put("deviceCapturedTimestamp", payload.deviceCapturedAtUtc ?: JSONObject.NULL)
+            .put(
+                "providerTransactionTimestamp",
+                payload.providerTimestampUtc?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL,
+            )
+            .put("smsReceivedTimestamp", Instant.ofEpochMilli(payload.smsReceivedTimestampUtc).toString())
+            .put(
+                "deviceCapturedTimestamp",
+                payload.deviceCapturedAtUtc?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL,
+            )
             .put("parserVersion", payload.parserVersion)
             .put("assignmentVersion", payload.assignmentVersion)
             .put("providerConfigurationVersion", payload.providerConfigurationVersion)

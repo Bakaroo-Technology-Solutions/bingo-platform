@@ -44,6 +44,31 @@ import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 
 type LifecycleAction = "suspend" | "activate" | "revoke";
 
+const lifecycleReasons: Record<LifecycleAction, readonly string[]> = {
+  suspend: [
+    "Security concern",
+    "Device reported lost or stolen",
+    "Maintenance or investigation",
+    "Authorization temporarily paused",
+    "Other",
+  ],
+  activate: [
+    "Device recovered",
+    "Maintenance completed",
+    "Security review cleared",
+    "Suspension no longer required",
+    "Other",
+  ],
+  revoke: [
+    "Device replaced",
+    "Device reported lost or stolen",
+    "Security compromise",
+    "Device permanently decommissioned",
+    "Duplicate registration",
+    "Other",
+  ],
+};
+
 const deviceSectionLinks = [
   { id: "gateway-device-overview", label: "Overview" },
   { id: "gateway-device-payment-activity", label: "Payment activity" },
@@ -108,6 +133,7 @@ export function GatewayDeviceDetailsPage() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   const [lifecycleReason, setLifecycleReason] = useState("");
+  const [lifecycleCustomReason, setLifecycleCustomReason] = useState("");
 
   const details = useQuery({
     queryKey: ["payment-gateway-device-details", deviceIdentifier],
@@ -194,11 +220,14 @@ export function GatewayDeviceDetailsPage() {
     mutationFn: (action: LifecycleAction) => updatePaymentGatewayDevice(
       deviceIdentifier,
       action,
-      lifecycleReason.trim(),
+      lifecycleReason === "Other"
+        ? `Other: ${lifecycleCustomReason.trim()}`
+        : lifecycleReason,
     ),
     onSuccess: async () => {
       setLifecycleAction(null);
       setLifecycleReason("");
+      setLifecycleCustomReason("");
       await invalidateDeviceData();
     },
   });
@@ -584,6 +613,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("suspend");
                   }}>{t("Suspend")}</Button>
               ) : device.deviceStatus === "DISABLED" ? (
@@ -591,6 +621,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("activate");
                   }}>{t("Activate")}</Button>
               ) : null}
@@ -599,6 +630,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("revoke");
                   }}>{t("Revoke")}</Button>
               ) : <Alert severity="error">{t("This device has been revoked and cannot be reactivated.")}</Alert>}
@@ -683,21 +715,44 @@ export function GatewayDeviceDetailsPage() {
         cancelLabel={t("Cancel")}
         destructive={lifecycleAction === "revoke"}
         confirming={lifecycle.isPending}
-        disableConfirm={!lifecycleReason.trim()}
+        disableConfirm={
+          !lifecycleReason
+          || (lifecycleReason === "Other" && !lifecycleCustomReason.trim())
+        }
         error={lifecycle.error ? getUserFacingErrorMessage(lifecycle.error) ?? t("Unable to update device status.") : undefined}
         content={(
-          <TextField
-            label={t("Reason for status change")}
-            value={lifecycleReason}
-            onChange={(event) => setLifecycleReason(event.target.value)}
-            required
-            multiline
-            inputProps={{ maxLength: 500 }}
-          />
+          <Stack spacing={2}>
+            <TextField
+              select
+              label={t("Reason for status change")}
+              value={lifecycleReason}
+              onChange={(event) => {
+                setLifecycleReason(event.target.value);
+                setLifecycleCustomReason("");
+              }}
+              required
+            >
+              <MenuItem value="" disabled>{t("Select a reason")}</MenuItem>
+              {(lifecycleAction ? lifecycleReasons[lifecycleAction] : []).map((reason) => (
+                <MenuItem key={reason} value={reason}>{t(reason)}</MenuItem>
+              ))}
+            </TextField>
+            {lifecycleReason === "Other" ? (
+              <TextField
+                label={t("Other reason (required)")}
+                value={lifecycleCustomReason}
+                onChange={(event) => setLifecycleCustomReason(event.target.value)}
+                required
+                multiline
+                inputProps={{ maxLength: 493 }}
+              />
+            ) : null}
+          </Stack>
         )}
         onCancel={() => {
           setLifecycleAction(null);
           setLifecycleReason("");
+          setLifecycleCustomReason("");
         }}
         onConfirm={() => {
           if (lifecycleAction) lifecycle.mutate(lifecycleAction);
