@@ -52,6 +52,22 @@ interface RoleForm {
 const emptyForm: RoleForm = { displayName: "", description: "", reason: "", permissions: [] };
 const noPermissionKeys: string[] = [];
 const roleQueryKey = ["staffRoles"];
+const approvalDecisionReasonOptions = [
+  "Approval: Business need verified",
+  "Approval: Requested roles align with responsibilities",
+] as const;
+const rejectionDecisionReasonOptions = [
+  "Rejection: Insufficient business justification",
+  "Rejection: Requested access exceeds responsibilities",
+  "Rejection: Separation-of-duties concern",
+  "Rejection: Supporting information could not be verified",
+  "Rejection: Duplicate or obsolete request",
+] as const;
+const decisionReasonOptions = [
+  ...approvalDecisionReasonOptions,
+  ...rejectionDecisionReasonOptions,
+  "Other",
+] as const;
 const cancellationReasonOptions = [
   "Submitted in error",
   "Access is no longer needed",
@@ -601,6 +617,7 @@ function StaffRoleAccessRequestsPanel() {
   const session = useSession();
   const queryClient = useQueryClient();
   const [decisionReasons, setDecisionReasons] = useState<Record<number, string>>({});
+  const [decisionReasonDetails, setDecisionReasonDetails] = useState<Record<number, string>>({});
   const [cancellationReasons, setCancellationReasons] = useState<Record<number, string>>({});
   const [cancellationDetails, setCancellationDetails] = useState<Record<number, string>>({});
   const [requestView, setRequestView] = useState<"pending" | "history">("pending");
@@ -623,6 +640,26 @@ function StaffRoleAccessRequestsPanel() {
     }
     return t(reason);
   };
+  const getDecisionReason = (requestId: number) => {
+    const reason = decisionReasons[requestId];
+    if (!reason) return "";
+    if (reason === "Other") {
+      const details = decisionReasonDetails[requestId]?.trim();
+      return details ? `${t("Other")}: ${details}` : "";
+    }
+    return t(reason);
+  };
+  const canSubmitDecision = (requestId: number, decision: "approve" | "reject") => {
+    const reason = decisionReasons[requestId];
+    if (reason === "Other") {
+      const details = decisionReasonDetails[requestId]?.trim();
+      return Boolean(details) && (details?.length ?? 0) <= 500;
+    }
+    const matchingOptions = decision === "approve"
+      ? approvalDecisionReasonOptions
+      : rejectionDecisionReasonOptions;
+    return matchingOptions.some((option) => option === reason);
+  };
   const decisionMutation = useMutation({
     mutationFn: ({ request, decision }: {
       request: StaffRoleAccessRequestResponse;
@@ -632,7 +669,7 @@ function StaffRoleAccessRequestsPanel() {
         expectedRequestVersion: request.requestVersion,
         reason: decision === "cancel"
           ? getCancellationReason(request.id)
-          : decisionReasons[request.id]?.trim() ?? "",
+          : getDecisionReason(request.id),
       };
       return decision === "cancel"
         ? cancelStaffRoleAccessRequest(request.id, body)
@@ -640,6 +677,7 @@ function StaffRoleAccessRequestsPanel() {
     },
     onSuccess: async (_result, variables) => {
       setDecisionReasons((current) => ({ ...current, [variables.request.id]: "" }));
+      setDecisionReasonDetails((current) => ({ ...current, [variables.request.id]: "" }));
       setCancellationReasons((current) => ({ ...current, [variables.request.id]: "" }));
       setCancellationDetails((current) => ({ ...current, [variables.request.id]: "" }));
       await queryClient.invalidateQueries({ queryKey: ["staffRoleAccessRequests"] });
@@ -887,20 +925,43 @@ function StaffRoleAccessRequestsPanel() {
                       {canReview && independent ? (
                         <Stack spacing={1}>
                           <TextField
+                            select
                             size="small"
                             label={t("Decision reason")}
                             value={decisionReasons[request.id] ?? ""}
-                            onChange={(event) => setDecisionReasons((current) => ({
-                              ...current,
-                              [request.id]: event.target.value,
-                            }))}
-                            inputProps={{ maxLength: 500 }}
+                            onChange={(event) => {
+                              setDecisionReasons((current) => ({
+                                ...current,
+                                [request.id]: event.target.value,
+                              }));
+                              setDecisionReasonDetails((current) => ({ ...current, [request.id]: "" }));
+                            }}
+                            helperText={t("Choose a reason that matches the approval or rejection action.")}
                             fullWidth
-                          />
+                          >
+                            <MenuItem value="">{t("Select a decision reason")}</MenuItem>
+                            {decisionReasonOptions.map((reason) => (
+                              <MenuItem key={reason} value={reason}>{t(reason)}</MenuItem>
+                            ))}
+                          </TextField>
+                          {decisionReasons[request.id] === "Other" ? (
+                            <TextField
+                              size="small"
+                              label={t("Additional details")}
+                              value={decisionReasonDetails[request.id] ?? ""}
+                              onChange={(event) => setDecisionReasonDetails((current) => ({
+                                ...current,
+                                [request.id]: event.target.value,
+                              }))}
+                              inputProps={{ maxLength: 500 }}
+                              helperText={t("Enter a brief explanation.")}
+                              fullWidth
+                            />
+                          ) : null}
                           <Stack direction="row" spacing={1} flexWrap="wrap">
                             <Button
                               variant="contained"
-                              disabled={!decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                              disabled={!canSubmitDecision(request.id, "approve") || decisionMutation.isPending}
                               onClick={() => decisionMutation.mutate({ request, decision: "approve" })}
                             >
                               {t("Approve")}
@@ -908,7 +969,7 @@ function StaffRoleAccessRequestsPanel() {
                             <Button
                               variant="outlined"
                               color="error"
-                              disabled={!decisionReasons[request.id]?.trim() || decisionMutation.isPending}
+                              disabled={!canSubmitDecision(request.id, "reject") || decisionMutation.isPending}
                               onClick={() => decisionMutation.mutate({ request, decision: "reject" })}
                             >
                               {t("Reject")}

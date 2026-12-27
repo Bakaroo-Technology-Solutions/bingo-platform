@@ -218,7 +218,7 @@ describe("StaffRolesPage", () => {
     expect(screen.queryByText("Archived roles")).not.toBeInTheDocument();
   });
 
-  it("requires a reason and submits an independent approval decision from the dedicated page", async () => {
+  it("requires a matching dropdown reason and submits an independent approval decision", async () => {
     accessRequestsMock.mockResolvedValue([accessRequest]);
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -234,13 +234,41 @@ describe("StaffRolesPage", () => {
     expect(screen.getByText("Requested roles")).toBeInTheDocument();
     expect(screen.queryByText(/FINANCE_APPROVER/)).not.toBeInTheDocument();
     const approveButton = screen.getByRole("button", { name: "Approve" });
+    const rejectButton = screen.getByRole("button", { name: "Reject" });
     expect(approveButton).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "Decision reason" }), "Verified access request");
+    await user.click(screen.getByRole("combobox", { name: "Decision reason" }));
+    await user.click(screen.getByRole("option", { name: "Approval: Business need verified" }));
+    expect(rejectButton).toBeDisabled();
     await user.click(approveButton);
 
     await waitFor(() => expect(decideAccessRequestMock).toHaveBeenCalledWith(41, "approve", {
       expectedRequestVersion: 0,
-      reason: "Verified access request",
+      reason: "Approval: Business need verified",
+    }));
+  });
+
+  it("requires details when Other is selected as the decision reason", async () => {
+    accessRequestsMock.mockResolvedValue([accessRequest]);
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StaffRoleAccessRequestsPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Target Staff · target@example.test");
+    await user.click(screen.getByRole("combobox", { name: "Decision reason" }));
+    await user.click(screen.getByRole("option", { name: "Other" }));
+    const approveButton = screen.getByRole("button", { name: "Approve" });
+    expect(approveButton).toBeDisabled();
+
+    await user.type(screen.getByRole("textbox", { name: "Additional details" }), "Verified with department lead");
+    await user.click(approveButton);
+
+    await waitFor(() => expect(decideAccessRequestMock).toHaveBeenCalledWith(41, "approve", {
+      expectedRequestVersion: 0,
+      reason: "Other: Verified with department lead",
     }));
   });
 
