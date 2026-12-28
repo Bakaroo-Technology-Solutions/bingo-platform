@@ -92,6 +92,7 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
     private String operatorToken;
     private volatile SimpleMailMessage activationEmail;
+    private CountDownLatch activationEmailSent;
     private static final Set<String> reviewerEmails = new java.util.LinkedHashSet<>();
     private static int reviewerSequence;
 
@@ -120,8 +121,10 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         reviewerEmails.clear();
         reviewerSequence = 0;
         activationEmail = null;
+        activationEmailSent = new CountDownLatch(1);
         doAnswer(invocation -> {
             activationEmail = invocation.getArgument(0);
+            activationEmailSent.countDown();
             return null;
         }).when(mailSender).send(any(SimpleMailMessage.class));
 
@@ -184,6 +187,8 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
         assertNotNull(storedUser.getAccountActivationTokenHash());
         assertNotNull(storedUser.getAccountActivationExpiresAt());
 
+        assertTrue(activationEmailSent.await(5, TimeUnit.SECONDS),
+                "Admin role provisioning should dispatch the activation email");
         assertNotNull(activationEmail, "Admin creation should send the activation email");
         assertNotNull(activationEmail.getTo());
         assertTrue(Set.of(activationEmail.getTo()).contains(NEW_ADMIN_EMAIL));
