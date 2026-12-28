@@ -14,7 +14,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
@@ -70,21 +72,40 @@ public class DeploymentAdminBootstrapService {
             String approvingOperator,
             String identityVerificationReference,
             String approvalReference) {
+        return initializeInitialAdministrators(List.of(rawEmail), authorizedOperator, approvingOperator,
+                identityVerificationReference, approvalReference);
+    }
+
+    @Transactional
+    public boolean initializeInitialAdministrators(
+            List<String> rawEmails,
+            String authorizedOperator,
+            String approvingOperator,
+            String identityVerificationReference,
+            String approvalReference) {
         lockInitializationState();
         if (isInitialBootstrapCompleted()) {
             return false;
         }
         requireFreshEmptyDatabase();
 
-        String email = normalizeEmail(rawEmail);
+        if (rawEmails == null || rawEmails.isEmpty() || rawEmails.size() > 2) {
+            throw new IllegalArgumentException("Initial administrator bootstrap requires one or two email addresses.");
+        }
+        List<String> emails = rawEmails.stream().map(DeploymentAdminBootstrapService::normalizeEmail).toList();
+        if (emails.stream().distinct().count() != emails.size()) {
+            throw new IllegalArgumentException("Initial administrator bootstrap email addresses must be distinct.");
+        }
         String operator = auditValue(authorizedOperator, "bootstrap operator", 120);
         String approver = auditValue(approvingOperator, "bootstrap approver", 120);
         requireDistinctOperators(operator, approver);
         String identityReference = auditValue(identityVerificationReference, "identity verification reference", 128);
         String authorizationReference = auditValue(approvalReference, "approval reference", 128);
-        if (users.findByEmailIgnoreCase(email).isPresent()) {
-            throw new IllegalStateException(
-                    "Initial administrator bootstrap will not promote or modify an existing identity.");
+        for (String email : emails) {
+            if (users.findByEmailIgnoreCase(email).isPresent()) {
+                throw new IllegalStateException(
+                        "Initial administrator bootstrap will not promote or modify an existing identity.");
+            }
         }
         if (users.count() != 0
                 || jdbc.queryForObject(
@@ -94,35 +115,55 @@ public class DeploymentAdminBootstrapService {
         }
 
         Instant now = Instant.now();
-        String rawToken = activationTokenGenerator.generateToken();
-        User admin = User.create(null, email.substring(0, email.indexOf('@')), encoder.encode(passwordGenerator.generate()),
-                AccountStatus.PENDING, UserIdentityType.STAFF, Set.of(), now);
-        staffIdentityBootstrap.assignSystemAdmin(admin);
-        admin.setEmail(email);
-        admin.requireAccountActivation(activationTokenGenerator.hashToken(rawToken), now.plus(ACTIVATION_LIFETIME));
-        admin.setActivationEmailStatus(ActivationEmailStatus.SENDING);
-        User saved = users.saveAndFlush(admin);
-        String activationLink = activationLink(rawToken);
-        try {
-            notifications.sendActivationLinkSynchronously(saved, activationLink);
-        } catch (RuntimeException exception) {
-            throw new IllegalStateException(
-                    "Initial administrator activation email delivery failed; bootstrap was rolled back.");
+        List<InitialInvitation> invitations = new ArrayList<>();
+        for (String email : emails) {
+            String rawToken = activationTokenGenerator.generateToken();
+            User admin = User.create(null, email.substring(0, email.indexOf('@')),
+                    encoder.encode(passwordGenerator.generate()), AccountStatus.PENDING,
+                    UserIdentityType.STAFF, Set.of(), now);
+            staffIdentityBootstrap.assignSystemAdmin(admin);
+            admin.setEmail(email);
+            admin.requireAccountActivation(activationTokenGenerator.hashToken(rawToken), now.plus(ACTIVATION_LIFETIME));
+            admin.setActivationEmailStatus(ActivationEmailStatus.SENDING);
+            invitations.add(new InitialInvitation(users.saveAndFlush(admin), activationLink(rawToken)));
         }
         Instant sentAt = Instant.now();
-        saved.setActivationEmailStatus(ActivationEmailStatus.SENT);
-        saved.setActivationEmailSentAt(sentAt);
-        users.saveAndFlush(saved);
+        for (InitialInvitation invitation : invitations) {
+            try {
+                notifications.sendActivationLinkSynchronously(invitation.user(), invitation.activationLink());
+            } catch (RuntimeException exception) {
+                throw new IllegalStateException(
+                        "Initial administrator activation email delivery failed; bootstrap was rolled back.");
+            }
+        }
+        for (InitialInvitation invitation : invitations) {
+            User saved = invitation.user();
+            saved.setActivationEmailStatus(ActivationEmailStatus.SENT);
+            saved.setActivationEmailSentAt(sentAt);
+            users.saveAndFlush(saved);
+            jdbc.update("""
+                    insert into staff_admin_initial_bootstrap_targets
+                        (target_user_id, target_email, recipient_order, authorized_operator,
+                         approving_operator, identity_verification_reference, approval_reference,
+                         system_admin_permissions_sha256, completed_at)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, saved.getId(), saved.getEmail(), invitations.indexOf(invitation) + 1,
+                    operator, approver, identityReference, authorizationReference,
+                    permissionFingerprint(saved), sentAt);
+        }
+        User primary = invitations.getFirst().user();
         jdbc.update("""
                 insert into staff_admin_initial_bootstrap
                     (singleton_id, target_user_id, target_email, authorized_operator, approving_operator,
                      identity_verification_reference, approval_reference,
                      system_admin_permissions_sha256, completed_at)
                 values (1, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, saved.getId(), email, operator, approver, identityReference, authorizationReference,
-                permissionFingerprint(saved), sentAt);
+                """, primary.getId(), primary.getEmail(), operator, approver, identityReference, authorizationReference,
+                permissionFingerprint(primary), sentAt);
         return true;
     }
+
+    private record InitialInvitation(User user, String activationLink) {}
 
     @Transactional
     public boolean resendExpiredInitialInvitation(

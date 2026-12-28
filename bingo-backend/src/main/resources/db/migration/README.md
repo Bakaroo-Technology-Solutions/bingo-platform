@@ -1,12 +1,21 @@
 # Flyway migration locations
 
 The `common` location contains the shared migration history through V115 and
-the resumed shared sequence from V143 onward. The release branch already used
-V152 and V153 for claim migrations, so the parallel staff-role migrations use
-V152.1 and V153.1; later migrations retain their existing versions. The local
+the resumed shared sequence from V143 onward. The current sequence uses V152
+and V153 for staff permissions and identity separation. Player claim migrations
+that were previously numbered V152 and V153 are now V163 and V171. The local
 `dev` profile allows out-of-order migrations so databases that already applied
-V152/V153 can catch up on V143–V151; production keeps Flyway's default strict
-ordering.
+later versions can catch up on earlier shared migrations; production keeps
+Flyway's default strict ordering.
+
+Some local databases may have applied both claim migrations at V152/V153 and
+the staff migrations at V152.1/V153.1. For those databases, preserve the
+already-applied schema and reconcile the Flyway history rows to the current
+script names and versions: old claim V152 -> V163, old claim V153 -> V171,
+staff V152.1 -> V152, and staff V153.1 -> V153. Verify each stored checksum
+matches the target script and take a database backup first. Do not run
+`flyway repair` by itself or rerun those migrations against the existing
+schema.
 The historical databases then diverged:
 
 - `test` preserves the payment gateway migrations V116–V140 and the bingo
