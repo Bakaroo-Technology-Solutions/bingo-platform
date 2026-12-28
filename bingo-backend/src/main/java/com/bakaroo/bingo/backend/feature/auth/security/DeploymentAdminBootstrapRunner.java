@@ -69,6 +69,10 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
             throw new IllegalStateException(
                     "Administrator bootstrap controls require DEPLOY_ENVIRONMENT=test or prod.");
         }
+        if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && recoveryEnabled) {
+            throw new IllegalStateException(
+                    "Initial administrator invitation recovery is production-only.");
+        }
         if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && !emails.isBlank()
                 && !initialBootstrapEnabled && !recoveryEnabled) {
             throw new IllegalStateException(
