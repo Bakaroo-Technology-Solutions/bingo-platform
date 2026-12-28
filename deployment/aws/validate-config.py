@@ -66,16 +66,14 @@ if initial_bootstrap_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_INITIAL_BOOTSTRAP_ENABLED must be true or false')
 if recovery_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_BOOTSTRAP_RECOVERY_ENABLED must be true or false')
-if deployment_environment != 'prod':
+if deployment_environment not in ('test', 'prod'):
     if initial_bootstrap_enabled == 'true' or recovery_enabled == 'true':
         raise SystemExit(
             'Production administrator bootstrap and recovery controls are disabled outside DEPLOY_ENVIRONMENT=prod'
         )
-    if os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').strip():
-        raise SystemExit(
-            'Production administrator bootstrap is disabled outside DEPLOY_ENVIRONMENT=prod; '
-            'ADMIN_BOOTSTRAP_EMAILS must be empty'
-        )
+if deployment_environment == 'test' and os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').strip() \
+        and initial_bootstrap_enabled != 'true':
+    raise SystemExit('Test ADMIN_BOOTSTRAP_EMAILS requires ADMIN_INITIAL_BOOTSTRAP_ENABLED=true')
 if initial_bootstrap_enabled == 'true' and recovery_enabled == 'true':
     raise SystemExit('Initial administrator bootstrap and invitation recovery cannot run together')
 
@@ -95,9 +93,11 @@ def require_independent_authorization(operator_key, approver_key, identity_key, 
 
 if initial_bootstrap_enabled == 'true':
     emails = [email.strip() for email in os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').split(',')]
-    if (len(emails) != 1 or len(emails[0]) > 255
-            or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', emails[0])):
-        raise SystemExit('Initial bootstrap requires exactly one valid ADMIN_BOOTSTRAP_EMAILS address')
+    if (len(emails) < 1 or len(emails) > 2
+            or any(len(email) > 255 or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email)
+                   for email in emails)
+            or len({email.casefold() for email in emails}) != len(emails)):
+        raise SystemExit('Initial bootstrap requires one or two distinct valid ADMIN_BOOTSTRAP_EMAILS addresses')
     require_independent_authorization(
         'ADMIN_BOOTSTRAP_OPERATOR',
         'ADMIN_BOOTSTRAP_APPROVER',

@@ -64,10 +64,19 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        if (!"prod".equalsIgnoreCase(deploymentEnvironment.trim())
+        if (!List.of("test", "prod").contains(deploymentEnvironment.trim().toLowerCase())
                 && (initialBootstrapEnabled || recoveryEnabled || !emails.isBlank())) {
             throw new IllegalStateException(
-                    "Production administrator bootstrap controls must be disabled outside DEPLOY_ENVIRONMENT=prod.");
+                    "Administrator bootstrap controls require DEPLOY_ENVIRONMENT=test or prod.");
+        }
+        if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && recoveryEnabled) {
+            throw new IllegalStateException(
+                    "Initial administrator invitation recovery is production-only.");
+        }
+        if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && !emails.isBlank()
+                && !initialBootstrapEnabled && !recoveryEnabled) {
+            throw new IllegalStateException(
+                    "Test ADMIN_BOOTSTRAP_EMAILS requires the one-time bootstrap or recovery control to be enabled.");
         }
         if (initialBootstrapEnabled && recoveryEnabled) {
             throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
@@ -94,13 +103,14 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
         List<String> identities = Arrays.stream(emails.split(",", -1))
                 .map(DeploymentAdminBootstrapService::normalizeEmail)
                 .toList();
-        if (identities.size() != 1) {
+        if (identities.isEmpty() || identities.size() > 2
+                || identities.stream().distinct().count() != identities.size()) {
             throw new IllegalStateException(
-                    "Initial administrator bootstrap requires exactly one configured email address.");
+                    "Initial administrator bootstrap requires one or two distinct configured email addresses.");
         }
-        boolean created = service.initializeInitialAdministrator(
-                identities.getFirst(), initialOperator, initialApprover,
+        boolean created = service.initializeInitialAdministrators(
+                identities, initialOperator, initialApprover,
                 initialIdentityVerificationReference, initialApprovalReference);
-        log.info("Initial administrator bootstrap completed: created={}", created);
+        log.info("Initial administrator bootstrap completed: created={}, recipients={}", created, identities.size());
     }
 }
