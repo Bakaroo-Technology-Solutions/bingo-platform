@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminAccountActivationRequest;
 import com.bakaroo.bingo.backend.feature.auth.dto.AdminLoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
+import com.bakaroo.bingo.backend.feature.auth.security.StaffIdentityBootstrapService;
 import com.bakaroo.bingo.backend.feature.auth.service.JwtService;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.ActivationEmailStatus;
@@ -16,12 +17,14 @@ import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -77,6 +80,12 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
     StaffRoleRepository staffRoleRepository;
+
+    @Autowired
+    StaffIdentityBootstrapService staffIdentityBootstrapService;
+
+    @Autowired
+    EntityManager entityManager;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -234,6 +243,38 @@ class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
                         .content(objectMapper.writeValueAsString(new AdminLoginRequest(NEW_ADMIN_EMAIL, newPassword))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.mustChangePassword").value(false));
+    }
+
+    @Test
+    void systemAdminBootstrapAssignmentPersistsAndAuthorizesAfterReload() throws Exception {
+        String password = "QA-Bootstrap-Admin-Password-42!";
+        User bootstrapUser = User.create(null, "QA Bootstrap Admin", passwordEncoder.encode(password),
+                AccountStatus.ACTIVE, UserIdentityType.STAFF, Set.of(), Instant.now());
+        bootstrapUser.setEmail(NEW_ADMIN_EMAIL);
+        staffIdentityBootstrapService.assignSystemAdmin(bootstrapUser);
+
+        User saved = userRepository.saveAndFlush(bootstrapUser);
+        entityManager.clear();
+
+        User reloaded = userRepository.findById(saved.getId()).orElseThrow();
+        assertEquals(Set.of("SYSTEM_ADMIN"), reloaded.getStaffRoleKeys());
+        Set<String> expectedPermissions = StaffRoleTemplate.SYSTEM_ADMIN.permissions().stream()
+                .map(Enum::name).collect(Collectors.toSet());
+        assertEquals(expectedPermissions,
+                reloaded.getEffectiveStaffPermissions());
+
+        String loginResponse = mockMvc.perform(post("/api/v1/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AdminLoginRequest(NEW_ADMIN_EMAIL, password))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.staffRoles", hasItem("SYSTEM_ADMIN")))
+                .andExpect(jsonPath("$.user.effectivePermissions", hasItem("ADMIN_USER_VIEW")))
+                .andReturn().getResponse().getContentAsString();
+        String token = objectMapper.readTree(loginResponse).path("accessToken").asText();
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
     }
 
     @Test

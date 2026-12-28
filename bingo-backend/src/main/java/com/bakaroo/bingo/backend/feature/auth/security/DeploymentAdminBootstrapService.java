@@ -125,7 +125,9 @@ public class DeploymentAdminBootstrapService {
             admin.setEmail(email);
             admin.requireAccountActivation(activationTokenGenerator.hashToken(rawToken), now.plus(ACTIVATION_LIFETIME));
             admin.setActivationEmailStatus(ActivationEmailStatus.SENDING);
-            invitations.add(new InitialInvitation(users.saveAndFlush(admin), activationLink(rawToken)));
+            User saved = users.saveAndFlush(admin);
+            requirePersistedSystemAdminAssignment(saved);
+            invitations.add(new InitialInvitation(saved, activationLink(rawToken)));
         }
         Instant sentAt = Instant.now();
         for (InitialInvitation invitation : invitations) {
@@ -209,6 +211,7 @@ public class DeploymentAdminBootstrapService {
                     "Only the expired invitation for the unchanged pending initial administrator can be recovered.");
         }
         staffIdentityBootstrap.requireSystemAdminTemplate();
+        requirePersistedSystemAdminAssignment(target);
         if (!target.getEffectiveStaffPermissions().equals(systemAdminPermissionKeys())) {
             throw new IllegalStateException("The initial administrator does not have the exact SYSTEM_ADMIN template.");
         }
@@ -303,6 +306,34 @@ public class DeploymentAdminBootstrapService {
         return StaffRoleTemplate.SYSTEM_ADMIN.permissions().stream()
                 .map(Enum::name)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private void requirePersistedSystemAdminAssignment(User user) {
+        Long assignedRoleCount = jdbc.queryForObject("""
+                select count(*)
+                from user_staff_roles
+                where user_id = ?
+                """, Long.class, user.getId());
+        Long mappedPermissionCount = jdbc.queryForObject("""
+                select count(*)
+                from user_staff_roles assignment
+                join staff_roles role on role.role_key = assignment.role_key
+                join staff_role_permissions permission on permission.role_key = role.role_key
+                where assignment.user_id = ?
+                  and role.role_key = 'SYSTEM_ADMIN'
+                  and role.active = true
+                  and role.system_protected = true
+                """, Long.class, user.getId());
+        int expectedPermissions = systemAdminPermissionKeys().size();
+        if (user.getIdentityType() != UserIdentityType.STAFF
+                || !user.getRoles().isEmpty()
+                || assignedRoleCount == null || assignedRoleCount != 1
+                || mappedPermissionCount == null || mappedPermissionCount != expectedPermissions
+                || !user.getStaffRoleKeys().equals(Set.of("SYSTEM_ADMIN"))
+                || !user.getEffectiveStaffPermissions().equals(systemAdminPermissionKeys())) {
+            throw new IllegalStateException(
+                    "Initial administrator SYSTEM_ADMIN role and permissions were not persisted correctly.");
+        }
     }
 
     private static String permissionFingerprint(User user) {
