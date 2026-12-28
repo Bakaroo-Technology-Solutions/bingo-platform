@@ -22,8 +22,23 @@ class StaffRoleTemplateMigrationTest {
                     Pattern.CASE_INSENSITIVE);
 
     @Test
+    void historicalClaimAndStaffMigrationsKeepDistinctVersions() throws IOException {
+        String claimRetry = readMigration("V152__allow_retries_for_failed_player_claim_validation.sql");
+        String staffRoles = readMigration("V152.1__introduce_staff_permission_roles.sql");
+        String claimWindow = readMigration("V153__configure_final_bingo_claim_window.sql");
+        String staffIdentity = readMigration("V153.1__separate_staff_and_player_identities.sql");
+
+        assertThat(claimRetry)
+                .contains("ix_bingo_win_claims_ticket_pattern_sequence")
+                .doesNotContain("staff_role_templates");
+        assertThat(staffRoles).contains("create table staff_roles");
+        assertThat(claimWindow).contains("claim_window_seconds");
+        assertThat(staffIdentity).contains("legacy_staff_role_migration_snapshot");
+    }
+
+    @Test
     void migrationPermissionCatalogAndRoleMappingsMatchJavaTemplates() throws IOException {
-        String catalogMigrations = readMigration("V152__introduce_staff_permission_roles.sql")
+        String catalogMigrations = readMigration("V152.1__introduce_staff_permission_roles.sql")
                 + readMigration("V154__add_dashboard_system_health_permission.sql")
                 + readMigration("V155__grant_report_view_to_operational_roles.sql")
                 + readMigration("V156__migrate_legacy_staff_roles.sql")
