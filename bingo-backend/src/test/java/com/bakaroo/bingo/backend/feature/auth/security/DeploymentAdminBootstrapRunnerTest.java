@@ -12,9 +12,10 @@ class DeploymentAdminBootstrapRunnerTest {
     void completedBootstrapIgnoresRemovedOrChangedDeploymentConfiguration() {
         when(service.isInitialBootstrapCompleted()).thenReturn(true);
 
-        runner(true, "invalid email,also invalid", false).run(null);
+        runner(true, "invalid email,also invalid", false, "").run(null);
 
         verify(service).isInitialBootstrapCompleted();
+        verify(service).reconcileInitialBootstrapAuthorization();
         verifyNoMoreInteractions(service);
     }
 
@@ -70,6 +71,7 @@ class DeploymentAdminBootstrapRunnerTest {
         runner(false, "", true).run(null);
 
         verify(service).isInitialBootstrapCompleted();
+        verify(service).reconcileInitialBootstrapAuthorization();
         verify(service).resendExpiredInitialInvitation(
                 "recovery-operator", "independent-approver", "IDV-2", "INC-2", "Expired initial invitation");
         verifyNoMoreInteractions(service);

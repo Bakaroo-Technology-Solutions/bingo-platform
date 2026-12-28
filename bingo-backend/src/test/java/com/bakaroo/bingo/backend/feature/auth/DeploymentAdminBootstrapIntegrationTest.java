@@ -71,6 +71,13 @@ class DeploymentAdminBootstrapIntegrationTest extends MySqlIntegrationTest {
                     "select count(*) from staff_admin_initial_bootstrap where target_user_id=?",
                     Integer.class, admin.getId())).isEqualTo(1);
 
+            jdbc.update("delete from user_staff_roles where user_id=?", admin.getId());
+            assertThat(users.findById(admin.getId()).orElseThrow().getStaffRoleKeys()).isEmpty();
+            assertThat(service.reconcileInitialBootstrapAuthorization()).isEqualTo(1);
+            User reconciled = users.findById(admin.getId()).orElseThrow();
+            assertThat(reconciled.getStaffRoleKeys()).containsOnly("SYSTEM_ADMIN");
+            assertThat(reconciled.getEffectiveStaffPermissions()).contains("ADMIN_ROLE_MANAGE", "ADMIN_USER_VIEW");
+
             jdbc.update("update users set account_activation_expires_at=? where id=?",
                     Timestamp.from(Instant.now().minusSeconds(1)), admin.getId());
             assertThat(service.resendExpiredInitialInvitation(
