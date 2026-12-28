@@ -12,5 +12,6 @@
         "**/Thumbs.db": true,
         ".mule": true
     },
-    "java.compile.nullAnalysis.mode": "automatic"
+    "java.compile.nullAnalysis.mode": "automatic",
+    "python.terminal.useEnvFile": true
 }
