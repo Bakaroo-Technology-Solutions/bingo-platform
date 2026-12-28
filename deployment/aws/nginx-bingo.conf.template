@@ -49,6 +49,13 @@ server {
         proxy_buffering off;
     }
 
+    location = /download-payment-gateway-apk {
+        alias /opt/bakaroo/payment-gateway/payment-gateway.apk;
+        default_type application/vnd.android.package-archive;
+        add_header Content-Disposition 'attachment; filename="bingo-payment-gateway.apk"' always;
+        add_header Cache-Control "no-cache" always;
+    }
+
     location / {
         try_files $uri $uri/ $uri.html =404;
     }

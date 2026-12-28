@@ -33,7 +33,7 @@ curl --fail --silent --show-error http://localhost:8080/actuator/health
 
 Expected status is `UP`. Open Admin at <http://localhost:3000> and sign in with an authorized local staff account.
 
-### Build and install the local Android gateway
+### Build and install the Android gateway
 
 From the repository root, use the installer script:
 
@@ -41,13 +41,19 @@ From the repository root, use the installer script:
 ./paymentGatewayLocalInstall.sh
 ```
 
-It runs `:app:testLocalDebugUnitTest`, `:app:lintLocalDebug`, and `:app:assembleLocalDebug`, then installs and launches the APK on every booted emulator. To target one emulator:
+By default, it runs the local flavor's unit tests and lint, builds `localDebug`, and installs and launches the APK on every booted Android emulator. To target one emulator:
 
 ```bash
 ./paymentGatewayLocalInstall.sh --device emulator-5554
 ```
 
-The unit tests exercise parser fixtures and signed API/enrollment client behavior. The local app build targets `http://10.0.2.2:8080`; that address routes from an Android emulator to the backend on the Mac. It does not work from a physical phone. The gateway app is not started by `deploy-local.sh`.
+To build and install the QA flavor against the hosted test backend:
+
+```bash
+./paymentGatewayLocalInstall.sh --environment test
+```
+
+You can choose one Android emulator or physical Android device with `--device SERIAL`, for example `./paymentGatewayLocalInstall.sh --environment test --device R5CX156MDTR`. Local flavor only supports emulators because `http://10.0.2.2:8080` routes from an emulator to the backend on the Mac. The test flavor targets `https://api.test.bingo.bakaroo.com` and supports physical Android devices. This script builds and installs Android APKs only. The gateway app is not started by `deploy-local.sh`.
 
 ### Enroll and verify the emulator
 
@@ -90,7 +96,13 @@ Deploy the backend through the repository's approved production release workflow
 
 ### Android gateway
 
-The production gateway flavor is pinned to `https://api.bingo.bakaroo.com`; remote flavors require HTTPS. Build the signed production APK only with the authorized company keystore obtained through approved secret management. From `bingo-payment-gateway`, set the four process-scoped `GATEWAY_ANDROID_KEYSTORE_*` values documented in the gateway README, then run:
+The production gateway flavor is pinned to `https://api.bingo.bakaroo.com`; remote flavors require HTTPS. Its production APK reuses the established Player release signing configuration from `bingo-player/android/key.properties`; the build verifies the certificate fingerprint against the Player release key before upload. Run this from the repository root:
+
+```bash
+./deployment/mobile/build-production-payment-gateway-apk.sh
+```
+
+This builds and verifies `:app:assembleProdRelease`, saves a versioned APK and SHA-256 under `deployment/mobile/artifacts/payment-gateway/`, uploads it over pinned SSH to `/opt/bakaroo/payment-gateway/`, and verifies that the public HTTPS download serves the same bytes. Set `SERVER` and `SSH_KEY` directly, or put `prod-host=<user@host>` and `ssh-key=<private-key-path>` in `bingo-backend/.env`; a host without a username uses the Lightsail default `ubuntu` account. The script checks `~/.ssh/known_hosts` by default; set `DEPLOY_SSH_KNOWN_HOSTS_FILE` when the host entry is elsewhere. The deployment SSH account must be permitted to use `sudo -n install` for the staging and public APK directory operations. Use `--build-only` to produce the signed APK without uploading it. The public direct-download link is `https://bingo.bakaroo.com/download-payment-gateway-apk`; Nginx serves the APK with an attachment filename and does not require a player or admin login. Run `sudo ./deployment/aws/setup-web-host.sh` on the production web host once to install the Nginx route and create the readable destination directory before the first upload.
 
 ```bash
 ./gradlew :app:assembleProdRelease

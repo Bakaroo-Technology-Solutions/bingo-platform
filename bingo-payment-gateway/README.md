@@ -31,17 +31,13 @@ Use Java 17, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 
 .\gradlew.bat :app:assembleLocalDebug :app:assembleDevDebug :app:assembleQaDebug :app:assembleProdDebug
 ```
 
-Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. To create a company-signed production APK locally, first obtain the authorized company keystore through the approved secret-management process, store it outside the checkout, and set these process-scoped environment variables in the same terminal:
+Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. Production gateway APKs reuse the established Player release signing configuration at `../bingo-player/android/key.properties`, including its existing keystore, alias, and credentials. The production Gradle task fails closed if that configuration or keystore is missing. Do not create or substitute a gateway signing key. From the repository root, build and publish through:
 
-```powershell
-$env:GATEWAY_ANDROID_KEYSTORE_PATH = 'D:\SecureBuild\sunset-gateway-release.jks'
-$env:GATEWAY_ANDROID_KEYSTORE_PASSWORD = '<retrieve from the approved secret store>'
-$env:GATEWAY_ANDROID_KEY_ALIAS = '<company release alias>'
-$env:GATEWAY_ANDROID_KEY_PASSWORD = '<retrieve from the approved secret store>'
-.\gradlew.bat :app:assembleProdRelease
+```bash
+./deployment/mobile/build-production-payment-gateway-apk.sh
 ```
 
-The `ProdRelease` packaging task fails closed if the keystore path or any credential is missing. Never put these values in Gradle files, `gradle.properties`, shell history, CI logs, or source control. Verify the APK signature and SHA-256 through the approved release process before transferring it privately. This checkout does not contain authorized gateway release signing material, so no production-signed APK is available here.
+The release script verifies that the APK certificate matches the Player production release certificate, uploads it to the production download directory, and confirms the public HTTPS download checksum. Never print or copy signing credentials into logs or source control.
 
 The `Bingo Payment Gateway Android CI` workflow runs all flavor debug unit tests and lint, builds only development/QA debug variants, and runs Local startup, Keystore, and Room instrumentation tests on an API 36 emulator. It does not upload APKs. OSV scans the gateway dependency tree. GitHub Actions test reports are retained for 14 days and are not an APK distribution channel.
 

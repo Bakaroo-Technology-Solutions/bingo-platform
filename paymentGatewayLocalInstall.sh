@@ -3,21 +3,31 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$SCRIPT_DIR/bingo-payment-gateway"
-PACKAGE="com.bakaroo.bingogateway.local"
+ENVIRONMENT="local"
+PACKAGE=""
 ACTIVITY="com.bakaroo.bingogateway.MainActivity"
-BACKEND_HEALTH_URL="http://127.0.0.1:8080/actuator/health"
+BACKEND_BASE_URL=""
+BACKEND_HEALTH_URL=""
+FLAVOR=""
+VARIANT=""
+APK_PATH=""
 SELECTED_DEVICE=""
 
 usage() {
-  cat >&2 <<EOF
-Usage: $(basename "$0") [--device emulator-5554]
+  cat <<EOF
+Usage: $(basename "$0") [--environment local|test] [--device ANDROID_SERIAL]
 
-Runs local gateway unit tests, lint, and debug APK build; installs and launches
-the local gateway on every booted Android emulator, or on the selected emulator.
+Builds and installs the Android payment gateway for the selected backend.
+By default it targets the local backend and installs on every booted Android
+emulator. Use --device to select one connected Android device.
 
-The local gateway connects to the backend at http://10.0.2.2:8080 from Android
-emulators. Start it first with ./deployment/deploy-local.sh. Physical Android
-devices are not supported by this local flavor.
+  local  Android emulator -> http://10.0.2.2:8080
+         Start with ./deployment/deploy-local.sh. A physical phone cannot
+         reach the emulator-only local host address.
+  test   Android device -> https://api.test.bingo.bakaroo.com
+         Uses the QA Android flavor. The test backend must be reachable.
+
+This script installs Android APKs only; it does not build or install iOS apps.
 EOF
 }
 
@@ -26,20 +36,47 @@ die() {
   exit 1
 }
 
-case "${1:-}" in
-  --help|-h)
-    usage
-    exit 0
+while (($#)); do
+  case "$1" in
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    --environment|--backend)
+      [[ $# -ge 2 ]] || { usage >&2; die "Missing value for $1."; }
+      ENVIRONMENT="$2"
+      shift 2
+      ;;
+    --device)
+      [[ $# -ge 2 ]] || { usage >&2; die "Missing Android serial for --device."; }
+      SELECTED_DEVICE="$2"
+      shift 2
+      ;;
+    *)
+      usage >&2
+      die "Unknown option: $1"
+      ;;
+  esac
+done
+
+case "$ENVIRONMENT" in
+  local)
+    FLAVOR="local"
+    VARIANT="Local"
+    PACKAGE="com.bakaroo.bingogateway.local"
+    BACKEND_BASE_URL="http://10.0.2.2:8080"
+    BACKEND_HEALTH_URL="http://127.0.0.1:8080/actuator/health"
     ;;
-  --device)
-    [[ $# -eq 2 ]] || { usage; exit 64; }
-    SELECTED_DEVICE="$2"
-    ;;
-  "")
+  test)
+    FLAVOR="qa"
+    VARIANT="Qa"
+    PACKAGE="com.bakaroo.bingogateway.qa"
+    BACKEND_BASE_URL="https://api.test.bingo.bakaroo.com"
+    BACKEND_HEALTH_URL="$BACKEND_BASE_URL/actuator/health"
     ;;
   *)
-    usage
-    exit 64
+    usage >&2
+    die "Environment must be 'local' or 'test'."
     ;;
 esac
 
@@ -56,8 +93,9 @@ adb start-server >/dev/null
 devices_output="$(adb devices)"
 devices=()
 if [[ -n "$SELECTED_DEVICE" ]]; then
-  [[ "$SELECTED_DEVICE" == emulator-* ]] \
-    || die "The local gateway flavor supports Android emulators only; $SELECTED_DEVICE is not an emulator."
+  if [[ "$ENVIRONMENT" == "local" && "$SELECTED_DEVICE" != emulator-* ]]; then
+    die "The local backend is reachable only from Android emulators. Use --environment test for a physical Android device."
+  fi
   found_selected=false
   while read -r serial state rest; do
     if [[ "$serial" == "$SELECTED_DEVICE" ]]; then
@@ -75,22 +113,29 @@ else
   done <<< "$devices_output"
 fi
 
-(( ${#devices[@]} > 0 )) || die "No booted Android emulators found. Start one in Android Studio or pass --device emulator-serial."
+(( ${#devices[@]} > 0 )) || die "No ready Android devices found. Boot an emulator or pass --device ANDROID_SERIAL."
 
-echo "Building local payment gateway (tests, lint, and APK)..."
-cd "$APP_DIR"
-./gradlew :app:testLocalDebugUnitTest :app:lintLocalDebug :app:assembleLocalDebug
-
-APK_PATH="$APP_DIR/app/build/outputs/apk/local/debug/app-local-debug.apk"
-if [[ ! -f "$APK_PATH" ]]; then
-  APK_PATH="$(find "$APP_DIR/app/build/outputs/apk" -type f -name '*.apk' -path '*/local/debug/*' -print -quit)"
+if [[ "$ENVIRONMENT" == "test" ]]; then
+  echo "Building Android payment gateway for the hosted test backend..."
+else
+  echo "Building Android payment gateway for the local backend..."
 fi
-[[ -n "$APK_PATH" && -f "$APK_PATH" ]] || die "Local debug APK was not produced under app/build/outputs/apk/local/debug."
+cd "$APP_DIR"
+./gradlew \
+  ":app:test${VARIANT}DebugUnitTest" \
+  ":app:lint${VARIANT}Debug" \
+  ":app:assemble${VARIANT}Debug"
+
+APK_PATH="$APP_DIR/app/build/outputs/apk/$FLAVOR/debug/app-$FLAVOR-debug.apk"
+if [[ ! -f "$APK_PATH" ]]; then
+  APK_PATH="$(find "$APP_DIR/app/build/outputs/apk" -type f -name "app-$FLAVOR-debug.apk" -path "*/$FLAVOR/debug/*" -print -quit)"
+fi
+[[ -n "$APK_PATH" && -f "$APK_PATH" ]] || die "$ENVIRONMENT debug APK was not produced under app/build/outputs/apk/$FLAVOR/debug."
 
 failures=()
 installed=0
 for serial in "${devices[@]}"; do
-  echo "Installing payment gateway on $serial..."
+  echo "Installing $ENVIRONMENT payment gateway on Android device $serial..."
   if ! install_output="$(adb -s "$serial" install -r "$APK_PATH" 2>&1)"; then
     printf '%s\n' "$install_output" >&2
     failures+=("$serial: installation failed")
@@ -114,5 +159,5 @@ if (( ${#failures[@]} > 0 )); then
   exit 1
 fi
 
-echo "Installed and launched the local payment gateway on $installed emulator(s)."
-echo "The app connects to the backend at $BACKEND_HEALTH_URL via Android emulator host 10.0.2.2."
+echo "Installed and launched the $ENVIRONMENT Android payment gateway on $installed device(s)."
+echo "Backend URL in the APK: $BACKEND_BASE_URL"
