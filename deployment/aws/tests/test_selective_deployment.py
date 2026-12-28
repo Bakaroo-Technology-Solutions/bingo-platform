@@ -767,6 +767,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         production_config = (ROOT / 'bingo-backend/src/main/resources/application-prod.yml').read_text()
         self.assertIn('MYSQL_SSL_MODE:VERIFY_IDENTITY', production_config)
         self.assertIn('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:false', production_config)
+        self.assertIn('environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}', production_config)
         self.assertIn('http://127.0.0.1:$server_port/actuator/health', source)
         self.assertNotIn('http://127.0.0.1:8081/actuator/health', source)
 
@@ -778,6 +779,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         deployment = BACKEND_DEPLOY.read_text()
         self.assertIn('/opt/bingotest', deployment)
         self.assertIn('service_name=bingo-backend-test', deployment)
+        self.assertIn("defaults['BINGO_DEPLOYMENT_ENVIRONMENT']=deployment_label", deployment)
+        self.assertIn("'BINGO_DEPLOYMENT_ENVIRONMENT': 'production' if deployment_environment == 'prod' else 'test'", deployment)
         self.assertIn("APP_PLAYER_APK_ENABLED':'true' if is_production else 'false'", deployment)
         self.assertIn("APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''", deployment)
 

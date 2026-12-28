@@ -53,7 +53,7 @@ logging:
     json:
       add:
         service: bingo-backend
-        environment: production
+        environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}
       stacktrace:
         max-length: 8192
         max-throwable-depth: 12

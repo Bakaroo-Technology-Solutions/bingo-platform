@@ -180,6 +180,10 @@ class DeploymentAdminBootstrapServiceTest {
         when(jdbc.queryForObject(contains("users_at_migration"), eq(Long.class))).thenReturn(0L);
         when(jdbc.queryForObject(contains("staff_admin_initial_bootstrap"), eq(Long.class))).thenReturn(0L);
         when(jdbc.queryForObject(contains("user_staff_roles"), eq(Long.class))).thenReturn(0L);
+        when(jdbc.queryForObject(contains("from user_staff_roles"), eq(Long.class), any()))
+                .thenReturn(1L);
+        when(jdbc.queryForObject(contains("from user_staff_roles assignment"), eq(Long.class), any()))
+                .thenReturn((long) StaffRoleTemplate.SYSTEM_ADMIN.permissions().size());
         when(users.count()).thenReturn(0L);
     }
 
