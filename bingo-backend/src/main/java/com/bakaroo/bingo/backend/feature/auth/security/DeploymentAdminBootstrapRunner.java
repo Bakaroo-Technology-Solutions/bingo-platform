@@ -64,6 +64,22 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (initialBootstrapEnabled && recoveryEnabled) {
+            throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
+        }
+        // Existing immutable bootstrap evidence is authoritative. Reconcile it before
+        // examining one-time provisioning controls, which may have been removed after setup.
+        if (service.isInitialBootstrapCompleted()) {
+            int repairedRecipients = service.reconcileInitialBootstrapAuthorization();
+            log.info("Initial administrator authorization verified: repairedRecipients={}", repairedRecipients);
+            if (recoveryEnabled) {
+                boolean resent = service.resendExpiredInitialInvitation(
+                        recoveryOperator, recoveryApprover, recoveryIdentityVerificationReference,
+                        recoveryApprovalReference, recoveryReason);
+                log.info("Initial administrator invitation recovery completed: resent={}", resent);
+            }
+            return;
+        }
         if (!List.of("test", "prod").contains(deploymentEnvironment.trim().toLowerCase())
                 && (initialBootstrapEnabled || recoveryEnabled || !emails.isBlank())) {
             throw new IllegalStateException(
@@ -77,18 +93,6 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
                 && !initialBootstrapEnabled && !recoveryEnabled) {
             throw new IllegalStateException(
                     "Test ADMIN_BOOTSTRAP_EMAILS requires the one-time bootstrap or recovery control to be enabled.");
-        }
-        if (initialBootstrapEnabled && recoveryEnabled) {
-            throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
-        }
-        if (service.isInitialBootstrapCompleted()) {
-            if (recoveryEnabled) {
-                boolean resent = service.resendExpiredInitialInvitation(
-                        recoveryOperator, recoveryApprover, recoveryIdentityVerificationReference,
-                        recoveryApprovalReference, recoveryReason);
-                log.info("Initial administrator invitation recovery completed: resent={}", resent);
-            }
-            return;
         }
         if (!initialBootstrapEnabled && !recoveryEnabled) {
             return;

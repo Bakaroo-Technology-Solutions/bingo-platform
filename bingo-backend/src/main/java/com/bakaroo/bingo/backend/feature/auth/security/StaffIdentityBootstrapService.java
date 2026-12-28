@@ -6,6 +6,7 @@ import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -30,6 +31,24 @@ public class StaffIdentityBootstrapService {
         user.setIdentityType(UserIdentityType.STAFF);
         user.setRoles(Set.of());
         user.replaceStaffRoles(Set.of(systemAdmin));
+    }
+
+    /** Restores the bootstrap grant without discarding any other valid staff assignments. */
+    public boolean ensureSystemAdminAssignment(User user) {
+        Objects.requireNonNull(user, "user");
+        if (user.getIdentityType() != UserIdentityType.STAFF
+                || (user.getStatus() != AccountStatus.PENDING && user.getStatus() != AccountStatus.ACTIVE)) {
+            throw new IllegalStateException(
+                    "Only an active or pending staff bootstrap identity can receive SYSTEM_ADMIN.");
+        }
+        if (user.getStaffRoleKeys().contains(StaffRoleTemplate.SYSTEM_ADMIN.name())) {
+            return false;
+        }
+        StaffRole systemAdmin = requireSystemAdminTemplate();
+        Set<StaffRole> assignments = new LinkedHashSet<>(user.getStaffRoles());
+        assignments.add(systemAdmin);
+        user.replaceStaffRoles(assignments);
+        return true;
     }
 
     public StaffRole requireSystemAdminTemplate() {

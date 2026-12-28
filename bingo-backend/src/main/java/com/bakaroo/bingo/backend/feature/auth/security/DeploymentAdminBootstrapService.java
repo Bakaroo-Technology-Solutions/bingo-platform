@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -63,6 +64,50 @@ public class DeploymentAdminBootstrapService {
     public boolean isInitialBootstrapCompleted() {
         return jdbc.queryForObject(
                 "select count(*) from staff_admin_initial_bootstrap where singleton_id=1", Long.class) > 0;
+    }
+
+    /** Reconciles only the recipients recorded by the immutable initial-bootstrap evidence. */
+    @Transactional
+    public int reconcileInitialBootstrapAuthorization() {
+        lockInitializationState();
+        if (!isInitialBootstrapCompleted()) {
+            throw new IllegalStateException("Initial administrator bootstrap has not been completed.");
+        }
+        staffIdentityBootstrap.requireSystemAdminTemplate();
+        List<Map<String, Object>> recipients = jdbc.queryForList("""
+                select target_user_id, target_email
+                from staff_admin_initial_bootstrap_targets
+                order by recipient_order
+                """);
+        if (recipients.isEmpty()) {
+            throw new IllegalStateException("Initial administrator bootstrap has no recorded recipients.");
+        }
+
+        int repaired = 0;
+        for (Map<String, Object> recipient : recipients) {
+            Object idValue = recipient.get("target_user_id");
+            Object emailValue = recipient.get("target_email");
+            if (!(idValue instanceof Number id) || !(emailValue instanceof String recordedEmail)) {
+                throw new IllegalStateException("Initial administrator bootstrap recipient evidence is invalid.");
+            }
+            User target = users.findByIdForUpdate(id.longValue())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "A recorded initial administrator account is missing."));
+            if (target.getIdentityType() != UserIdentityType.STAFF
+                    || !normalizeEmail(target.getEmail()).equals(normalizeEmail(recordedEmail))) {
+                throw new IllegalStateException(
+                        "A recorded initial administrator no longer matches its staff identity evidence.");
+            }
+            if (target.getStatus() != AccountStatus.PENDING && target.getStatus() != AccountStatus.ACTIVE) {
+                continue;
+            }
+            if (staffIdentityBootstrap.ensureSystemAdminAssignment(target)) {
+                target = users.saveAndFlush(target);
+                repaired++;
+            }
+            requirePersistedSystemAdminAssignment(target);
+        }
+        return repaired;
     }
 
     @Transactional
@@ -313,6 +358,7 @@ public class DeploymentAdminBootstrapService {
                 select count(*)
                 from user_staff_roles
                 where user_id = ?
+                  and role_key = 'SYSTEM_ADMIN'
                 """, Long.class, user.getId());
         Long mappedPermissionCount = jdbc.queryForObject("""
                 select count(*)
@@ -329,8 +375,8 @@ public class DeploymentAdminBootstrapService {
                 || !user.getRoles().isEmpty()
                 || assignedRoleCount == null || assignedRoleCount != 1
                 || mappedPermissionCount == null || mappedPermissionCount != expectedPermissions
-                || !user.getStaffRoleKeys().equals(Set.of("SYSTEM_ADMIN"))
-                || !user.getEffectiveStaffPermissions().equals(systemAdminPermissionKeys())) {
+                || !user.getStaffRoleKeys().contains("SYSTEM_ADMIN")
+                || !user.getEffectiveStaffPermissions().containsAll(systemAdminPermissionKeys())) {
             throw new IllegalStateException(
                     "Initial administrator SYSTEM_ADMIN role and permissions were not persisted correctly.");
         }
