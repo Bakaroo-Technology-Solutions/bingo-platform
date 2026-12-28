@@ -33,8 +33,9 @@ class GatewayEnvironmentScreenTest {
     }
 
     @Test
-    fun statusSeparatesEventHistoryAndDeviceSetup() {
+    fun statusKeepsDeviceSetupActionWithStatusAndEventHistorySeparate() {
         composeRule.onNodeWithText("Gateway status").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Device setup").assertCountEquals(0)
         composeRule.onNodeWithTag("gateway-screen-list")
             .performScrollToNode(hasText("View event history"))
         composeRule.onNodeWithText("View event history").performClick()

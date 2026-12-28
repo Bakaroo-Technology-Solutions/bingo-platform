@@ -374,6 +374,11 @@ class MainActivity : ComponentActivity() {
                 }
                 if (destination == GatewayDestination.STATUS) {
                 item {
+                    val deviceSetupNeedsAttention =
+                        config?.environmentConflict == true ||
+                            savedConfigurationUnverified ||
+                            config?.credentialRevoked == true ||
+                            config?.configured != true
                     Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Gateway status", style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -392,6 +397,15 @@ class MainActivity : ComponentActivity() {
                             },
                             style = MaterialTheme.typography.titleMedium,
                         )
+                        if (deviceSetupNeedsAttention) {
+                            Button(onClick = { destinationName = GatewayDestination.DEVICE_SETUP.name }) {
+                                Text("Manage device")
+                            }
+                        } else {
+                            TextButton(onClick = { destinationName = GatewayDestination.DEVICE_SETUP.name }) {
+                                Text("Manage device")
+                            }
+                        }
                         Text("Connection: ${if (isOnline()) "Online" else "Offline"}")
                         Text("Registration: ${when {
                             config?.credentialRevoked == true -> "CREDENTIAL REVOKED"
@@ -453,19 +467,6 @@ class MainActivity : ComponentActivity() {
                             details = "${counts[0]} candidates • ${counts[4]} need review • ${counts[6]} delivered",
                             action = "View event history",
                             onClick = { destinationName = GatewayDestination.EVENTS.name },
-                        )
-                    }
-                    item {
-                        NavigationCard(
-                            title = "Device setup",
-                            details = when {
-                                config?.environmentConflict == true -> "Environment recovery required"
-                                savedConfigurationUnverified -> "Configuration recovery required"
-                                config?.configured == true -> "Enrollment, assignment, and credential controls"
-                                else -> "Enroll and configure this gateway device"
-                            },
-                            action = "Manage device",
-                            onClick = { destinationName = GatewayDestination.DEVICE_SETUP.name },
                         )
                     }
                     item { Text("Latest activity", style = MaterialTheme.typography.titleLarge) }
