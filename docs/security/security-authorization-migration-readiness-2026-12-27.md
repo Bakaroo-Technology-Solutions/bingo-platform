@@ -152,7 +152,7 @@ required elevated privileges for the application test account.
 - Rehearse backup/restore with representative synthetic historical staff,
   role-request and immutable migration-evidence records.
 - Produce an authorized, sanitized live account mapping report; reconcile
-  V153/V158 review items with the business owner before rollout.
+  V153.1/V158 review items with the business owner before rollout.
 - Run the dedicated deployment-admin bootstrap integration test and review
   effective production CSP/CORS/TLS settings, secret handling and dependency
   advisories.
