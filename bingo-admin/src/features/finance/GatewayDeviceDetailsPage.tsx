@@ -8,7 +8,6 @@ import {
   CardContent,
   Chip,
   CircularProgress,
-  Divider,
   FormControl,
   FormControlLabel,
   FormLabel,
@@ -44,6 +43,40 @@ import { UnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import { formatDeviceDateTime } from "../../utils/ethiopianDateTime";
 
 type LifecycleAction = "suspend" | "activate" | "revoke";
+
+const lifecycleReasons: Record<LifecycleAction, readonly string[]> = {
+  suspend: [
+    "Security concern",
+    "Device reported lost or stolen",
+    "Maintenance or investigation",
+    "Authorization temporarily paused",
+    "Other",
+  ],
+  activate: [
+    "Device recovered",
+    "Maintenance completed",
+    "Security review cleared",
+    "Suspension no longer required",
+    "Other",
+  ],
+  revoke: [
+    "Device replaced",
+    "Device reported lost or stolen",
+    "Security compromise",
+    "Device permanently decommissioned",
+    "Duplicate registration",
+    "Other",
+  ],
+};
+
+const deviceSectionLinks = [
+  { id: "gateway-device-overview", label: "Overview" },
+  { id: "gateway-device-payment-activity", label: "Payment activity" },
+  { id: "gateway-device-alerts", label: "Operational alerts" },
+  { id: "gateway-device-assignment", label: "Receiving account and SIM assignment" },
+  { id: "gateway-device-lifecycle", label: "Device lifecycle" },
+  { id: "gateway-device-audit", label: "Audit history" },
+] as const;
 
 function isEligibleReceivingAccount(account: {
   active: boolean;
@@ -100,6 +133,7 @@ export function GatewayDeviceDetailsPage() {
   const [discardOpen, setDiscardOpen] = useState(false);
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   const [lifecycleReason, setLifecycleReason] = useState("");
+  const [lifecycleCustomReason, setLifecycleCustomReason] = useState("");
 
   const details = useQuery({
     queryKey: ["payment-gateway-device-details", deviceIdentifier],
@@ -186,11 +220,14 @@ export function GatewayDeviceDetailsPage() {
     mutationFn: (action: LifecycleAction) => updatePaymentGatewayDevice(
       deviceIdentifier,
       action,
-      lifecycleReason.trim(),
+      lifecycleReason === "Other"
+        ? `Other: ${lifecycleCustomReason.trim()}`
+        : lifecycleReason,
     ),
     onSuccess: async () => {
       setLifecycleAction(null);
       setLifecycleReason("");
+      setLifecycleCustomReason("");
       await invalidateDeviceData();
     },
   });
@@ -283,7 +320,7 @@ export function GatewayDeviceDetailsPage() {
 
   if (details.isPending) {
     return (
-      <AdminTablePage>
+      <AdminTablePage enabled={false}>
         <Stack spacing={2.5}>
           <AdminPageHeader title={t("Gateway Device Details")} />
           <Stack direction="row" spacing={1} alignItems="center" role="status">
@@ -298,7 +335,7 @@ export function GatewayDeviceDetailsPage() {
   if (!device) {
     const notFound = details.error instanceof ApiError && details.error.status === 404;
     return (
-      <AdminTablePage>
+      <AdminTablePage enabled={false}>
         <Stack spacing={2.5}>
           <AdminPageHeader title={t("Gateway Device Details")} />
           {details.error ? (
@@ -316,7 +353,7 @@ export function GatewayDeviceDetailsPage() {
   }
 
   return (
-    <AdminTablePage>
+    <AdminTablePage enabled={false}>
       <Stack spacing={2.5}>
         <Breadcrumbs aria-label={t("Breadcrumb")}>
           <Link component={RouterLink} to="/payment-gateways/overview">{t("Payment Gateways")}</Link>
@@ -358,103 +395,60 @@ export function GatewayDeviceDetailsPage() {
             color={device.paymentUploadStalled ? "error" : "default"} />
         </Box>
 
-        <Card variant="outlined">
-          <CardContent>
-            <Stack spacing={1}>
-              <Typography variant="h6">{t("Overview")}</Typography>
-              <InformationRow label={t("Device identifier")} value={device.deviceIdentifier} />
-              <Divider />
-              <InformationRow label={t("Device name")} value={device.displayName} />
-              <Divider />
-              <InformationRow label={t("Payment provider")} value={device.paymentProvider} />
-              <Divider />
-              <InformationRow
-                label={t("Receiving account")}
-                value={currentAccount
-                  ? `${currentAccount.accountHolderName} · ${currentAccount.maskedAccountNumber}`
-                  : device.receivingBankAccountId == null
-                    ? t("No receiving account")
-                    : `#${device.receivingBankAccountId} · ${t("Account details unavailable")}`}
-              />
-              <Divider />
-              <InformationRow label={t("SIM configuration")} value={device.receivingSubscriptionId == null
-                ? device.singleSimAuthorized ? t("Authorized single-SIM device") : t("SIM assignment unavailable")
-                : t("SIM subscription ID {{subscriptionId}}", { subscriptionId: device.receivingSubscriptionId })} />
-              <Divider />
-              <InformationRow label={t("Credential status")} value={t(device.credentialStatus)} />
-              <Divider />
-              <InformationRow label={t("Enrollment timestamp")} value={formatDeviceDateTime(device.registeredAt)} />
-              <Divider />
-              <InformationRow label={t("Last device heartbeat")} value={device.lastHeartbeatAt
-                ? formatDeviceDateTime(device.lastHeartbeatAt) : t("No heartbeat recorded")} />
-              <Divider />
-              <InformationRow label={t("Last successful payment event delivery")} value={device.lastSuccessfulEventDeliveryAt
-                ? formatDeviceDateTime(device.lastSuccessfulEventDeliveryAt) : t("No successful event delivery recorded")} />
-              <Divider />
-              <InformationRow label={t("Last successful synchronization")} value={t("Not tracked by the gateway")} />
-              <Divider />
-              <InformationRow label={t("Application version")} value={device.applicationVersion ?? t("Unknown")} />
-              <InformationRow label={t("Parser version")} value={device.reportedParserVersion ?? t("Unknown")} />
-            </Stack>
-          </CardContent>
-        </Card>
+        <Box component="nav" aria-label={t("Gateway device sections")}>
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            {deviceSectionLinks.map((section) => (
+              <Button key={section.id} href={`#${section.id}`} size="small" variant="outlined">
+                {t(section.label)}
+              </Button>
+            ))}
+          </Stack>
+        </Box>
 
-        <Card variant="outlined">
-          <CardContent>
-            <Stack spacing={2}>
-              <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1}>
-                <Box>
-                  <Typography variant="h6">{t("Payment activity")}</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {t("Counts are summarized by the backend; full payment history is not loaded here.")}
-                  </Typography>
-                </Box>
-                <Button component={RouterLink}
-                  to={`/payment-gateways/payments?deviceIdentifier=${encodeURIComponent(device.deviceIdentifier)}`}>
-                  {t("View received payments")}
-                </Button>
-              </Stack>
-              {details.data ? (
-                <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap={1.5}>
-                  {activityItems.map(([label, count]) => (
-                    <Card key={label} variant="outlined">
-                      <CardContent>
-                        <Typography variant="body2" color="text.secondary">{t(label)}</Typography>
-                        <Typography variant="h5" fontWeight={700}>{count.toLocaleString()}</Typography>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </Box>
-              ) : null}
-            </Stack>
-          </CardContent>
-        </Card>
-
-        <Card variant="outlined">
+        <Box sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", xl: "repeat(2, minmax(0, 1fr))" },
+          gap: 2,
+          alignItems: "start",
+        }}>
+        <Card id="gateway-device-overview" variant="outlined" sx={{ gridColumn: "1 / -1", scrollMarginTop: 2 }}>
           <CardContent>
             <Stack spacing={1.5}>
-              <Typography variant="h6">{t("Operational alerts")}</Typography>
-              {details.data?.alerts.length ? details.data.alerts.map((alert) => (
-                <Alert key={alert.id} severity={alert.alertType === "EXTENDED_OFFLINE" ? "error" : "warning"}>
-                  <Stack>
-                    <Typography>{t(alert.alertType)}</Typography>
-                    <Typography variant="caption">
-                      {t("First observed")}: {formatDeviceDateTime(alert.firstSeenAt)} · {t("Last observed")}: {formatDeviceDateTime(alert.lastSeenAt)}
-                    </Typography>
-                  </Stack>
-                </Alert>
-              )) : <Alert severity="info">{t("No active operational alerts are recorded for this device.")}</Alert>}
-              {device.smsPermissionAvailable === false ? (
-                <Alert severity="warning">{t("SMS permission is unavailable. The device must grant SMS access before payment messages can be observed.")}</Alert>
-              ) : null}
-              {device.paymentUploadStalled ? (
-                <Alert severity="error">{t("Payment event delivery is stalled while events remain queued.")}</Alert>
-              ) : null}
+              <Typography variant="h6">{t("Overview")}</Typography>
+              <Box sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
+                columnGap: 2,
+              }}>
+                <InformationRow label={t("Device identifier")} value={device.deviceIdentifier} />
+                <InformationRow label={t("Device name")} value={device.displayName} />
+                <InformationRow label={t("Payment provider")} value={device.paymentProvider} />
+                <InformationRow
+                  label={t("Receiving account")}
+                  value={currentAccount
+                    ? `${currentAccount.accountHolderName} · ${currentAccount.maskedAccountNumber}`
+                    : device.receivingBankAccountId == null
+                      ? t("No receiving account")
+                      : `#${device.receivingBankAccountId} · ${t("Account details unavailable")}`}
+                />
+                <InformationRow label={t("SIM configuration")} value={device.receivingSubscriptionId == null
+                  ? device.singleSimAuthorized ? t("Authorized single-SIM device") : t("SIM assignment unavailable")
+                  : t("SIM subscription ID {{subscriptionId}}", { subscriptionId: device.receivingSubscriptionId })} />
+                <InformationRow label={t("Credential status")} value={t(device.credentialStatus)} />
+                <InformationRow label={t("Enrollment timestamp")} value={formatDeviceDateTime(device.registeredAt)} />
+                <InformationRow label={t("Last device heartbeat")} value={device.lastHeartbeatAt
+                  ? formatDeviceDateTime(device.lastHeartbeatAt) : t("No heartbeat recorded")} />
+                <InformationRow label={t("Last successful payment event delivery")} value={device.lastSuccessfulEventDeliveryAt
+                  ? formatDeviceDateTime(device.lastSuccessfulEventDeliveryAt) : t("No successful event delivery recorded")} />
+                <InformationRow label={t("Last successful synchronization")} value={t("Not tracked by the gateway")} />
+                <InformationRow label={t("Application version")} value={device.applicationVersion ?? t("Unknown")} />
+                <InformationRow label={t("Parser version")} value={device.reportedParserVersion ?? t("Unknown")} />
+              </Box>
             </Stack>
           </CardContent>
         </Card>
 
-        <Card variant="outlined">
+        <Card id="gateway-device-assignment" variant="outlined" sx={{ gridColumn: "1 / -1", scrollMarginTop: 2 }}>
           <CardContent>
             <Stack spacing={2}>
               <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1}>
@@ -555,7 +549,62 @@ export function GatewayDeviceDetailsPage() {
           </CardContent>
         </Card>
 
-        <Card variant="outlined">
+        <Card id="gateway-device-payment-activity" variant="outlined" sx={{ gridColumn: "1 / -1", scrollMarginTop: 2 }}>
+          <CardContent>
+            <Stack spacing={2}>
+              <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" gap={1}>
+                <Box>
+                  <Typography variant="h6">{t("Payment activity")}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t("Counts are summarized by the backend; full payment history is not loaded here.")}
+                  </Typography>
+                </Box>
+                <Button component={RouterLink}
+                  to={`/payment-gateways/payments?deviceIdentifier=${encodeURIComponent(device.deviceIdentifier)}`}>
+                  {t("View received payments")}
+                </Button>
+              </Stack>
+              {details.data ? (
+                <Box display="grid" gridTemplateColumns="repeat(auto-fit, minmax(170px, 1fr))" gap={1.5}>
+                  {activityItems.map(([label, count]) => (
+                    <Card key={label} variant="outlined">
+                      <CardContent>
+                        <Typography variant="body2" color="text.secondary">{t(label)}</Typography>
+                        <Typography variant="h5" fontWeight={700}>{count.toLocaleString()}</Typography>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
+              ) : null}
+            </Stack>
+          </CardContent>
+        </Card>
+
+        <Card id="gateway-device-alerts" variant="outlined" sx={{ scrollMarginTop: 2 }}>
+          <CardContent>
+            <Stack spacing={1.5}>
+              <Typography variant="h6">{t("Operational alerts")}</Typography>
+              {details.data?.alerts.length ? details.data.alerts.map((alert) => (
+                <Alert key={alert.id} severity={alert.alertType === "EXTENDED_OFFLINE" ? "error" : "warning"}>
+                  <Stack>
+                    <Typography>{t(alert.alertType)}</Typography>
+                    <Typography variant="caption">
+                      {t("First observed")}: {formatDeviceDateTime(alert.firstSeenAt)} · {t("Last observed")}: {formatDeviceDateTime(alert.lastSeenAt)}
+                    </Typography>
+                  </Stack>
+                </Alert>
+              )) : <Alert severity="info">{t("No active operational alerts are recorded for this device.")}</Alert>}
+              {device.smsPermissionAvailable === false ? (
+                <Alert severity="warning">{t("SMS permission is unavailable. The device must grant SMS access before payment messages can be observed.")}</Alert>
+              ) : null}
+              {device.paymentUploadStalled ? (
+                <Alert severity="error">{t("Payment event delivery is stalled while events remain queued.")}</Alert>
+              ) : null}
+            </Stack>
+          </CardContent>
+        </Card>
+
+        <Card id="gateway-device-lifecycle" variant="outlined" sx={{ scrollMarginTop: 2 }}>
           <CardContent>
             <Stack spacing={1.5}>
               <Typography variant="h6">{t("Device lifecycle")}</Typography>
@@ -564,6 +613,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("suspend");
                   }}>{t("Suspend")}</Button>
               ) : device.deviceStatus === "DISABLED" ? (
@@ -571,6 +621,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("activate");
                   }}>{t("Activate")}</Button>
               ) : null}
@@ -579,6 +630,7 @@ export function GatewayDeviceDetailsPage() {
                   disabled={editingAssignment}
                   onClick={() => {
                     setLifecycleReason("");
+                    setLifecycleCustomReason("");
                     setLifecycleAction("revoke");
                   }}>{t("Revoke")}</Button>
               ) : <Alert severity="error">{t("This device has been revoked and cannot be reactivated.")}</Alert>}
@@ -595,7 +647,7 @@ export function GatewayDeviceDetailsPage() {
           </CardContent>
         </Card>
 
-        <Card variant="outlined">
+        <Card id="gateway-device-audit" variant="outlined" sx={{ gridColumn: "1 / -1", scrollMarginTop: 2 }}>
           <CardContent>
             <Stack spacing={1.5}>
               <Typography variant="h6">{t("Audit history")}</Typography>
@@ -637,6 +689,7 @@ export function GatewayDeviceDetailsPage() {
             </Stack>
           </CardContent>
         </Card>
+        </Box>
       </Stack>
 
       <ConfirmDialog
@@ -662,21 +715,44 @@ export function GatewayDeviceDetailsPage() {
         cancelLabel={t("Cancel")}
         destructive={lifecycleAction === "revoke"}
         confirming={lifecycle.isPending}
-        disableConfirm={!lifecycleReason.trim()}
+        disableConfirm={
+          !lifecycleReason
+          || (lifecycleReason === "Other" && !lifecycleCustomReason.trim())
+        }
         error={lifecycle.error ? getUserFacingErrorMessage(lifecycle.error) ?? t("Unable to update device status.") : undefined}
         content={(
-          <TextField
-            label={t("Reason for status change")}
-            value={lifecycleReason}
-            onChange={(event) => setLifecycleReason(event.target.value)}
-            required
-            multiline
-            inputProps={{ maxLength: 500 }}
-          />
+          <Stack spacing={2}>
+            <TextField
+              select
+              label={t("Reason for status change")}
+              value={lifecycleReason}
+              onChange={(event) => {
+                setLifecycleReason(event.target.value);
+                setLifecycleCustomReason("");
+              }}
+              required
+            >
+              <MenuItem value="" disabled>{t("Select a reason")}</MenuItem>
+              {(lifecycleAction ? lifecycleReasons[lifecycleAction] : []).map((reason) => (
+                <MenuItem key={reason} value={reason}>{t(reason)}</MenuItem>
+              ))}
+            </TextField>
+            {lifecycleReason === "Other" ? (
+              <TextField
+                label={t("Other reason (required)")}
+                value={lifecycleCustomReason}
+                onChange={(event) => setLifecycleCustomReason(event.target.value)}
+                required
+                multiline
+                inputProps={{ maxLength: 493 }}
+              />
+            ) : null}
+          </Stack>
         )}
         onCancel={() => {
           setLifecycleAction(null);
           setLifecycleReason("");
+          setLifecycleCustomReason("");
         }}
         onConfirm={() => {
           if (lifecycleAction) lifecycle.mutate(lifecycleAction);

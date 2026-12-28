@@ -210,19 +210,49 @@ describe("ReceivingAccountsPage", () => {
     expect(screen.queryByRole("option", { name: /CBE Birr/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /M-PESA/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /Telebirr/ }));
+    await user.click(screen.getByRole("combobox", { name: "Account type" }));
+    await user.click(screen.getByRole("option", { name: "Merchant" }));
     await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
     await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
-    await user.type(screen.getByRole("textbox", { name: "Audit reason" }), "QA setup");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Initial account setup" }));
     await user.click(screen.getByRole("button", { name: "Create receiving account" }));
 
     await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       paymentProviderCode: "TELEBIRR",
+      accountType: "Merchant",
       accountHolderName: "Sunset Bingo",
       accountIdentifier: "1234567890",
       currency: "ETB",
       playerDepositsEnabled: true,
       gatewayAssignmentEnabled: true,
-      reason: "QA setup",
+      reason: "Initial account setup",
+    })));
+  });
+
+  it("allows custom account type and audit reason values when Other is selected", async () => {
+    vi.mocked(paymentGatewayProviders).mockResolvedValue([
+      provider("TELEBIRR", "Telebirr", true, true, true, ["ETB"]),
+    ]);
+    vi.mocked(createReceivingAccount).mockResolvedValue(account);
+    renderPage("/payment-gateways/receiving-accounts/new", <ReceivingAccountCreatePage />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Payment provider" }));
+    await user.click(screen.getByRole("option", { name: /Telebirr/ }));
+    await user.click(screen.getByRole("combobox", { name: "Account type" }));
+    await user.click(screen.getByRole("option", { name: "Other (enter manually)" }));
+    await user.type(screen.getByRole("textbox", { name: "Custom account type" }), "Agent");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Other (enter manually)" }));
+    await user.type(screen.getByRole("textbox", { name: "Custom audit reason" }), "Approved by treasury for pilot");
+    await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
+    await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
+    await user.click(screen.getByRole("button", { name: "Create receiving account" }));
+
+    await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      accountType: "Agent",
+      reason: "Approved by treasury for pilot",
     })));
   });
 
@@ -251,7 +281,8 @@ describe("ReceivingAccountsPage", () => {
     await user.click(screen.getByRole("option", { name: /Telebirr/ }));
     await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
     await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
-    await user.type(screen.getByRole("textbox", { name: "Audit reason" }), "Prepare setup");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Initial account setup" }));
     await user.click(screen.getByRole("button", { name: "Create receiving account" }));
 
     await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
@@ -324,13 +355,14 @@ describe("ReceivingAccountsPage", () => {
     expect(await screen.findByText("****1234")).toBeInTheDocument();
     expect(screen.getByText("Initial setup")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Enable player deposits" }));
-    await user.type(screen.getByRole("textbox", { name: "Audit reason" }), "Pause while reviewing");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Operational change" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(updateReceivingAccount).toHaveBeenCalledWith(31, expect.objectContaining({
       expectedConfigurationVersion: 4,
       playerDepositsEnabled: false,
-      reason: "Pause while reviewing",
+      reason: "Operational change",
     })));
     expect(paymentGatewayEvents).toHaveBeenCalledWith(expect.objectContaining({
       receivingAccountId: 31,

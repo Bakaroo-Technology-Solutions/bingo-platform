@@ -318,8 +318,14 @@ describe("Payment Gateway device pages", () => {
     renderPage("/payment-gateways/devices/gateway%2Fqa-01");
 
     expect(await screen.findByRole("heading", { name: "QA Gateway" })).toBeInTheDocument();
+    expect(document.querySelector(".admin-table-page")).not.toBeInTheDocument();
     expect(screen.getByText("12", { selector: "h5" })).toBeInTheDocument();
     expect(screen.getByText("EXTENDED_OFFLINE")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Gateway device sections" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Receiving account and SIM assignment" }))
+      .toHaveAttribute("href", "#gateway-device-assignment");
+    expect(screen.getByRole("link", { name: "Audit history" }))
+      .toHaveAttribute("href", "#gateway-device-audit");
     expect(screen.getByRole("link", { name: "View received payments" }))
       .toHaveAttribute("href", "/payment-gateways/payments?deviceIdentifier=gateway%2Fqa-01");
   });
@@ -349,18 +355,41 @@ describe("Payment Gateway device pages", () => {
     });
   });
 
-  it("requires an audited reason before revoking a device", async () => {
+  it("requires a reason selection before revoking a device and audits the selected reason", async () => {
     const user = userEvent.setup();
     renderPage("/payment-gateways/devices/gateway%2Fqa-01");
 
     await user.click(await screen.findByRole("button", { name: "Revoke" }));
     const confirmButton = screen.getByRole("button", { name: "Confirm" });
     expect(confirmButton).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "Reason for status change" }), "Device replaced");
+    await user.click(screen.getByRole("combobox", { name: "Reason for status change" }));
+    await user.click(await screen.findByRole("option", { name: "Device replaced" }));
     await user.click(confirmButton);
 
     await waitFor(() => {
       expect(api.updateDevice).toHaveBeenCalledWith("gateway/qa-01", "revoke", "Device replaced");
+    });
+  });
+
+  it("requires details when the status-change reason is Other", async () => {
+    const user = userEvent.setup();
+    renderPage("/payment-gateways/devices/gateway%2Fqa-01");
+
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(screen.getByRole("combobox", { name: "Reason for status change" }));
+    await user.click(await screen.findByRole("option", { name: "Other" }));
+
+    const confirmButton = screen.getByRole("button", { name: "Confirm" });
+    expect(confirmButton).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Other reason (required)" }), "Legacy device retired");
+    await user.click(confirmButton);
+
+    await waitFor(() => {
+      expect(api.updateDevice).toHaveBeenCalledWith(
+        "gateway/qa-01",
+        "revoke",
+        "Other: Legacy device retired",
+      );
     });
   });
 
