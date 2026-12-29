@@ -104,6 +104,66 @@ suite contains broad fixture cleanup and `A00FlywayUpgradeRecoveryIntegrationTes
 calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
 `bingo_qa_test`. See [backend integration-test safeguards](../../bingo-backend/README.md).
 
+## First-time functional QA schema bootstrap
+
+The normal guarded backend launcher intentionally refuses a missing schema or
+pending migration. When the owner has explicitly authorized first-time creation
+of `bingo_qa_test`, use the separate guarded bootstrap from the normal
+interactive Windows user's PowerShell session:
+
+```powershell
+.\scripts\qa\Initialize-AndroidTestQaDatabase.ps1
+```
+
+This one-time procedure verifies that the MySQL80 service and its sole listener
+are the local `127.0.0.1:3306` instance, that `bingo_qa_maven_test` already
+exists, that `bingo_qa_test` does not exist, and that every existing schema is
+preserved. It verifies the configured `bingo_qa_test_runner` account before
+DDL; that account must already have only `USAGE ON *.*` and the existing
+`ALL PRIVILEGES ON bingo_qa_test.*` grant, with no roles, cross-schema access,
+or `GRANT OPTION`. It does not create or alter accounts or grants. The
+administrator password is requested only through masked `Read-Host`; the
+application password comes only from ignored `bingo-backend/.env.test` and is
+passed to child processes through process-scoped environment values.
+The bootstrap also checks MySQL's binary-log/trigger-creator compatibility
+before creation; it refuses a V27-incompatible server and never changes
+`log_bin_trust_function_creators` or any other server-wide setting.
+
+Only a missing `bingo_qa_test` is created, with `utf8mb4` /
+`utf8mb4_0900_ai_ci`. The procedure builds the checked-out backend with the
+already-installed JDK 25, runs Flyway against only the common and test
+migration locations with `clean` and schema creation disabled, and requires
+successful complete migration history plus a successful Hibernate
+`validate` startup. External notifications, financial simulation/posting,
+runtime identity reporting, and fixture bootstrap remain disabled. It does not
+start an HTTP listener or seed accounts. Run-specific local logs are retained
+under ignored `test-results/qa-runs/`; credential values are not written to
+logs or reports.
+
+If a prerequisite fails before `CREATE DATABASE`, no database change is made.
+If Flyway or Hibernate validation fails after creation, the new schema and all
+migration history are retained for diagnosis; the script does not clean,
+repair, drop, retry, or recreate it, and a second first-time invocation refuses
+the now-existing schema. Stop and follow an explicitly approved DBA recovery
+procedure rather than bypassing the normal launcher.
+
+After a successful first-time migration, provision/reuse the separately
+approved read-only verifier accounts and load their DPAPI-protected credentials
+in the same PowerShell process that will run the preflight and backend:
+
+```powershell
+.\scripts\qa\Initialize-LocalQaReadOnlyAccounts.ps1
+.\scripts\qa\Import-LocalQaReadOnlyCredentials.ps1
+.\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope Infrastructure -OutputFormat Both
+```
+
+Proceed to the normal guarded startup only when the infrastructure scope is
+`READY`; then use
+`.\scripts\qa\Start-AndroidTestBackend.ps1 -ProvisionAndroidTestFixtures`
+only if the ignored Player and Admin fixture files are present and the
+create-only synthetic fixture operation is authorized. Run a fresh readiness
+preflight after startup to establish current backend identity and health.
+
 ## Local preflight and read-only database verification
 
 Run the preflight before any local application interaction:

@@ -5,6 +5,20 @@ $script:qaRoot = $PSScriptRoot
 Import-Module (Join-Path $qaRoot 'LocalQaReadOnlyAccountProvisioning.psm1') -Force
 Import-Module (Join-Path $qaRoot 'AndroidTestBackendPolicy.psm1') -Force
 
+$freshSessionProbe = @"
+`$ErrorActionPreference = 'Stop'
+Import-Module '$(Join-Path $qaRoot 'LocalQaMySqlClient.psm1')' -Force
+Import-Module '$(Join-Path $qaRoot 'LocalQaReadOnlyAccountProvisioning.psm1')' -Force
+if ((Get-Command Invoke-LocalQaMySqlQuery -ErrorAction Stop).Source -ne 'LocalQaMySqlClient') { exit 41 }
+if ((Get-Command Invoke-LocalQaReadOnlyAccountProvisioning -ErrorAction Stop).Source -ne 'LocalQaReadOnlyAccountProvisioning') { exit 42 }
+"@
+$pwsh = Get-Command pwsh -ErrorAction Stop
+$null = & $pwsh.Source -NoLogo -NoProfile -Command $freshSessionProbe
+if ($LASTEXITCODE -ne 0) {
+    throw "Fresh PowerShell module integration failed with exit code $LASTEXITCODE."
+}
+Write-Host 'PASS: fresh-session MySQL client and provisioning module dependency.'
+
 function Assert-True {
     param([bool]$Condition, [Parameter(Mandatory)][string]$Message)
     if (-not $Condition) { throw $Message }
@@ -61,6 +75,7 @@ function New-ProvisioningFixture {
         QueryLog = [System.Collections.Generic.List[string]]::new()
     }
     $store = @{ credentials = [ordered]@{} }
+    $grantRowsProvider = ${function:Get-TestGrantRows}
 
     $queryInvoker = {
         param($Context, $Username, $Database, $Sql, $Password)
@@ -107,7 +122,7 @@ function New-ProvisioningFixture {
             }
         } elseif ($Sql -like "SHOW GRANTS FOR 'bingo_qa_*") {
             $grantee = [regex]::Match($Sql, "SHOW GRANTS FOR '([^']+)'@").Groups[1].Value
-            $output = @(Get-TestGrantRows -Context $Context -Username $grantee)
+            $output = @(& $grantRowsProvider -Context $Context -Username $grantee)
         } elseif ($Sql -eq 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()') {
             if ($Context.FailVerificationUsername -eq $Username) {
                 $exitCode = 1
@@ -118,7 +133,7 @@ function New-ProvisioningFixture {
                 $output = @("$Database`t$Username@127.0.0.1`tlocalhost`t3306`tNONE")
             }
         } elseif ($Sql -eq 'SHOW GRANTS FOR CURRENT_USER()') {
-            $output = @(Get-TestGrantRows -Context $Context -Username $Username)
+            $output = @(& $grantRowsProvider -Context $Context -Username $Username)
         } elseif ($Sql -eq 'SELECT COUNT(*) FROM flyway_schema_history') {
             $output = @('17')
         } else {
@@ -158,7 +173,12 @@ function New-ProvisioningFixture {
         if ($Context.FailStore) {
             throw "synthetic DPAPI failure $($Context.AdminPlaintext) $($Context.GeneratedPassword)"
         }
-        $Context.PersistedPlaintexts[$Lane] = ConvertTo-TestPlainText -Password $Password
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password)
+        try {
+            $Context.PersistedPlaintexts[$Lane] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+        }
         $CredentialStore.credentials[$Lane] = 'protected synthetic marker'
     }.GetNewClosure()
 

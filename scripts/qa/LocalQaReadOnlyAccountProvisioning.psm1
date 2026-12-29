@@ -1,5 +1,5 @@
 Set-StrictMode -Version Latest
-Import-Module (Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1') -ErrorAction Stop
 
 function ConvertTo-LocalQaProvisioningPlainText {
     param([Parameter(Mandatory)][securestring]$Password)
