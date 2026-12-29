@@ -99,7 +99,15 @@ class DeploymentAdminBootstrapServiceTest {
         when(jdbc.queryForObject(contains("select count(*) from staff_admin_initial_bootstrap"), eq(Long.class)))
                 .thenReturn(1L);
         when(jdbc.queryForList(contains("staff_admin_initial_bootstrap_targets")))
-                .thenReturn(List.of(Map.of("target_user_id", 48L, "target_email", "bootstrap@example.test")));
+                .thenReturn(List.of(Map.of(
+                        "target_user_id", 48L,
+                        "target_email", "bootstrap@example.test",
+                        "authorized_operator", "deployment-operator",
+                        "approving_operator", "independent-approver",
+                        "identity_verification_reference", "IDV-BOOT-48",
+                        "approval_reference", "CHG-BOOT-48",
+                        "system_admin_permissions_sha256", "a".repeat(64),
+                        "completed_at", java.sql.Timestamp.from(Instant.now()))));
         when(staffRoles.findById("SYSTEM_ADMIN")).thenReturn(Optional.of(new StaffRole(
                 "SYSTEM_ADMIN", "System Admin", "Full system administration", true,
                 StaffRoleTemplate.SYSTEM_ADMIN.permissions(), Instant.now())));
@@ -122,6 +130,33 @@ class DeploymentAdminBootstrapServiceTest {
                 .containsAll(StaffRoleTemplate.SYSTEM_ADMIN.permissions().stream().map(Enum::name).toList())
                 .containsAll(StaffRoleTemplate.CUSTOMER_SUPPORT.permissions().stream().map(Enum::name).toList());
         verify(users).saveAndFlush(target);
+    }
+
+    @Test
+    void completedBootstrapRejectsRecipientWithoutIndependentRecordedApprovalBeforeRepair() {
+        when(jdbc.queryForObject(contains("initialization_mode"), eq(String.class))).thenReturn("FRESH");
+        when(jdbc.queryForObject(contains("select count(*) from staff_admin_initial_bootstrap"), eq(Long.class)))
+                .thenReturn(1L);
+        when(jdbc.queryForList(contains("staff_admin_initial_bootstrap_targets")))
+                .thenReturn(List.of(Map.of(
+                        "target_user_id", 48L,
+                        "target_email", "bootstrap@example.test",
+                        "authorized_operator", "same-operator",
+                        "approving_operator", "same-operator",
+                        "identity_verification_reference", "IDV-BOOT-48",
+                        "approval_reference", "CHG-BOOT-48",
+                        "system_admin_permissions_sha256", "a".repeat(64),
+                        "completed_at", java.sql.Timestamp.from(Instant.now()))));
+        when(staffRoles.findById("SYSTEM_ADMIN")).thenReturn(Optional.of(new StaffRole(
+                "SYSTEM_ADMIN", "System Admin", "Full system administration", true,
+                StaffRoleTemplate.SYSTEM_ADMIN.permissions(), Instant.now())));
+
+        IllegalStateException failure = assertThrows(
+                IllegalStateException.class, service::reconcileInitialBootstrapAuthorization);
+
+        assertTrue(failure.getMessage().contains("independent operators"));
+        verify(users, never()).findByIdForUpdate(48L);
+        verify(users, never()).saveAndFlush(any(User.class));
     }
 
     @Test

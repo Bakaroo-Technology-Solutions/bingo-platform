@@ -75,7 +75,9 @@ public class DeploymentAdminBootstrapService {
         }
         staffIdentityBootstrap.requireSystemAdminTemplate();
         List<Map<String, Object>> recipients = jdbc.queryForList("""
-                select target_user_id, target_email
+                select target_user_id, target_email, authorized_operator, approving_operator,
+                       identity_verification_reference, approval_reference,
+                       system_admin_permissions_sha256, completed_at
                 from staff_admin_initial_bootstrap_targets
                 order by recipient_order
                 """);
@@ -90,6 +92,7 @@ public class DeploymentAdminBootstrapService {
             if (!(idValue instanceof Number id) || !(emailValue instanceof String recordedEmail)) {
                 throw new IllegalStateException("Initial administrator bootstrap recipient evidence is invalid.");
             }
+            validateRecipientApprovalEvidence(recipient);
             User target = users.findByIdForUpdate(id.longValue())
                     .orElseThrow(() -> new IllegalStateException(
                             "A recorded initial administrator account is missing."));
@@ -108,6 +111,38 @@ public class DeploymentAdminBootstrapService {
             requirePersistedSystemAdminAssignment(target);
         }
         return repaired;
+    }
+
+    private static void validateRecipientApprovalEvidence(Map<String, Object> recipient) {
+        String operator = requiredEvidenceText(recipient, "authorized_operator", 120);
+        String approver = requiredEvidenceText(recipient, "approving_operator", 120);
+        if (operator.equalsIgnoreCase(approver)) {
+            throw new IllegalStateException(
+                    "Initial administrator approval evidence does not contain independent operators.");
+        }
+        requiredEvidenceText(recipient, "identity_verification_reference", 128);
+        requiredEvidenceText(recipient, "approval_reference", 128);
+        String permissionFingerprint = requiredEvidenceText(recipient, "system_admin_permissions_sha256", 64);
+        if (!permissionFingerprint.matches("[a-f0-9]{64}")) {
+            throw new IllegalStateException("Initial administrator permission approval evidence is invalid.");
+        }
+        Object completedAt = recipient.get("completed_at");
+        if (!(completedAt instanceof java.util.Date) && !(completedAt instanceof Instant)) {
+            throw new IllegalStateException("Initial administrator approval completion evidence is invalid.");
+        }
+    }
+
+    private static String requiredEvidenceText(Map<String, Object> recipient, String key, int maximumLength) {
+        Object value = recipient.get(key);
+        if (!(value instanceof String text)) {
+            throw new IllegalStateException("Initial administrator bootstrap evidence is missing " + key + ".");
+        }
+        String normalized = text.trim();
+        if (normalized.isEmpty() || normalized.length() > maximumLength
+                || normalized.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalStateException("Initial administrator bootstrap evidence has invalid " + key + ".");
+        }
+        return normalized;
     }
 
     @Transactional
