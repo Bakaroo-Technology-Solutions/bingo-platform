@@ -407,9 +407,9 @@ function Test-ReadOnlyDatabase {
     $previousPassword = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
     $env:MYSQL_PWD = $password
     try {
-        $identityOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $identityOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT DATABASE(), CURRENT_USER(), @@hostname, @@port, CURRENT_ROLE()' 2>$null
+            --execute 'SELECT DATABASE(), CURRENT_USER(), @@hostname, @@port, CURRENT_ROLE()' 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($identityOutput).Count -ne 1) {
             Add-Result $Component 'FAIL' 'Read-only MySQL identity query failed.'
             return
@@ -425,9 +425,9 @@ function Test-ReadOnlyDatabase {
             return
         }
 
-        $grantOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $grantOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SHOW GRANTS FOR CURRENT_USER()' 2>$null
+            --execute 'SHOW GRANTS FOR CURRENT_USER()' 2>$null)
         if ($LASTEXITCODE -ne 0 -or -not $grantOutput) {
             Add-Result $Component 'FAIL' 'Could not verify the read-only database grants.'
             return
@@ -442,9 +442,9 @@ function Test-ReadOnlyDatabase {
             return
         }
 
-        $flywayOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $flywayOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank' 2>$null
+            --execute 'SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($flywayOutput).Count -eq 0) {
             Add-Result $Component 'FAIL' 'Read-only Flyway history query failed.'
             return

@@ -201,8 +201,13 @@ active defaults file, loopback listener, exact schemas, existing grants, and
 authenticated verifier identities. Administrator and existing-account
 passwords are requested only through masked `Read-Host -AsSecureString`
 prompts. The script creates only absent exact accounts with MySQL-generated
-passwords and the proposal's schema-scoped `SELECT` grant. It never resets an
-existing password or changes an existing account grant.
+passwords and the proposal's schema-scoped `SELECT` grant. It validates the
+generated result's exact `User` and `Host` fields and its password plus optional
+authentication-factor field, then DPAPI-protects the credential before issuing
+the grant. If protection, granting, or verification fails after account
+creation, the account and any protected credential are retained for inspection;
+the script never deletes/recreates the account, resets an existing password, or
+changes an existing account grant.
 
 The initializer uses the discovered `mysql.exe` with separate native argument
 values and supplies the masked password only in the client process environment,

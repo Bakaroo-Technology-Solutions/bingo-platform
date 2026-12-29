@@ -75,7 +75,7 @@ function Invoke-QaMysql([string]$Sql) {
     try {
         $rows = & $mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --skip-column-names --execute $Sql
         if ($LASTEXITCODE -ne 0) { throw 'Read-only QA MySQL query failed.' }
-        return @($rows | ForEach-Object { [string]$_ })
+        return ,@($rows | ForEach-Object { [string]$_ })
     } finally {
         Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
     }

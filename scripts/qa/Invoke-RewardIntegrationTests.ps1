@@ -93,9 +93,9 @@ try {
     $env:MYSQL_PWD = $readOnlyPassword
     try {
         $identityQuery = 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
-        $identityOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $identityOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
-            --execute $identityQuery 2>$null
+            --execute $identityQuery 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($identityOutput).Count -ne 1) {
             throw 'Read-only database preflight failed; refusing to start integration tests.'
         }
@@ -107,9 +107,9 @@ try {
             throw 'Authenticated read-only identity is not local to the exact Maven QA schema.'
         }
 
-        $grants = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $grants = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
-            --execute 'SHOW GRANTS FOR CURRENT_USER()' 2>$null
+            --execute 'SHOW GRANTS FOR CURRENT_USER()' 2>$null)
         if ($LASTEXITCODE -ne 0 -or -not $grants) {
             throw 'Could not verify the read-only Maven QA account grants.'
         }
@@ -118,9 +118,9 @@ try {
             -AuthenticatedHost ([regex]::Match($identity[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
             -CurrentRole $identity[4]
 
-        $historyRows = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+        $historyRows = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
-            --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type,script FROM flyway_schema_history ORDER BY installed_rank' 2>$null
+            --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type,script FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($historyRows).Count -eq 0) {
             throw 'Read-only full Flyway history query failed; refusing integration tests.'
         }
