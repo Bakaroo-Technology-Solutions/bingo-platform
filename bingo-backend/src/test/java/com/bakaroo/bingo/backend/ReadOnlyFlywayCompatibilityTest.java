@@ -10,12 +10,15 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ReadOnlyFlywayCompatibilityTest {
     @Test
     void validatesSourceChecksumsAndCurrentSchemaWithoutRunningMigrations() {
         String envPrefix = System.getProperty("bingo.qa.readonly.env-prefix");
         String expectedVersion = System.getProperty("bingo.qa.flyway.version");
+        assumeTrue(envPrefix != null && !envPrefix.isBlank(),
+                "Read-only Flyway compatibility validation runs only when explicitly enabled for an approved local QA identity.");
         if (!Objects.equals(envPrefix, "BINGO_QA_READONLY_MYSQL")
                 && !Objects.equals(envPrefix, "BINGO_QA_MAVEN_READONLY_MYSQL")) {
             throw new IllegalArgumentException("Only approved local read-only verification identities are supported.");

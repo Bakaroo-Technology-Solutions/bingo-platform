@@ -50,6 +50,7 @@ $pin = $null
 $adminPassword = $null
 $startedAt = (Get-Date).ToString('o')
 Import-Module $policyModule -Force
+Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
 
 function Read-EnvFile([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw 'The approved local .env.test file is missing.' }
@@ -407,6 +408,8 @@ try {
         isolatedDatabaseIdentity = $true
         activePlayerConfirmedBefore = ($accountBefore.matchingAccounts -eq 1 -and $accountBefore.status -eq 'ACTIVE' -and $accountBefore.hasPlayerRole)
         playerStatusUnchanged = ($accountBefore.status -eq $accountAfter.status -and $accountBefore.matchingAccounts -eq $accountAfter.matchingAccounts -and $accountBefore.hasPlayerRole -eq $accountAfter.hasPlayerRole)
+        playerApiRuntimeDestinationVerified = $false
+        playerWebSocketRuntimeDestinationVerified = $false
         businessTableCountsUnchanged = $businessTableCountsUnchanged
         roomStatesUnchanged = (($snapshotBefore.roomStates -join "`n") -eq ($snapshotAfter.roomStates -join "`n"))
         retainedSessionStatesUnchanged = (($oldSessionsBefore -join "`n") -eq ($oldSessionsAfter -join "`n"))
@@ -435,10 +438,23 @@ try {
             if ($dbSession) { $dbParts = $dbSession.Split('|'); if ($dbParts[1] -eq $uiRoomId -and $dbParts[3] -eq 'OPEN' -and [decimal]$dbParts[4] -eq $uiPrice -and $dbParts[5] -eq $uiCurrency) { $checks.displayedOpenSessionReconciled = $true } }
         }
     }
+    $runtimeDestinationMarker = @($testOutput | Where-Object {
+        $_ -ceq 'E2E_RUNTIME_DESTINATION|api=http://127.0.0.1:8080|websocket=ws://127.0.0.1:8080/ws'
+    }).Count -eq 1
+    $websocketConnectedMarker = @($testOutput | Where-Object {
+        $_ -ceq 'E2E_RUNTIME_WEBSOCKET_CONNECTED|ws=ws://127.0.0.1:8080/ws'
+    }).Count -eq 1
+    $checks.playerApiRuntimeDestinationVerified = $runtimeDestinationMarker -and
+        $processExit -eq 0 -and $checks.activePlayerConfirmedBefore -and
+        $checks.displayedRoomPriceReconciled
+    $checks.playerWebSocketRuntimeDestinationVerified = $runtimeDestinationMarker -and
+        $websocketConnectedMarker -and $processExit -eq 0
     $journeysVerified = $processExit -eq 0 -and $checks.businessTableCountsUnchanged -and
         $checks.retainedSessionStatesUnchanged -and $checks.retainedTicketRowsUnchanged -and
         $checks.testSessionReconciled -and $checks.noTestTicketInserted -and
         $checks.walletBalancesUnchanged -and $checks.playerStatusUnchanged -and
+        $checks.playerApiRuntimeDestinationVerified -and
+        $checks.playerWebSocketRuntimeDestinationVerified -and
         $checks.displayedRoomPriceReconciled -and $checks.displayedOpenSessionReconciled -and
         $checks.cardJourneyBlockedByFinancialSafety -and
         ($checks.liveGameJourneyCompleted -or $checks.liveGameBlockedByRuntime)
@@ -460,6 +476,9 @@ try {
             mysqlIdentity = $dbIdentity[1]
             mysqlPort = [int]$dbIdentity[2]
             backendPid = [int]$backend.processId
+            backendSourceCommit = [string]$backend.sourceCommit
+            backendSourceSha256 = [string]$backend.sourceSha256
+            playerRuntimeSourceSha256 = Get-LocalQaPlayerRuntimeSourceFingerprint -RepositoryRoot $repoRoot
             emulator = $PlayerSerial
             purchaseFlag = $false
         }

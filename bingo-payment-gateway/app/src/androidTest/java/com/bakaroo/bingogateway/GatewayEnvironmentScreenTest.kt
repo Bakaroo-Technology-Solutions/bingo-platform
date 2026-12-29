@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +35,12 @@ class GatewayEnvironmentScreenTest {
 
     @Test
     fun statusKeepsDeviceSetupActionWithStatusAndEventHistorySeparate() {
+        assertEquals("http://10.0.2.2:8080", GatewayEnvironment.backendBaseUrl)
         composeRule.onNodeWithText("Gateway status").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Diagnostics: ${GatewayEnvironment.backendHost} • app ${BuildConfig.VERSION_NAME}",
+            substring = true,
+        ).assertIsDisplayed()
         composeRule.onAllNodesWithText("Device setup").assertCountEquals(0)
         composeRule.onNodeWithTag("gateway-screen-list")
             .performScrollToNode(hasText("View event history"))

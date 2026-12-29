@@ -154,6 +154,9 @@ def main():
     if args.require_repo:
         for path in POLICIES:
             check((root/path).is_file(), f"repository policy/runner missing: {path}")
+        for path in ("scripts/qa/LocalQAReadinessPolicy.psm1",
+                     "scripts/qa/Test-LocalQAReadinessPolicy.ps1"):
+            check((root/path).is_file(), f"local QA readiness policy/test missing: {path}")
         check("QA_AGENTS_README.md" in read("docs/qa/README.md"),
               "documentation index: add link to QA_AGENTS_README.md")
         preflight = read(LOCAL_PREFLIGHT)
@@ -161,7 +164,9 @@ def main():
                        "bingo_qa_test", "bingo_qa_maven_test",
                        "com.bakaroo.bingogateway.local", "android-test",
                        "RequestedScope", "OutputFormat", "readiness.json",
-                       "FinancialScenarios", "Player ADB reverse policy",
+                       "remediation-report.md",
+                       "FinancialScenarios", "Get-LocalQaFunctionalDatabaseComponent",
+                       "Gateway Java runtime", "Player ADB reverse policy",
                        "Player runtime destination",
                        "Gateway runtime destination"):
             check(marker in preflight, f"local preflight: missing {marker}")

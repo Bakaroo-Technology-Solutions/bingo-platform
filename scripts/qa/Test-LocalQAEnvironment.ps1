@@ -14,6 +14,8 @@ Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $results = [System.Collections.Generic.List[object]]::new()
+Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
+$functionalDatabaseComponent = Get-LocalQaFunctionalDatabaseComponent
 $allowedHosts = @('localhost', '127.0.0.1', '::1')
 $runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
 $runId = $runBase
@@ -45,13 +47,7 @@ function Add-Result {
 
 function Test-ComponentsPass {
     param([Parameter(Mandatory)][string[]]$Components)
-    foreach ($component in $Components) {
-        $matching = @($results | Where-Object Component -CEQ $component)
-        if ($matching.Count -eq 0 -or @($matching | Where-Object Status -ne 'PASS').Count -gt 0) {
-            return $false
-        }
-    }
-    return $true
+    return Test-LocalQaComponentsPass -Results $results.ToArray() -Components $Components
 }
 
 function Invoke-ReadOnlyFlywayCompatibility {
@@ -533,6 +529,52 @@ function Test-Emulator {
     }
 }
 
+function Test-PlayerRuntimeDestinationEvidence {
+    param(
+        [Parameter(Mandatory)][string]$Serial,
+        [Parameter(Mandatory)][object]$BackendIdentity
+    )
+
+    $evidenceDirectory = Join-Path $repoRoot 'docs\qa\evidence\module-06a9'
+    if (-not (Test-Path -LiteralPath $evidenceDirectory -PathType Container)) {
+        return [pscustomobject]@{ Verified = $false; Detail = 'No guarded Player runtime evidence directory exists.' }
+    }
+    $sourceFingerprint = Get-LocalQaPlayerRuntimeSourceFingerprint -RepositoryRoot $repoRoot
+    foreach ($file in (Get-ChildItem -LiteralPath $evidenceDirectory -Filter 'QA_M06A9_*.json' -File |
+        Sort-Object LastWriteTimeUtc -Descending)) {
+        try {
+            $manifest = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            $startedAt = [DateTimeOffset]::Parse([string]$manifest.startedAt)
+            $age = [DateTimeOffset]::UtcNow - $startedAt.ToUniversalTime()
+            $isCurrent = $age -ge [TimeSpan]::Zero -and $age -le [TimeSpan]::FromHours(4)
+            $target = $manifest.target
+            $checks = $manifest.checks
+            if ($isCurrent -and $manifest.overall -in @('PASS', 'PARTIAL') -and
+                $target.emulator -ceq $Serial -and
+                [int]$target.backendPid -eq [int]$BackendIdentity.processId -and
+                [string]$target.backendSourceCommit -ceq [string]$BackendIdentity.sourceCommit -and
+                [string]$target.backendSourceSha256 -ceq [string]$BackendIdentity.sourceSha256 -and
+                [string]$target.playerRuntimeSourceSha256 -ceq $sourceFingerprint -and
+                [string]$target.playerApiBaseUrl -ceq 'http://127.0.0.1:8080' -and
+                [string]$target.playerWebSocketBaseUrl -ceq 'ws://127.0.0.1:8080/ws' -and
+                $checks.integrationTestPassed -eq $true -and
+                $checks.playerApiRuntimeDestinationVerified -eq $true -and
+                $checks.playerWebSocketRuntimeDestinationVerified -eq $true) {
+                return [pscustomobject]@{
+                    Verified = $true
+                    Detail = "Recent guarded Android runtime evidence $($manifest.runId) verified API, WebSocket, emulator, current backend PID, and source fingerprints."
+                }
+            }
+        } catch {
+            continue
+        }
+    }
+    return [pscustomobject]@{
+        Verified = $false
+        Detail = 'No recent guarded Android run proves API and WebSocket destinations for the selected emulator and current backend/source fingerprints.'
+    }
+}
+
 function Invoke-LocalQaLogin {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -616,6 +658,7 @@ $gatewayGradleText = Get-Content -LiteralPath $gatewayGradle -Raw
 $gatewayLocalFlavor = [regex]::Match($gatewayGradleText, '(?s)create\("local"\)\s*\{(?<body>.*?)\n\s*\}').Groups['body'].Value
 $androidTestConfigText = Get-Content -LiteralPath $androidTestConfig -Raw
 $startBackendText = Get-Content -LiteralPath $startBackendScript -Raw
+$verifiedBackendIdentity = $null
 
 if ($adminConfigText -match "http://localhost:8080" -and
     $playerLauncherText -match '10\.0\.2\.2' -and
@@ -649,15 +692,35 @@ if ($androidTestConfigText -match '(?m)^\s+show-components:\s*always\s*$' -and
 
 $nodeVersionPath = Join-Path $repoRoot '.node-version'
 $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
-if (-not (Test-Path -LiteralPath $nodeVersionPath -PathType Leaf) -or $null -eq $nodeCommand) {
+if (-not (Test-Path -LiteralPath $nodeVersionPath -PathType Leaf)) {
     Add-Result 'Node.js runtime' 'BLOCKED' 'Node.js or the repository-pinned .node-version file is unavailable.'
 } else {
     $requiredNodeVersion = (Get-Content -LiteralPath $nodeVersionPath -Raw).Trim()
-    $installedNodeVersion = (& $nodeCommand.Source --version 2>$null | Select-Object -First 1).TrimStart('v')
-    if ($installedNodeVersion -ceq $requiredNodeVersion) {
-        Add-Result 'Node.js runtime' 'PASS' "Node.js matches repository .node-version $requiredNodeVersion."
+    $nodeCandidates = [System.Collections.Generic.List[string]]::new()
+    if ($nodeCommand) { $nodeCandidates.Add($nodeCommand.Source) }
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $portableNode = Join-Path $env:LOCALAPPDATA "BingoToolchains\node-v$requiredNodeVersion-win-x64\node.exe"
+        if ((Test-Path -LiteralPath $portableNode -PathType Leaf) -and $portableNode -notin $nodeCandidates) {
+            $nodeCandidates.Add($portableNode)
+        }
+    }
+    $selectedNode = $null
+    $installedNodeVersion = ''
+    foreach ($candidate in $nodeCandidates) {
+        $candidateVersion = (& $candidate --version 2>$null | Select-Object -First 1).TrimStart('v')
+        if ($candidateVersion -ceq $requiredNodeVersion) {
+            $selectedNode = $candidate
+            $installedNodeVersion = $candidateVersion
+            break
+        }
+        if ([string]::IsNullOrWhiteSpace($installedNodeVersion)) {
+            $installedNodeVersion = $candidateVersion
+        }
+    }
+    if ($selectedNode) {
+        Add-Result 'Node.js runtime' 'PASS' "Node.js $installedNodeVersion matches .node-version via the selected executable $selectedNode."
     } else {
-        Add-Result 'Node.js runtime' 'BLOCKED' "Installed Node.js $installedNodeVersion does not match repository .node-version $requiredNodeVersion."
+        Add-Result 'Node.js runtime' 'BLOCKED' "No available Node.js executable matches repository .node-version $requiredNodeVersion; first discovered version was $installedNodeVersion."
     }
 }
 
@@ -674,20 +737,15 @@ if ($javaVersionOutput -match 'version "25(?:\.|")' -and
     Add-Result 'Backend JDK 25' 'BLOCKED' 'An installed JDK 25 and guarded process-scoped selection are required for the Spring Boot backend build.'
 }
 
-$jdk17Candidates = @(
-    Get-ChildItem -Path `
-        'C:\Program Files\Java\jdk-17*',
-        'C:\Program Files\Eclipse Adoptium\jdk-17*',
-        'C:\Program Files\Microsoft\jdk-17*',
-        'C:\Program Files\Amazon Corretto\jdk17*',
-        'C:\Program Files\Zulu\zulu-17*',
-        'C:\Program Files\BellSoft\LibericaJDK-17*' `
-        -Directory -ErrorAction SilentlyContinue
-)
-if ($jdk17Candidates.Count -gt 0) {
-    Add-Result 'Gateway JDK 17' 'PASS' 'A local JDK 17 installation is available for process-scoped Gateway Gradle builds.'
+$gatewayJavaMajor = if ($javaVersionOutput -match 'version "(?<major>\d+)') {
+    [int]$Matches.major
+} else { 0 }
+$gatewayJdkAvailable = $gatewayJavaMajor -in @(17, 25) -and
+    (Test-Path -LiteralPath (Join-Path $javaHomeCandidate 'bin\javac.exe') -PathType Leaf)
+if ($gatewayJdkAvailable) {
+    Add-Result 'Gateway Java runtime' 'PASS' "Payment Gateway Gradle runtime is JDK $gatewayJavaMajor; JDK 17 and validated JDK 25 are supported, with Java/Kotlin bytecode targets remaining 17."
 } else {
-    Add-Result 'Gateway JDK 17' 'BLOCKED' 'JDK 17 is not installed; Gateway Gradle builds require JDK 17. Installation needs approval.'
+    Add-Result 'Gateway Java runtime' 'BLOCKED' 'Payment Gateway Gradle requires a JDK 17 or validated JDK 25 selected for this process; set JAVA_HOME to a matching JDK.'
 }
 
 $flutterCommand = Get-Command flutter.bat -ErrorAction SilentlyContinue
@@ -784,13 +842,13 @@ $expectedFunctionalFlyway = if ($sourceFlywayVersions.Count -gt 0) {
     ($sourceFlywayVersions | Measure-Object -Maximum).Maximum
 } else { 0 }
 if (-not $databaseListenerVerified) {
-    Add-Result 'Functional QA DB isolation' 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
+    Add-Result $functionalDatabaseComponent 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
 } elseif ($expectedFunctionalFlyway -gt 0) {
-    Test-ReadOnlyDatabase -Component 'Functional QA DB isolation' `
+    Test-ReadOnlyDatabase -Component $functionalDatabaseComponent `
         -Prefix 'BINGO_QA_READONLY_MYSQL' -Schema 'bingo_qa_test' `
         -ExpectedFlyway $expectedFunctionalFlyway -SourceVersions $sourceFlywayVersions -Functional
 } else {
-    Add-Result 'Functional QA DB isolation' 'BLOCKED' 'Could not determine the current source Flyway version.'
+    Add-Result $functionalDatabaseComponent 'BLOCKED' 'Could not determine the current source Flyway version.'
 }
 
 $mavenEnv = Join-Path $backendRoot '.env.maven-test'
@@ -851,6 +909,7 @@ if ($backendListeners.Count -eq 0) {
         Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
         $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
         $backendIdentity = $backendVerification.Identity
+        $verifiedBackendIdentity = $backendIdentity
         if ($backendIdentity.mysqlUsername -notmatch '^[A-Za-z0-9_]+$' -or
             $backendIdentity.mysqlAuthenticatedIdentity -notmatch '^[A-Za-z0-9_]+@(localhost|127\.0\.0\.1)$') {
             throw 'Runtime MySQL identity is not local.'
@@ -861,10 +920,7 @@ if ($backendListeners.Count -eq 0) {
     }
 }
 
-if (Test-ComponentsPass -Components @(
-    'Backend runtime', 'Database listener binding', 'Functional DB isolation',
-    'Notification routing', 'QA health and bind policy'
-)) {
+if (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents)) {
     if (-not $accountConfigurationReady) {
         Add-Result 'Admin local login' 'BLOCKED' 'Authorized local Admin credentials are unavailable; no login attempt was sent.'
         Add-Result 'Player local login' 'BLOCKED' 'Authorized local Player credentials are unavailable; no login attempt was sent.'
@@ -992,7 +1048,7 @@ if ($null -eq $adb) {
 
         if (-not $selectedPlayer) {
             Add-Result 'Player local build' 'BLOCKED' 'No responsive Player emulator is available.'
-            Add-Result 'Player runtime destination' 'BLOCKED' 'Player API/WebSocket destination is not verified from an installed local build.'
+            Add-Result 'Player runtime destination' 'BLOCKED' 'No responsive Player emulator is available for run-specific API/WebSocket runtime verification.'
         } else {
             $player = Test-Emulator -Adb $adb.Source -Serial $selectedPlayer.Serial -Package 'com.bakaroo.bingo_app'
             if (-not $player.Healthy) {
@@ -1002,99 +1058,64 @@ if ($null -eq $adb) {
             } else {
                 Add-Result 'Player local build' 'PASS' 'Expected debuggable Player package is present on a responsive explicit emulator; package identity does not prove its backend destination.'
             }
-            Add-Result 'Player runtime destination' 'BLOCKED' 'The installed Player API and WebSocket destinations have not been verified from actual local runtime traffic.'
+            if ($verifiedBackendIdentity) {
+                $playerRuntimeEvidence = Test-PlayerRuntimeDestinationEvidence `
+                    -Serial $selectedPlayer.Serial -BackendIdentity $verifiedBackendIdentity
+            } else {
+                $playerRuntimeEvidence = [pscustomobject]@{
+                    Verified = $false
+                    Detail = 'Current guarded backend identity is unavailable; no prior Player evidence can prove the destination.'
+                }
+            }
+            $playerRuntimeStatus = if ($playerRuntimeEvidence.Verified) { 'PASS' } else { 'BLOCKED' }
+            Add-Result 'Player runtime destination' $playerRuntimeStatus $playerRuntimeEvidence.Detail
         }
 
         if (-not $selectedGateway) {
             Add-Result 'Gateway localDebug build' 'BLOCKED' 'No separate responsive Gateway emulator is available.'
-            Add-Result 'Gateway runtime destination' 'BLOCKED' 'Gateway backend destination is not verified from an installed localDebug runtime.'
+            Add-Result 'Gateway runtime destination' 'BLOCKED' 'No responsive Gateway runtime is available for destination verification.'
         } else {
             $gateway = Test-Emulator -Adb $adb.Source -Serial $selectedGateway.Serial `
                 -Package 'com.bakaroo.bingogateway.local' -Gateway
             if (-not $gateway.Healthy -or -not $gateway.PackageInstalled) {
                 Add-Result 'Gateway localDebug build' 'BLOCKED' $gateway.Detail
+                Add-Result 'Gateway runtime destination' 'BLOCKED' 'No responsive installed localDebug Gateway runtime is available for destination verification.'
             } else {
-                Add-Result 'Gateway localDebug build' 'PASS' 'Local package is installed and debuggable; compiled backend destination is not inferred from package identity.'
+                $gatewayActivity = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
+                    -Arguments @('shell', 'dumpsys', 'activity', 'activities')
+                $gatewayForeground = $gatewayActivity.ExitCode -eq 0 -and
+                    ($gatewayActivity.Output -join "`n") -match 'mResumedActivity.*com\.bakaroo\.bingogateway\.local'
+                if ($gatewayForeground) {
+                    $uiDumpPath = "/sdcard/qa-gateway-runtime-$runId.xml"
+                    $dumpResult = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
+                        -Arguments @('shell', 'uiautomator', 'dump', $uiDumpPath)
+                    $dumpContent = if ($dumpResult.ExitCode -eq 0) {
+                        Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
+                            -Arguments @('shell', 'cat', $uiDumpPath)
+                    } else { $null }
+                    $null = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
+                        -Arguments @('shell', 'rm', '-f', $uiDumpPath)
+                    $gatewayRuntimeTargetVerified = $dumpContent -and $dumpContent.ExitCode -eq 0 -and
+                        ($dumpContent.Output -join "`n") -match '10\.0\.2\.2'
+                } else {
+                    $gatewayRuntimeTargetVerified = $false
+                }
+                Add-Result 'Gateway localDebug build' 'PASS' 'Expected local-debug package is installed on the selected responsive emulator.'
+                if ($gatewayRuntimeTargetVerified) {
+                    Add-Result 'Gateway runtime destination' 'PASS' 'Foreground localDebug Gateway UI exposes the actual runtime backend host 10.0.2.2.'
+                } else {
+                    Add-Result 'Gateway runtime destination' 'BLOCKED' 'The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host.'
+                }
             }
-            Add-Result 'Gateway runtime destination' 'BLOCKED' 'Gateway localDebug API destination has not been verified from actual local runtime traffic.'
         }
     }
 }
 
 Add-Result 'Financial posting approval' 'BLOCKED' 'Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled.'
 Add-Result 'Local candidate SMS simulation' 'BLOCKED' 'No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured.'
-Add-Result 'External provider simulator' 'BLOCKED' 'No authorized local provider settlement simulator is configured; do not contact an external payment provider.'
-
-function Get-RequiredStatus {
-    param([Parameter(Mandatory)][string[]]$Components)
-    $componentResults = @(
-        foreach ($component in $Components) {
-            $matching = @($results | Where-Object Component -CEQ $component)
-            if ($matching.Count -eq 0) {
-                [pscustomobject]@{ Component = $component; Status = 'BLOCKED'; Detail = 'No readiness evidence was produced.' }
-            } else {
-                $matching
-            }
-        }
-    )
-    $status = if (@($componentResults | Where-Object Status -eq 'FAIL').Count -gt 0) {
-        'FAIL'
-    } elseif (@($componentResults | Where-Object Status -ne 'PASS').Count -gt 0) {
-        'BLOCKED'
-    } else {
-        'READY'
-    }
-    return [pscustomobject]@{
-        Status = $status
-        RequiredComponents = @($Components)
-        Unresolved = @($componentResults | Where-Object Status -ne 'PASS')
-    }
-}
-
-$componentReadiness = [ordered]@{
-    Infrastructure = Get-RequiredStatus -Components @(
-        'Node.js runtime', 'Backend JDK 25', 'Gateway JDK 17', 'Flutter Android toolchain', 'Android SDK components',
-        'Database listener binding', 'Functional DB isolation', 'Maven DB isolation', 'QA health and bind policy'
-    )
-    Backend = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation',
-        'Notification routing', 'QA health and bind policy'
-    )
-    Admin = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Admin', 'Admin local login'
-    )
-    Website = Get-RequiredStatus -Components @('Website')
-    Player = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Player emulator readiness',
-        'Flutter Android toolchain', 'Android SDK components', 'Local client configuration',
-        'Player ADB reverse policy', 'Player local build', 'Player local login'
-    )
-    Gateway = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Gateway emulator readiness',
-        'Gateway JDK 17', 'Local client configuration', 'Gateway localDebug build'
-    )
-    FinancialScenarios = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation'
-    )
-    FinancialPostingScenarios = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Financial posting approval'
-    )
-    ExternalProviderScenarios = Get-RequiredStatus -Components @(
-        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Local candidate SMS simulation',
-        'External provider simulator'
-    )
-}
-$componentReadiness.FullPlatformAcceptance = Get-RequiredStatus -Components @(
-    'Node.js runtime', 'Backend JDK 25', 'Gateway JDK 17', 'Flutter Android toolchain', 'Android SDK components',
-    'Database listener binding', 'Functional DB isolation', 'Maven DB isolation', 'Backend runtime', 'Notification routing',
-    'QA health and bind policy',
-    'Admin', 'Admin local login', 'Website', 'Android emulator allocation',
-    'Player emulator readiness', 'Gateway emulator readiness',
-    'Player ADB reverse policy',
-    'Player local build', 'Player runtime destination', 'Player local login',
-    'Gateway localDebug build', 'Gateway runtime destination',
-    'Financial posting approval', 'Local candidate SMS simulation', 'External provider simulator'
-)
+$null = Add-Result 'External provider simulator' 'BLOCKED' 'No authorized local provider settlement simulator is configured; do not contact an external payment provider.'
+$readiness = Get-LocalQaReadiness -Results $results.ToArray()
+$componentReadiness = $readiness.Scopes
 $requestedReadiness = $componentReadiness[$RequestedScope]
 $unresolved = @(
     foreach ($readiness in $componentReadiness.GetEnumerator()) {
@@ -1109,8 +1130,6 @@ $unresolved = @(
     }
 )
 $approvalsRequired = @(
-    'Approval required to install Node.js 22.23.4 from https://nodejs.org/dist/v22.23.4/ if the repository-pinned version remains unavailable; select it per process/project, not globally.',
-    'Approval required to install an isolated JDK 17 from https://adoptium.net/temurin/releases/?version=17 for the Payment Gateway Gradle build; select it per process, not globally.',
     'Approval required to install a stable Android API 36 emulator image from the official Android SDK if existing emulators remain unresponsive and an API 36 AVD is needed.',
     'DBA approval required to set the local MySQL [mysqld] bind-address to 127.0.0.1 and perform a controlled restart; current 3306 listener is wildcard (::), so database checks are withheld.',
     'Obtain DBA approval before provisioning or changing any local read-only database account/grant.',
@@ -1121,6 +1140,7 @@ $readinessReport = [ordered]@{
     runId = $runId
     requestedScope = $RequestedScope
     requestedScopeStatus = $requestedReadiness.Status
+    remediationReportPath = Join-Path $runDirectory 'remediation-report.md'
     deviceAllocation = [ordered]@{
         playerSerial = $selectedPlayerSerial
         gatewaySerial = $selectedGatewaySerial
@@ -1139,10 +1159,41 @@ if ([string]::IsNullOrWhiteSpace($reportParent)) {
 if (Test-Path -LiteralPath $ReportPath) {
     throw "Refusing to overwrite existing readiness evidence: $ReportPath"
 }
+if (Test-Path -LiteralPath $readinessReport.remediationReportPath) {
+    throw "Refusing to overwrite existing remediation evidence: $($readinessReport.remediationReportPath)"
+}
 if (-not (Test-Path -LiteralPath $reportParent -PathType Container)) {
     New-Item -ItemType Directory -Path $reportParent -Force | Out-Null
 }
 $jsonReport = $readinessReport | ConvertTo-Json -Depth 10
+$remediationLines = [System.Collections.Generic.List[string]]::new()
+$remediationLines.Add('# Local QA Readiness and Remediation Report')
+$remediationLines.Add('')
+$remediationLines.Add("- Generated: $($readinessReport.generatedAt)")
+$remediationLines.Add("- Run: $runId")
+$remediationLines.Add("- Requested scope: $RequestedScope — $($requestedReadiness.Status)")
+$remediationLines.Add('')
+$remediationLines.Add('## Scope outcomes')
+foreach ($scope in $componentReadiness.GetEnumerator()) {
+    $remediationLines.Add("- **$($scope.Key): $($scope.Value.Status)**")
+}
+$remediationLines.Add('')
+$remediationLines.Add('## Observed results')
+foreach ($result in $results) {
+    $remediationLines.Add("- **$($result.Status)** — $($result.Component): $($result.Detail)")
+}
+$remediationLines.Add('')
+$remediationLines.Add('## Required approvals and unresolved gates')
+foreach ($approval in $approvalsRequired) {
+    $remediationLines.Add("- $approval")
+}
+$remediationLines.Add('')
+$remediationLines.Add('No result is promoted from static configuration to runtime acceptance. Blocked database checks were not attempted, and no schema, grant, or service configuration was changed by this preflight.')
+[System.IO.File]::WriteAllText(
+    [System.IO.Path]::GetFullPath($readinessReport.remediationReportPath),
+    ($remediationLines -join [Environment]::NewLine) + [Environment]::NewLine,
+    [System.Text.UTF8Encoding]::new($false)
+)
 [System.IO.File]::WriteAllText(
     [System.IO.Path]::GetFullPath($ReportPath),
     $jsonReport + [Environment]::NewLine,

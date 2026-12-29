@@ -114,6 +114,25 @@ The script writes a new run-specific `readiness.json` under
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
 visible in the report. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
+Player and Gateway scopes also require runtime destination evidence: Player
+needs a current guarded Android integration run that confirms the loaded API
+and WebSocket destinations, and Gateway needs the foreground local-debug app's
+runtime diagnostics to show its local emulator host. A package name or static
+build configuration alone does not satisfy either runtime gate.
+
+The Website does not depend on database readiness. Validate it independently
+with the repository-pinned Node.js executable, then start only on loopback:
+
+```powershell
+npm run check
+npm run build
+npm run dev -- --host 127.0.0.1 --port 4321
+```
+
+The Payment Gateway localDebug Gradle runtime accepts JDK 17 or JDK 25 after
+the localDebug unit tests, lint, and APK assembly have passed. Java source and
+target compatibility and the Kotlin JVM target remain 17; CI's broader matrix
+continues to use JDK 17.
 
 Database verification requires dedicated process-scoped
 `BINGO_QA_READONLY_MYSQL_*` and `BINGO_QA_MAVEN_READONLY_MYSQL_*` variables.
