@@ -18,6 +18,16 @@ AGENTS = {
 }
 SHARED = ".github/instructions/qa-common.instructions.md"
 GUIDE = "docs/qa/QA_AGENTS_README.md"
+LOCAL_PREFLIGHT = "scripts/qa/Test-LocalQAEnvironment.ps1"
+LOCAL_AGENT_MARKER = "Local-only application testing"
+BLOCKED_APPLICATION_HOSTS = (
+    "admin.test.bingo.bakaroo.com",
+    "test.bingo.bakaroo.com",
+    "api.test.bingo.bakaroo.com",
+    "admin.bingo.bakaroo.com",
+    "api.bingo.bakaroo.com",
+    "bingo.bakaroo.com",
+)
 POLICIES = [
     "docs/qa/README.md", "docs/qa/platform-e2e-runbook.md",
     "docs/qa/platform-e2e-scenario-matrix.md",
@@ -25,6 +35,7 @@ POLICIES = [
     "docs/qa/qa-blockers-and-approvals.md", "docs/qa/financial-reconciliation.md",
     "docs/qa/test-data-registry.md", ".github/BRANCH-AND-DEPLOYMENT-POLICY.md",
     "scripts/qa/Start-AndroidTestBackend.ps1",
+    LOCAL_PREFLIGHT,
 ]
 
 def frontmatter(source):
@@ -98,6 +109,12 @@ def main():
             for marker in (SHARED, "RUN_DIR", "checkpoint.json"):
                 check(marker in body, f"{path}: missing {marker}")
             check(len(body.splitlines()) >= 35, f"{path}: incomplete agent body")
+            check(LOCAL_AGENT_MARKER in body,
+                  f"{path}: missing local-only application policy")
+            check("Test-LocalQAEnvironment.ps1" in body,
+                  f"{path}: missing local QA preflight reference")
+            check(re.search(r"fall\s+back", body, re.IGNORECASE) is not None,
+                  f"{path}: must explicitly prohibit remote fallback")
             if stem == "qa-orchestrator":
                 for specialist in set(AGENTS.values()) - {name}:
                     check(specialist in body, f"{path}: orchestration missing {specialist}")
@@ -109,16 +126,29 @@ def main():
               "shared instructions: missing description/applyTo")
         for marker in POLICIES + ["bingo_qa_maven_test", "bingo_qa_test",
                                   "BLOCKED", "NOT_EXECUTED", "RUN_DIR", "checkpoint.json",
-                                  "untrusted evidence", "separately provisioned"]:
+                                  "untrusted evidence", "separately provisioned",
+                                  "Local-only application policy",
+                                  "http://localhost:5173", "http://127.0.0.1:8080",
+                                  "http://localhost:4321", "http://10.0.2.2:8080",
+                                  "android-test", "localDebug", "fall back"]:
             check(marker in shared, f"shared instructions: missing {marker}")
+        for host in BLOCKED_APPLICATION_HOSTS:
+            check(host in shared, f"shared instructions: missing prohibited host {host}")
     except Exception as exc:
         errors.append(f"{SHARED}: {exc}")
     general = read(".github/copilot-instructions.md")
     check(SHARED in general, "repository-wide instructions: missing shared QA reference")
+    check("QA application testing is local-only" in general,
+          "repository-wide instructions: missing local-only QA policy")
     guide = read(GUIDE)
     for marker in ("Sequential execution", "Delegated execution", "@playwright/mcp",
-                   "@mobilenext/mobile-mcp", "checkpoint.json", "--require-repo"):
+                   "@mobilenext/mobile-mcp", "checkpoint.json", "--require-repo",
+                   "Local-only application architecture", "Local startup sequence",
+                   "Emulator allocation and troubleshooting", "Test-LocalQAEnvironment.ps1",
+                   "com.bakaroo.bingogateway.local", "bingo_qa_test"):
         check(marker in guide, f"guide: missing {marker}")
+    for host in BLOCKED_APPLICATION_HOSTS:
+        check(host in guide, f"guide: missing prohibited host {host}")
     for name in AGENTS.values():
         check(name in guide, f"guide: missing {name}")
     if args.require_repo:
@@ -126,11 +156,16 @@ def main():
             check((root/path).is_file(), f"repository policy/runner missing: {path}")
         check("QA_AGENTS_README.md" in read("docs/qa/README.md"),
               "documentation index: add link to QA_AGENTS_README.md")
+        preflight = read(LOCAL_PREFLIGHT)
+        for marker in ("PASS", "FAIL", "BLOCKED", "10.0.2.2:8080",
+                       "bingo_qa_test", "bingo_qa_maven_test",
+                       "com.bakaroo.bingogateway.local", "android-test"):
+            check(marker in preflight, f"local preflight: missing {marker}")
     if errors:
         for message in errors:
             print("FAIL:", message, file=sys.stderr)
         return 1
-    print("PASS: 11 QA agents, shared policy, repository instructions, QA guide"
+    print("PASS: 11 QA agents, local-only policy, repository instructions, QA guide"
           + (", and repository references." if args.require_repo else "."))
     print("Structural checks only; local MCP connectivity and actual QA are not validated.")
     return 0

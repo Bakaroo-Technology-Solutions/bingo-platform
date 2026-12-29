@@ -10,6 +10,11 @@ These rules do not make every development task an independent QA run.
   component tests. Follow component READMEs and existing project conventions.
 - Read docs/README.md, docs/qa/README.md and the applicable existing runbooks,
   configuration and branch policy before changing or running workflows.
+- QA application testing is local-only. Use verified loopback services and
+  local Android emulators; never access remote SIT, UAT, staging, shared QA, or
+  production application endpoints, and never fall back to them when a local
+  target is unavailable. Use local simulators/mocks for external integrations
+  or mark the affected scenario BLOCKED.
 - Never expose secrets, real customer data, signing keys or raw financial
   evidence. Keep credentials in approved ignored local files or secret stores.
   Use authorized test accounts only. Do not run production operations.

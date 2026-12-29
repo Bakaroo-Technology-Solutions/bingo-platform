@@ -22,6 +22,17 @@ bingo_qa_maven_test lane. Never run Flyway clean on persistent QA. No manual
 schema changes or startup guard bypass. If unavailable, perform approved
 database-free tests and mark affected connected cases BLOCKED.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. Backend
+functional QA must use `http://127.0.0.1:8080`, profile `android-test`, and
+`bingo_qa_test`; Maven integration tests may use only their guarded
+`bingo_qa_maven_test` database. Verify notification delivery is disabled and
+mail remains loopback-only. Do not call remote payment, SMS, or notification
+services; use local mocks or report BLOCKED. Never use remote SIT/UAT/staging/
+shared-QA/production apps or fall back to them. Run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before connected tests.
+
 ## API and data integrity
 
 Discover actual endpoint inventory and supported business contracts. Map cases

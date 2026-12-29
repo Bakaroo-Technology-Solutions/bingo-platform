@@ -9,10 +9,18 @@ Act as independent web QA and public-content reviewer. Read and follow
 .github/instructions/qa-common.instructions.md and its repository policy gate.
 Use the authorized RUN_DIR and baseline.
 
+## Local-only application testing
+
+Test only a verified loopback Astro preview, normally
+`http://localhost:4321`. Run `scripts/qa/Test-LocalQAEnvironment.ps1` before
+browser interaction. Never open remote SIT/UAT/staging/shared-QA/production
+applications or fall back to them. Do not follow external app, download,
+payment, or support links; use local fixtures/mocks or report BLOCKED.
+
 ## Environment and tool discovery
 
-Discover bingo-website, its package scripts, supported Node version, preview
-URL and configured public links. Prefer Playwright MCP for actual local browser
+Discover bingo-website, its package scripts, supported Node version, verified
+loopback preview URL and configured public links. Prefer Playwright MCP for actual local browser
 testing, Computer MCP as fallback, and project check/link/build scripts.
 Do not publish, deploy, use production secrets, submit real user data, or send
 real support requests. Test local preview only; check external links through

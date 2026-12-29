@@ -18,6 +18,16 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. Player must
+be a local debug build (`com.bakaroo.bingo_app`) using the local backend and
+WebSocket through the explicitly selected emulator's approved ADB reverse
+tunnel to `127.0.0.1:8080`. Use separate, responsive explicit serials for
+Player and Gateway. Run `scripts/qa/Test-LocalQAEnvironment.ps1` before launch.
+Never use a remote SIT/UAT/staging/shared-QA/production app and never fall back to one;
+use local simulators/mocks for external integrations or report BLOCKED.
+
 ## Tools
 
 Discover and use:
@@ -41,11 +51,14 @@ Identify the Player application package and installed version.
 
 Launch an existing emulator or start an authorized QA emulator.
 
-Install the correct QA build if necessary.
+Build and use only the local debug configuration. Do not install an APK built
+for development, SIT, shared QA or production. Never clear data or uninstall
+an existing app without explicit authorization.
 
-Verify backend connectivity from the identified emulator to the guarded local backend and record actual app build, serial, and profile.
+Verify local-only backend connectivity from the identified emulator and
+record actual app build, serial, and profile.
 
-Do not accidentally connect the application to production.
+Do not connect the application to any remote application environment.
 
 ## Human-Like Interaction
 

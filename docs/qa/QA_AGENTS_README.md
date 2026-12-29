@@ -1,29 +1,18 @@
-# Sunset Bingo — AI QA agent guide (v2)
+# Sunset Bingo — AI QA agent guide (v3)
 
 Eleven GitHub Copilot custom agents with guarded, independent QA standards,
 aligned with the repository's existing QA runbooks and evidence conventions.
-This package was prepared against the reviewed functional-review configuration
-(commit b6ccd94); verify current repository policies before executing.
+All application testing is local-only; verify current local targets and guards
+before executing.
 
-## Installation (Windows)
+## Repository use (Windows)
 
-Extract the archive into a temporary directory. Merge its .github, docs and
-scripts folders into D:\GitHub\bingo-platform. Review filename collisions
-before replacing the seven previous QA agent files and shared QA instructions.
-If a file has been locally customized, merge those changes rather than
-discarding them. If .github/copilot-instructions.md now exists, merge its
-existing contents with the supplied repository-wide guidance. Preserve all
-other agents, workflows, branch policy, existing documentation and root README.
-
-The archive puts this guide directly at docs/qa/QA_AGENTS_README.md. Add this
-line to the existing docs/qa/README.md under Current guidance (do not replace
-that index or the root README):
-
-    - [AI QA agents setup and execution guide](QA_AGENTS_README.md)
-
-The package contains no runtime MCP configuration with credentials, no
-applications, test fixtures, or historical reports. No GitHub changes are
-made by extraction.
+This guide and the eleven files under `.github/agents/` are maintained in this
+repository. Read the current shared instructions and run the local preflight;
+do not install an archived agent package or replace repository MCP, workflow,
+branch-policy, or QA evidence files. Keep runtime MCP configuration and all
+credentials in approved ignored local files or secret stores. The existing
+`docs/qa/README.md` index links to this guide.
 
 ## Agent inventory
 
@@ -86,8 +75,8 @@ in Git and do not grant unrestricted automatic approval.
 
 | Tool | Recommended use |
 | --- | --- |
-| Playwright MCP | Admin/website browser UI, console and network |
-| Mobile MCP | Player/Gateway emulator UI and accessibility |
+| Playwright MCP | Local Admin/website browser UI, console and network |
+| Mobile MCP | Local Player/Gateway emulator UI and accessibility |
 | Computer MCP | Desktop/screenshots and native UI fallback |
 | GitHub MCP | Read repository/CI metadata, authorized writes only |
 | ADB | Explicit emulator serial, logcat and synthetic SMS simulation |
@@ -95,7 +84,7 @@ in Git and do not grant unrestricted automatic approval.
 | MySQL CLI | Dedicated read-only verification account |
 | Terminal, source search, Git | Guarded scripts, inspection, reports |
 | Flutter, Maven, Gradle, Node | Existing component tests/build checks |
-| k6/JMeter or existing harness | Approved separate load environment only |
+| k6/JMeter or existing harness | Approved local-only load stack only |
 
 Select tools in the actual Copilot Configure Tools picker; keep the minimum
 necessary permissions, including file read/write for QA reports and local
@@ -127,13 +116,117 @@ appium driver doctor uiautomator2
 appium --address 127.0.0.1 --port 4723
 ```
 
-Validate an actual browser login page, mobile device list and known QA app,
-desktop screenshot, read-only DB query, and GitHub read-only access. Use
-explicit ADB serials; verify actual Player and Gateway package and build
-environment. Prefer separate emulators. Follow documented launcher network
-configuration, not a guessed backend URL. Gateway remote flavors may point
-to shared test services; verify the local flavor and backend origin.
-Simulated SMS delivery is not carrier or settlement certification.
+Validate only local application pages and local emulators. GitHub read-only
+access is permitted, but do not probe any remote application URL. Use explicit
+ADB serials; verify Player and Gateway package/build identity and local
+network target. Prefer separate responsive emulators. Do not install software
+or change global settings without approval. Simulated SMS is not carrier or
+settlement certification.
+
+## Local-only application architecture
+
+Every application request, browser session, mobile interaction, and test
+runner must use an application hosted on this computer or a verified local
+Android emulator connection. The allowed targets are:
+
+| Component | Local QA target | Required identity/configuration |
+| --- | --- | --- |
+| Admin | `http://localhost:5173` | Local Vite server; API proxy resolves to `http://127.0.0.1:8080` or `http://localhost:8080` |
+| Guarded Admin E2E | `http://127.0.0.1:5174` | Existing guarded runner, verified `android-test` backend |
+| Backend | `http://127.0.0.1:8080` | `android-test`, local MySQL `127.0.0.1:3306/bingo_qa_test`; external notifications disabled |
+| Website | Verified loopback Astro origin, normally `http://localhost:4321` | Canonical URL must also be loopback and non-indexable |
+| Player Android | Local Flutter debug build | `com.bakaroo.bingo_app`; explicit emulator serial; local API/WebSocket; approved ADB reverse `tcp:8080` only |
+| Payment Gateway | `localDebug` only | `com.bakaroo.bingogateway.local`; compiled backend `http://10.0.2.2:8080` |
+| Maven integration | No application URL | Dedicated guarded runner and `bingo_qa_maven_test` only |
+
+Database lanes remain distinct: `bingo` is development only;
+`bingo_qa` is persistent read-only comparison; `bingo_qa_test` is guarded
+functional QA; `bingo_qa_maven_test` is destructive Maven integration only.
+Never use an alternate schema to get a passing result.
+
+The preflight's live DB identity/grant checks require dedicated read-only
+process-scoped `BINGO_QA_READONLY_MYSQL_URL`, `_USERNAME`, and `_PASSWORD`
+values for `bingo_qa_test`, plus `BINGO_QA_MAVEN_READONLY_MYSQL_URL`,
+`_USERNAME`, and `_PASSWORD` for `bingo_qa_maven_test`. Obtain them only from
+the approved local secret source. Never reuse the writable application or
+Maven test account, save these values in command history, or print them.
+Without a verified read-only identity, the database check is BLOCKED.
+
+Only verified `localhost`, `127.0.0.1`, `::1`, Android's emulator host alias
+`10.0.2.2`, and an explicitly approved local ADB reverse tunnel are allowed.
+Bind local services to loopback, not wildcard or LAN interfaces. Use `adb -s
+<serial> reverse tcp:8080 tcp:8080`; never create an unscoped tunnel. GitHub
+repository access and approved development dependency downloads remain
+permitted and are not application testing.
+
+Do not open, probe, authenticate to, follow redirects to, or send app traffic
+to `admin.test.bingo.bakaroo.com`, `test.bingo.bakaroo.com`,
+`api.test.bingo.bakaroo.com`, `admin.bingo.bakaroo.com`,
+`api.bingo.bakaroo.com`, `bingo.bakaroo.com`, or any other remote SIT, UAT,
+staging, shared QA, or production application. Never fall back to a remote
+application if a local service is unavailable. Diagnose local configuration
+only, attempt safe local recovery, and report BLOCKED if unresolved.
+
+### Local startup sequence
+
+1. Review the current [guarded E2E runbook](platform-e2e-runbook.md), branch
+   policy, and component READMEs. Check the dirty worktree and exact local
+   configuration without printing credentials.
+2. Discover local listeners and explicit emulator serials. Run the
+   non-destructive preflight:
+
+   ```powershell
+   .\scripts\qa\Test-LocalQAEnvironment.ps1 -PlayerSerial emulator-<player> -GatewaySerial emulator-<gateway>
+   ```
+
+   It does not start services, install apps, create tunnels, query databases,
+   or change emulator state. Resolve FAIL/BLOCKED before testing.
+3. If the functional backend is absent, use only
+   `scripts/qa/Start-AndroidTestBackend.ps1`. It must confirm the loopback
+   datasource, `bingo_qa_test`, authenticated account/grants, Flyway match,
+   and `android-test` profile before startup. Do not use the normal development
+   launcher, migrate/reset, change grants, or bypass a guard. Keep financial
+   posting, schedulers, email/push/external notifications disabled.
+4. Start Admin on loopback with `VITE_API_BASE_URL=http://127.0.0.1:8080`,
+   `--host 127.0.0.1`, and port 5173. For guarded Admin scenarios, use the
+   existing runner on 127.0.0.1:5174 only after its backend identity check.
+5. Start the website with `PUBLIC_SITE_URL=http://localhost:4321`,
+   `PUBLIC_SITE_INDEXABLE=false`, and Astro bound to 127.0.0.1:4321. Do not
+   use a production build's remote configuration.
+6. Launch Player only after backend identity is verified, using
+   `scripts/Run-BingoLocal.ps1 -App player -Platform android -DeviceId
+   <explicit-player-serial>`. Confirm that this creates only the approved
+   reverse tunnel and uses `127.0.0.1:8080` for API and WebSocket.
+7. Build Gateway with `:app:assembleLocalDebug`. Use a separate responsive
+   emulator and install only that local APK as `com.bakaroo.bingogateway.local`.
+   Do not launch it if existing enrollment/queued events or provider state are
+   unknown. Never clear app data or uninstall an existing app without
+   authorization.
+8. Re-run preflight and inspect actual local browser network requests and
+   emulator logs before connected scenarios. External SMS, email, push, and
+   payment integrations require local simulators/mocks. If unavailable, mark
+   the scenario BLOCKED; do not make real external calls.
+
+### Emulator allocation and troubleshooting
+
+Use ADB to inventory devices, then select two different `emulator-*` serials
+that report `device`, finish booting, and respond to package/window queries.
+Verify the focused window is not an Android System UI ANR. Assign one device
+to Player and one to Gateway; never select automatically by device order.
+Do not use a device with a remote-flavor Gateway in the foreground. Do not
+launch/remove its remote-flavor app, clear data, or uninstall it. If fewer than
+two healthy devices exist, continue only safe static checks and report the
+mobile components BLOCKED.
+
+For a failed local origin, inspect its listener PID, bind address, Vite/Astro
+configuration, and effective local API/website origin. For a failed backend,
+preserve the guard output and inspect local datasource identity and source
+versus database Flyway version; never repair or migrate to clear the blocker.
+For ADB issues, use the SDK's `adb.exe` with `-s <serial>` and inspect
+`adb devices -l`, `getprop sys.boot_completed`, service health, and
+`reverse --list` for that serial. A tunnel is not permission to contact a
+remote host. If notification or provider routing cannot be proved local, do
+not trigger the workflow.
 
 ## Non-negotiable environment and financial safety
 
@@ -168,15 +261,17 @@ historical, not a new approval.
 
 ## Sequential execution (recommended first)
 
-Select QA Orchestrator, attach shared instructions, ask it to preflight and
-create a unique run ID, stable scenario matrix and checkpoint. Select the
+Select QA Orchestrator, attach shared instructions, ask it to run the local
+preflight and create a unique run ID, stable scenario matrix and checkpoint.
+Select the
 specialists individually in new chats while sharing the same run ID, baseline
 and report paths. Execute Backend, Admin, Mobile, Gateway, Financial, Security
 and Website according to dependencies; Performance and Release Operations
 only within approval limits. Avoid simultaneous tests on the same emulator,
 browser, wallet or game. Orchestrator consolidates current results. Use a
-separate development agent to implement fixes; deploy a new authorized
-candidate and assign a new run ID before Regression QA. Consolidate again.
+separate development agent to implement fixes; build and configure a new
+local candidate and assign a new run ID before Regression QA. Consolidate
+again.
 
 ## Delegated execution
 
@@ -196,18 +291,20 @@ Each prompt assumes the shared safety rules and exact approved local target.
 Stop affected tests if a prerequisite fails; continue independent safe work.
 
 - **QA Orchestrator:** Read the shared QA and repository policies. Establish an
-  environment preflight, run ID, immutable candidate baseline and scenario
+  local environment preflight, run ID, immutable candidate baseline and scenario
   matrix. Validate actual tools and delegation. Coordinate all ten specialists
   by dependency; keep shared mutable resources serial. Execute actual eligible
   E2E flows, collect checkpoints/evidence, consolidate blockers and issue an
   evidence-based GO/NO-GO assessment. Do not modify application source.
-- **Admin QA:** Open the guarded local Admin browser, use authorized accounts,
+- **Admin QA:** Open only the verified local Admin browser, use authorized accounts,
   exercise implemented navigation/forms, business workflows and negative
   permission scenarios. Capture screenshots and corroborate API/DB outcomes.
-- **Mobile QA:** Launch the actual authorized Flutter Player QA build on the
+- **Mobile QA:** Launch only the local Flutter Player debug build on the
   identified emulator; interact with its screens and verify app journeys,
   notification limitations, network and session recovery.
 - **Payment Gateway QA:** Discover local Gateway and Player emulators; validate
+  only `localDebug` / `com.bakaroo.bingogateway.local` against
+  `10.0.2.2:8080`; validate
   enrollment, account/SIM assignment, synthetic events, candidate matching,
   offline retry and duplicates. Verify no credit from untrusted SMS; test
   trusted immediate/delayed credit only after approval.
@@ -225,7 +322,7 @@ Stop affected tests if a prerequisite fails; continue independent safe work.
 - **Website QA:** Open local Astro preview in browser, verify routes, downloads,
   current approved public policy wording, links, responsive UI and accessibility;
   run supported local checks/build.
-- **Performance QA:** Obtain separate load execution approval, limits, abort
+- **Performance QA:** Obtain local-only load execution approval, limits, abort
   criteria and fixtures. Run bounded staged scenarios, collect actual metrics
   and invariants, report measured limits only.
 - **Release and Operations QA:** Review current candidate provenance, CI,
@@ -261,9 +358,10 @@ For package-only pre-install validation omit --require-repo. The validator is
 read-only and works with standard Python 3 for the shipped simple scalar
 frontmatter. If adding advanced YAML options, install PyYAML in an approved
 environment for full YAML parsing; it is used automatically when present.
-The script checks required agents, shared policy markers, references and file
-paths. This is structural validation, not a test of MCP permissions, runtime
-subagent support, DB guards or actual deployed apps. Optionally integrate it
+The script checks required agents, local-only policy markers, references,
+origins and file paths. This is structural validation, not a test of MCP
+permissions, runtime subagent support, live DB identity/grants, or actual
+application connectivity. Optionally integrate it
 into existing CI via a separately reviewed change; the archive does not
 replace existing workflow files.
 

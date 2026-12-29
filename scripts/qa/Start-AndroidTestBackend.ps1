@@ -170,8 +170,20 @@ try {
 $flywayParts = ([string]($flywayRow | Select-Object -First 1)) -split "`t"
 if ($flywayParts.Count -ne 2 -or $flywayParts[1] -ne '1') { throw 'Latest Flyway migration is not successful.' }
 $dbFlyway = $flywayParts[0]
-$migrationVersions = Get-ChildItem -LiteralPath (Join-Path $backendRoot 'src\main\resources\db\migration') -File |
-    ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+$migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
+$migrationDirectories = @(
+    (Join-Path $migrationRoot 'common'),
+    (Join-Path $migrationRoot 'test')
+)
+foreach ($migrationDirectory in $migrationDirectories) {
+    if (-not (Test-Path -LiteralPath $migrationDirectory -PathType Container)) {
+        throw 'Required android-test Flyway migration location is missing.'
+    }
+}
+$migrationVersions = foreach ($migrationDirectory in $migrationDirectories) {
+    Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
+        ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+}
 $sourceFlyway = ($migrationVersions | Measure-Object -Maximum).Maximum
 if ([int]$dbFlyway -ne [int]$sourceFlyway) {
     throw "Refusing startup: database Flyway V$dbFlyway does not match source V$sourceFlyway; do not auto-migrate during E2E preflight."
@@ -245,6 +257,17 @@ $args = @(
     '--app.wallet.deposit-simulation-enabled=false',
     '--app.wallet.adjustment-simulation-enabled=false',
     '--app.qa.synthetic-financial-tests-enabled=false',
+    '--spring.mail.host=127.0.0.1',
+    '--spring.mail.port=1025',
+    '--spring.mail.username=',
+    '--spring.mail.password=',
+    '--spring.mail.properties.mail.smtp.auth=false',
+    '--spring.mail.properties.mail.smtp.starttls.enable=false',
+    '--spring.mail.properties.mail.smtp.starttls.required=false',
+    '--app.notifications.scheduled-dispatch-enabled=false',
+    '--app.notifications.external-delivery-enabled=false',
+    '--app.notifications.fcm.enabled=false',
+    '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
     '--CORS_ALLOWED_ORIGINS=http://127.0.0.1:5174',
     "--app.qa.android-test-fixtures-bootstrap-enabled=$($ProvisionAndroidTestFixtures.IsPresent.ToString().ToLowerInvariant())",
     '--spring.jpa.hibernate.ddl-auto=validate',

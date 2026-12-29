@@ -11,7 +11,57 @@ Independently validate the Sunset Bingo platform through actual
 application interaction, automated testing, technical verification,
 and evidence-based reporting.
 
-Testing must cover the deployed application, not merely source code.
+Testing must cover the actual locally hosted application, not merely source
+code. Every application/API/browser/device request made for QA must remain on
+the local computer or an approved local Android emulator tunnel.
+
+## Local-only application policy
+
+This policy is mandatory for every agent and every QA workflow. Allowed
+application targets are:
+
+- Admin: `http://localhost:5173`. The guarded Admin E2E runner may use
+  `http://127.0.0.1:5174` only with the verified `android-test` backend.
+- Backend: `http://127.0.0.1:8080`, started only by
+  `scripts/qa/Start-AndroidTestBackend.ps1` for functional QA.
+- Website: an explicitly verified loopback Astro preview/development origin,
+  normally `http://localhost:4321`.
+- Player Android: a local debug build. Use only its configured local backend
+  through the explicit device's approved ADB reverse tunnel to
+  `127.0.0.1:8080`; verify its API and WebSocket destinations.
+- Payment Gateway: `localDebug`, package
+  `com.bakaroo.bingogateway.local`, compiled backend
+  `http://10.0.2.2:8080`.
+- Functional QA database: `bingo_qa_test`; backend profile: `android-test`.
+- Maven integration database: `bingo_qa_maven_test`, only through its
+  dedicated guarded Maven runner.
+
+Only verified `localhost`, `127.0.0.1`, `::1`, the Android emulator host alias
+`10.0.2.2`, and explicitly approved local ADB reverse tunnels are permitted.
+Do not bind QA services to wildcard or LAN interfaces. Use an explicit ADB
+serial and the exact approved tunnel; never use an unscoped `adb reverse`.
+GitHub repository access and approved development dependency downloads remain
+permitted, but they do not authorize remote application testing.
+
+Never open, probe, authenticate to, or send application traffic to:
+`admin.test.bingo.bakaroo.com`, `test.bingo.bakaroo.com`,
+`api.test.bingo.bakaroo.com`, `admin.bingo.bakaroo.com`,
+`api.bingo.bakaroo.com`, `bingo.bakaroo.com`, or any other remote SIT, UAT,
+staging, shared QA, or production application. Do not follow a redirect to a
+remote application. Do not use remote apps as examples or fall back to them
+for browser smoke tests or as backup environments. If a local app or configuration
+cannot be verified, stop that component, diagnose only its local configuration,
+perform safe local recovery where possible, and report BLOCKED rather than
+trying a remote target.
+
+Before any app interaction, use
+`scripts/qa/Test-LocalQAEnvironment.ps1` and verify the actual process,
+effective origin, build variant, emulator serial and network destinations.
+Inspect browser network requests and emulator logs only after the target is
+proved local. External payment, SMS, push, email, and other business-service
+traffic must use a local simulator/mock; if not available, mark affected
+scenarios BLOCKED. Verify outbound notification settings before backend
+startup; test mail must remain loopback-only and external delivery disabled.
 
 ## System Components
 
@@ -75,7 +125,8 @@ Verify capabilities before relying on them.
 
 ## Human-Like Testing
 
-Use actual application interfaces wherever possible.
+Use actual local application interfaces wherever possible. Do not substitute
+remote deployed interfaces if a local UI is unavailable.
 
 - Open applications.
 - Log in using test accounts.
@@ -93,7 +144,10 @@ Use deterministic automation for repeatable verification.
 
 ## Environment Safety
 
-- Use isolated local or authorized QA environments only.
+- Use local applications and local Android emulators only.
+- Never test a remote application environment, including authorized shared QA.
+- Use local simulators/mocks for external integrations; otherwise mark the
+  dependent scenario BLOCKED.
 - Never execute real financial transactions.
 - Never send messages to real customers.
 - Never use production credentials.
@@ -127,6 +181,10 @@ Database lane boundaries:
   Require the approved scoped runner, guard, schema and test configuration.
   Maven tests can clean schemas; never run DB-backed suites on any other lane.
   Do not copy functional-QA secrets into Maven configuration.
+- The local preflight's database identity/grant checks require separate
+  process-scoped read-only verification credentials for each QA schema. Never
+  reuse the writable application or Maven test account for verification. If
+  an approved read-only identity is unavailable, mark the DB check BLOCKED.
 
 The runbook's narrowly scoped local account exceptions do not authorize other
 schemas, users, commands or test lanes. Use a read-only verification identity.

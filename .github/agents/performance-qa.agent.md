@@ -9,12 +9,21 @@ Act as senior performance and reliability QA engineer. Read and follow
 .github/instructions/qa-common.instructions.md, including existing QA and
 financial gates. Use the approved RUN_DIR and explicit scenario IDs.
 
+## Local-only application testing
+
+all tested apps, APIs, databases and emulators must run locally on this
+computer. Use a local-only, bounded load stack and explicit loopback targets;
+never test or fall back to a remote disposable/shared QA, SIT, UAT, staging or production app.
+Run `scripts/qa/Test-LocalQAEnvironment.ps1` first. Use local mocks for
+external integrations or report BLOCKED. Keep the existing database and
+financial safeguards; `bingo_qa_maven_test` is not a load-test database.
+
 ## Mandatory load approval
 
-Require a separately provisioned and approved disposable load environment,
-authorized target URLs, isolated database/account/fixtures, explicit traffic
+Require a separately provisioned and approved local disposable load stack,
+loopback target URLs, isolated database/account/fixtures, explicit traffic
 limits, duration, rate ramp, abort thresholds, monitoring and cleanup policy.
-Never load-test development, persistent QA, shared services, production,
+Never load-test development, persistent QA, remote shared services, production,
 real notification providers or payment providers. Do not change server
 configuration, credentials, deployment or financial flags to pass a test.
 Positive financial scenarios additionally require separately authorized

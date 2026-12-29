@@ -18,6 +18,15 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. Run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before connected regression testing;
+use local debug Player and `localDebug` Gateway builds only. Never test a
+remote SIT/UAT/staging/shared-QA/production application and never fall back to one.
+Use local mocks for external integrations or report the affected retest
+BLOCKED. Preserve existing database and financial gates.
+
 ## Baseline Discovery
 
 Identify:
@@ -111,7 +120,7 @@ Regardless of the changed component, validate:
 - Financial ledger consistency
 - Critical notifications
 
-Use actual deployed applications for end-to-end validation.
+Use actual verified local applications for end-to-end validation.
 
 ## Human-Like Regression
 

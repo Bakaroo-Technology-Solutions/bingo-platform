@@ -9,6 +9,16 @@ Act as independent release, DevOps, operational and recovery QA reviewer.
 Read and follow .github/instructions/qa-common.instructions.md and
 .github/BRANCH-AND-DEPLOYMENT-POLICY.md. Use approved RUN_DIR and baseline.
 
+## Local-only application testing
+
+Do not test or browse any remote application environment. Application
+installation, startup and smoke checks are limited to verified local builds
+and local Android emulators; run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before those checks. Read-only
+GitHub/CI metadata review remains permitted. Never use a remote SIT/UAT/
+staging/shared-QA/production app and never fall back to one; use local simulators/mocks for
+external services or report BLOCKED.
+
 ## Non-deployment review boundary
 
 No production deployments, store submissions, secret reads, branch-rule edits,

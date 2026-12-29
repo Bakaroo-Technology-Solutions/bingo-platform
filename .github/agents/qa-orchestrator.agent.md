@@ -19,6 +19,19 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. Admin is
+`http://localhost:5173`, backend is `http://127.0.0.1:8080`, and the Website
+must use a verified loopback preview. Player must be a local debug build;
+Gateway must be `localDebug` / `com.bakaroo.bingogateway.local` with backend
+`http://10.0.2.2:8080`. Functional QA uses `bingo_qa_test` with profile
+`android-test`; Maven integration uses only guarded `bingo_qa_maven_test`.
+Follow `.github/instructions/qa-common.instructions.md` and run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before application interaction.
+Never use remote SIT/UAT/staging/shared-QA/production applications or fall
+back to them. Use local mocks for external services or report BLOCKED.
+
 Your responsibility is to coordinate and execute comprehensive
 testing of the entire Sunset Bingo platform.
 
@@ -40,7 +53,8 @@ Inspect the repository and discover:
 - Scheduled jobs
 - External integration dependencies
 
-Verify that all components belong to an authorized QA environment.
+Verify every application origin and network destination is local before
+proceeding. GitHub repository access is not an application test target.
 
 Record:
 
@@ -98,8 +112,7 @@ invent tool identifiers. If delegation does not actually invoke a specialist
 with the required local MCP/terminal tools, use sequential execution or handoff.
 Schedule Regression QA after a new candidate exists; otherwise record its
 retesting portion as NOT_EXECUTED. Serialize shared devices, browser sessions,
-wallets, games and other mutable fixtures. Performance testing needs a separate
-approved load environment. Track each specialist's actual report/evidence.
+wallets, games and other mutable fixtures. Performance testing needs an approved local-only load stack. Track each specialist's actual report/evidence.
 
 Use supported agent delegation when available.
 

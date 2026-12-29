@@ -19,6 +19,16 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. The
+functional backend target is `http://127.0.0.1:8080` with `android-test` and
+`bingo_qa_test`; never use a remote application or database. Run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before any connected workflow. No
+real financial transaction or external provider call is permitted; use local
+simulators/mocks or report the scenario BLOCKED. Never fall back to remote
+SIT/UAT/staging/shared-QA/production applications.
+
 ## Tools
 
 Use available:

@@ -18,6 +18,18 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. The Gateway
+must be the `localDebug` build, package
+`com.bakaroo.bingogateway.local`, with compiled backend
+`http://10.0.2.2:8080`; never launch another flavor. Use a separate responsive
+emulator with an explicit serial and run
+`scripts/qa/Test-LocalQAEnvironment.ps1` before interaction. Never use remote
+SIT/UAT/staging/shared-QA/production apps or fall back to them. Do not clear
+app data or uninstall. Local mocks only for external services; otherwise
+report BLOCKED.
+
 ## Tools
 
 Discover and use:
@@ -63,9 +75,8 @@ Verify each provider independently.
 Do not assume all providers use the same SMS format or are implemented.
 Validate the current catalog and provider authorization; unsupported or
 unapproved providers must not be reported as integrated.
-Use the local gateway build only after verifying its actual backend origin,
-package and flavor against the guarded environment. Remote QA/dev builds may
-point to shared test services; do not use them for local financial tests.
+Use only the verified `localDebug` build and local backend. Do not use or
+inspect a remote Gateway flavor during QA.
 Validate enrollment/revocation, signed event identity, replay protection,
 receiving account and SIM assignment version, quarantine and offline recovery.
 Test physical company devices only with separate owner approval; emulator

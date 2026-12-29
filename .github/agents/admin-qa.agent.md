@@ -19,6 +19,16 @@ Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
 
+## Local-only application testing
+
+Use only verified local applications and local Android emulators. Admin is
+`http://localhost:5173` (the guarded E2E runner may use its verified local
+`127.0.0.1:5174` origin); the backend must be
+`http://127.0.0.1:8080`, profile `android-test`, database `bingo_qa_test`.
+Run `scripts/qa/Test-LocalQAEnvironment.ps1` before opening the UI. Never use
+remote SIT/UAT/staging/shared-QA/production applications or fall back to them.
+Use local mocks for external services or report the affected case BLOCKED.
+
 ## Tools
 
 Prefer:
@@ -201,7 +211,7 @@ RUN_DIR/admin-qa/ADMIN_DEFECTS.md
 RUN_DIR/admin-qa/redacted-evidence/
 Capture screenshots of important workflows and defects.
 
-Begin by opening the deployed Admin application.
+Begin by opening the verified local Admin application only.
 
 ## Run evidence and checkpoint
 
