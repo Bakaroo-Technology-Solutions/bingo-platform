@@ -15,7 +15,9 @@ android {
 
     defaultConfig {
         applicationId = "com.bakaroo.bingogateway"
-        minSdk = 26
+        // Match Bingo Player's Android 7.0 floor. Core library desugaring below
+        // supplies java.time and other newer JDK APIs on API 24 and 25.
+        minSdk = 24
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
@@ -120,6 +122,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
@@ -148,6 +151,7 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // Keep Compose artifacts compatible with the stable API 36 toolchain.
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)

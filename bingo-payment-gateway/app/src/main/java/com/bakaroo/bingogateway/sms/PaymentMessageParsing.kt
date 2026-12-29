@@ -291,16 +291,18 @@ class TelebirrIncomingSmsParser(
             || referenceMatches.single().range.first < description.range.last) {
             return PaymentParserResult.ReviewRequired(classification, "AMBIGUOUS_TRANSACTION_REFERENCE")
         }
-        val amount = PaymentAmountParser.parse(description.groups["amount"]!!.value)
+        // Kotlin's named regex-group lookup calls Matcher.start(String), which
+        // is only available from API 26. Positional groups keep API 24 support.
+        val amount = PaymentAmountParser.parse(description.groupValues[1])
             ?: return PaymentParserResult.ReviewRequired(classification, "INVALID_AMOUNT")
-        val rawPhone = description.groups["phone"]!!.value.trim()
+        val rawPhone = description.groupValues[2].trim()
         val payerPhone = if (rawPhone.any { it in MASK_CHARACTERS }) {
             MaskedPhoneNumber.parse(rawPhone)?.canonical
         } else {
             EthiopianPhoneNumberNormalizer.normalize(rawPhone)
         }
             ?: return PaymentParserResult.ReviewRequired(classification, "INVALID_PAYER_PHONE")
-        val originalTimestamp = description.groups["timestamp"]!!.value
+        val originalTimestamp = description.groupValues[3]
         val timezone = runCatching { ZoneId.of(providerTimezone) }.getOrNull()
             ?: return PaymentParserResult.ReviewRequired(classification, "PROVIDER_CONFIGURATION_INVALID")
         val timestamp = runCatching {
@@ -311,7 +313,7 @@ class TelebirrIncomingSmsParser(
             classification,
             "INVALID_TRANSACTION_TIMESTAMP",
         )
-        val reference = referenceMatches.single().groups["reference"]!!.value.trimEnd {
+        val reference = referenceMatches.single().groupValues[1].trimEnd {
             it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9'
         }
         val normalizedReference = canonicalReference(reference)
@@ -347,7 +349,7 @@ class TelebirrIncomingSmsParser(
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss", Locale.ROOT)
                 .withResolverStyle(ResolverStyle.STRICT)
         val PAYMENT_DESCRIPTION = Regex(
-            """(?is)\bYou\s+have\s+received\s+ETB\s+(?<amount>[\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*(?<phone>[^()\r\n]+?)\s*\)\s*on\s+(?<timestamp>\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
+            """(?is)\bYou\s+have\s+received\s+ETB\s+([\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*([^()\r\n]+?)\s*\)\s*on\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
         )
         val OUTGOING_DESCRIPTION = Regex(
             """(?i)\bYou\s+have\s+transferred\s+ETB\s+""",
@@ -357,7 +359,7 @@ class TelebirrIncomingSmsParser(
             """(?i)\bYour\s+transaction\s+number\s+is\b""",
         )
         val TRANSACTION_REFERENCE = Regex(
-            """(?i)\bYour\s+transaction\s+number\s+is\s*[:=]?\s*(?<reference>[A-Z0-9][\x21-\x7E]{0,119})""",
+            """(?i)\bYour\s+transaction\s+number\s+is\s*[:=]?\s*([A-Z0-9][\x21-\x7E]{0,119})""",
         )
     }
 }
