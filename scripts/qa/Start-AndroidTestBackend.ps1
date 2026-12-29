@@ -12,9 +12,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $envFile = Join-Path $backendRoot '.env.test'
 $testResources = Join-Path $backendRoot 'src\test\resources'
-$evidenceDir = Join-Path $repoRoot 'docs\qa\evidence\module-06a5'
-$identityFile = Join-Path $evidenceDir 'backend-identity-preflight.json'
-$logDir = Join-Path $env:TEMP 'bingo-platform-module-06a5'
+$evidenceRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 Import-Module $policyModule -Force
 
@@ -161,15 +159,12 @@ try {
         }
     }
 
-    $flywayRow = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1'
-    if ($LASTEXITCODE -ne 0 -or -not $flywayRow) { throw 'Could not read the current Flyway schema version.' }
+    $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type FROM flyway_schema_history ORDER BY installed_rank'
+    if ($LASTEXITCODE -ne 0 -or @($flywayRows).Count -eq 0) { throw 'Could not read the complete Flyway schema history.' }
 } finally {
     Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
 }
 
-$flywayParts = ([string]($flywayRow | Select-Object -First 1)) -split "`t"
-if ($flywayParts.Count -ne 2 -or $flywayParts[1] -ne '1') { throw 'Latest Flyway migration is not successful.' }
-$dbFlyway = $flywayParts[0]
 $migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $migrationDirectories = @(
     (Join-Path $migrationRoot 'common'),
@@ -185,16 +180,61 @@ $migrationVersions = foreach ($migrationDirectory in $migrationDirectories) {
         ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
 }
 $sourceFlyway = ($migrationVersions | Measure-Object -Maximum).Maximum
+$appliedFlywayVersions = @()
+$baselineFlywayVersion = 0
+$lastInstalledRank = 0
+foreach ($historyRow in $flywayRows) {
+    $historyParts = ([string]$historyRow) -split "`t"
+    if ($historyParts.Count -ne 5 -or $historyParts[1] -cne '1' -or
+        $historyParts[3] -notmatch '^\d+$' -or [int]$historyParts[3] -le $lastInstalledRank) {
+        throw 'Refusing startup: Flyway history contains a failed, malformed, or unordered migration.'
+    }
+    $lastInstalledRank = [int]$historyParts[3]
+    if (-not [string]::IsNullOrWhiteSpace($historyParts[0])) {
+        $appliedFlywayVersions += $historyParts[0]
+        if ($historyParts[4] -ceq 'BASELINE') {
+            $baselineFlywayVersion = [Math]::Max($baselineFlywayVersion, [int]$historyParts[0])
+        }
+        if ($historyParts[4] -cne 'BASELINE' -and [int]$historyParts[0] -notin $migrationVersions) {
+            throw 'Refusing startup: Flyway history contains a migration version absent from source.'
+        }
+    }
+    if ($historyParts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($historyParts[2])) {
+        throw 'Refusing startup: Flyway SQL migration history is missing its checksum.'
+    }
+}
+if ($appliedFlywayVersions.Count -eq 0) { throw 'Refusing startup: Flyway history has no successful versioned migration.' }
+$dbFlyway = $appliedFlywayVersions[-1]
 if ([int]$dbFlyway -ne [int]$sourceFlyway) {
     throw "Refusing startup: database Flyway V$dbFlyway does not match source V$sourceFlyway; do not auto-migrate during E2E preflight."
+}
+$pendingFlywayVersions = @(
+    $migrationVersions | Sort-Object -Unique | Where-Object {
+        [int]$_ -gt $baselineFlywayVersion -and [string]$_ -notin $appliedFlywayVersions
+    }
+)
+if ($pendingFlywayVersions.Count -gt 0) {
+    throw "Refusing startup: source Flyway migrations are pending ($($pendingFlywayVersions -join ', ')); no migration is authorized in functional QA."
 }
 
 $commit = & $git.Source -c safe.directory=D:/GitHub/bingo-platform -C $repoRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the checked-out source revision.' }
 
-New-Item -ItemType Directory -Path $evidenceDir -Force | Out-Null
-New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-$buildDirectory = Join-Path $logDir ("backend-build-" + [guid]::NewGuid().ToString('N'))
+$runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+$runId = $runBase
+$suffix = 1
+while (Test-Path -LiteralPath (Join-Path $evidenceRoot $runId)) {
+    $suffix++
+    $runId = '{0}_{1:D2}' -f $runBase, $suffix
+}
+$runEvidenceDir = Join-Path $evidenceRoot $runId
+$runRuntimeDir = Join-Path $env:TEMP "bingo-platform-$runId"
+$identityFile = Join-Path $runEvidenceDir 'backend-identity.json'
+$stdoutLog = Join-Path $runRuntimeDir 'backend.stdout.log'
+$stderrLog = Join-Path $runRuntimeDir 'backend.stderr.log'
+New-Item -ItemType Directory -Path $runEvidenceDir -Force | Out-Null
+New-Item -ItemType Directory -Path $runRuntimeDir -Force | Out-Null
+$buildDirectory = Join-Path $runRuntimeDir 'build'
 New-Item -ItemType Directory -Path $buildDirectory -Force | Out-Null
 $mavenSettingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
 $activeSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -212,12 +252,30 @@ if ($activeSid -eq $profileOwnerSid) {
     $settingsXml.Save($mavenSettingsFile)
 }
 $sourceShaBeforeBuild = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
+$javaCommand = Get-Command java.exe -ErrorAction Stop
+$javaHome = Split-Path -Parent (Split-Path -Parent $javaCommand.Source)
+$javaExecutable = Join-Path $javaHome 'bin\java.exe'
+$javaVersionOutput = & $javaExecutable -version 2>&1 | Out-String
+if ($javaVersionOutput -notmatch 'version "25(?:\.|")' -or
+    -not (Test-Path -LiteralPath (Join-Path $javaHome 'bin\javac.exe') -PathType Leaf)) {
+    throw 'The guarded backend build requires an installed JDK 25; no global Java configuration was changed.'
+}
+$previousJavaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Process')
+$previousPath = [Environment]::GetEnvironmentVariable('PATH', 'Process')
+$env:JAVA_HOME = $javaHome
+$env:PATH = "$javaHome\bin;$previousPath"
 Push-Location $backendRoot
 try {
     & mvn --settings $mavenSettingsFile "-Dbingo.build.directory=$buildDirectory" -DskipTests package
     if ($LASTEXITCODE -ne 0) { throw 'Backend package build failed. No tests were run.' }
 } finally {
     Pop-Location
+    if ($null -eq $previousJavaHome) {
+        Remove-Item Env:\JAVA_HOME -ErrorAction SilentlyContinue
+    } else {
+        $env:JAVA_HOME = $previousJavaHome
+    }
+    $env:PATH = $previousPath
 }
 $sourceSha256 = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
 if ($sourceSha256 -ne $sourceShaBeforeBuild) {
@@ -246,12 +304,11 @@ if ($ProvisionAndroidTestFixtures) {
     $env:BINGO_E2E_ADMIN_PASSWORD = [string]$fixtureSettings.Admin['BINGO_E2E_ADMIN_PASSWORD']
 }
 
-$stdoutLog = Join-Path $logDir 'backend.stdout.log'
-$stderrLog = Join-Path $logDir 'backend.stderr.log'
 $args = @(
     '-jar', "`"$($jar.FullName)`"",
     "--spring.config.additional-location=$resourceUri",
     '--spring.profiles.active=android-test',
+    '--server.address=127.0.0.1',
     "--server.port=$Port",
     '--app.qa.test-runtime-identity-reporting-enabled=true',
     '--app.wallet.deposit-simulation-enabled=false',
@@ -275,7 +332,7 @@ $args = @(
     '--spring.flyway.validate-on-migrate=true'
 )
 try {
-    $process = Start-Process -FilePath 'java' -ArgumentList $args -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+    $process = Start-Process -FilePath $javaExecutable -ArgumentList $args -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
 } finally {
     Remove-Item Env:\BINGO_TEST_MYSQL_PASSWORD -ErrorAction SilentlyContinue
     foreach ($key in @(
@@ -308,10 +365,13 @@ for ($attempt = 0; $attempt -lt 90; $attempt++) {
 
 if (-not $verified) {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-    throw "Backend identity/health verification failed. Logs are in $logDir; do not run E2E until reviewed."
+    throw "Backend identity/health verification failed. Preserve the run logs at $runRuntimeDir; do not run E2E until reviewed."
 }
 
+$process = Get-Process -Id $process.Id -ErrorAction Stop
+$currentCommit = ([string]($commit | Select-Object -First 1)).Trim()
 $status = [ordered]@{
+    runId = $runId
     verifiedAt = (Get-Date).ToString('o')
     profile = 'android-test'
     database = 'bingo_qa_test'
@@ -323,16 +383,20 @@ $status = [ordered]@{
     backendUrl = "http://127.0.0.1:$Port"
     emulatorBackendUrl = "http://10.0.2.2:$Port"
     adminOrigin = 'http://127.0.0.1:5174'
+    bindAddress = '127.0.0.1'
     drawScheduler = 'disabled'
     financialPostingAndSimulation = 'disabled'
     processId = $process.Id
-    processStartedAt = $process.StartTime.ToString('o')
+    processStartedAt = $process.StartTime.ToUniversalTime().ToString('o')
     javaExecutable = (Get-Process -Id $process.Id -ErrorAction Stop).Path
     artifactPath = $jar.FullName
-    sourceCommit = $env:BINGO_QA_BUILD_COMMIT
+    sourceCommit = $currentCommit
     artifactSha256 = $jarHash
     sourceSha256 = $sourceSha256
+    stdoutLogPath = $stdoutLog
+    stderrLogPath = $stderrLog
+    logDirectory = $runRuntimeDir
 }
-$status | ConvertTo-Json | Set-Content -LiteralPath $identityFile -Encoding utf8
+$status | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $identityFile -Encoding utf8
 Write-Host "Verified QA backend: profile=android-test database=bingo_qa_test flyway=V$dbFlyway scheduler=disabled financial-posting=disabled"
-Write-Host "Backend PID: $($process.Id). Sanitized identity evidence: $identityFile"
+Write-Host "Backend PID: $($process.Id), run: $runId, bind: 127.0.0.1. Sanitized identity evidence: $identityFile"

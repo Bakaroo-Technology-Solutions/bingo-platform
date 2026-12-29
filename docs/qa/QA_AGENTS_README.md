@@ -131,8 +131,7 @@ Android emulator connection. The allowed targets are:
 
 | Component | Local QA target | Required identity/configuration |
 | --- | --- | --- |
-| Admin | `http://localhost:5173` | Local Vite server; API proxy resolves to `http://127.0.0.1:8080` or `http://localhost:8080` |
-| Guarded Admin E2E | `http://127.0.0.1:5174` | Existing guarded runner, verified `android-test` backend |
+| Admin | `http://127.0.0.1:5174` | Loopback Vite server; guarded backend CORS origin and API `http://127.0.0.1:8080` |
 | Backend | `http://127.0.0.1:8080` | `android-test`, local MySQL `127.0.0.1:3306/bingo_qa_test`; external notifications disabled |
 | Website | Verified loopback Astro origin, normally `http://localhost:4321` | Canonical URL must also be loopback and non-indexable |
 | Player Android | Local Flutter debug build | `com.bakaroo.bingo_app`; explicit emulator serial; local API/WebSocket; approved ADB reverse `tcp:8080` only |
@@ -188,8 +187,7 @@ only, attempt safe local recovery, and report BLOCKED if unresolved.
    launcher, migrate/reset, change grants, or bypass a guard. Keep financial
    posting, schedulers, email/push/external notifications disabled.
 4. Start Admin on loopback with `VITE_API_BASE_URL=http://127.0.0.1:8080`,
-   `--host 127.0.0.1`, and port 5173. For guarded Admin scenarios, use the
-   existing runner on 127.0.0.1:5174 only after its backend identity check.
+   `--host 127.0.0.1`, and port 5174 only after its backend identity check.
 5. Start the website with `PUBLIC_SITE_URL=http://localhost:4321`,
    `PUBLIC_SITE_INDEXABLE=false`, and Astro bound to 127.0.0.1:4321. Do not
    use a production build's remote configuration.

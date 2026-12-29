@@ -128,7 +128,7 @@ def main():
                                   "BLOCKED", "NOT_EXECUTED", "RUN_DIR", "checkpoint.json",
                                   "untrusted evidence", "separately provisioned",
                                   "Local-only application policy",
-                                  "http://localhost:5173", "http://127.0.0.1:8080",
+                                  "http://127.0.0.1:5174", "http://127.0.0.1:8080",
                                   "http://localhost:4321", "http://10.0.2.2:8080",
                                   "android-test", "localDebug", "fall back"]:
             check(marker in shared, f"shared instructions: missing {marker}")
@@ -157,9 +157,13 @@ def main():
         check("QA_AGENTS_README.md" in read("docs/qa/README.md"),
               "documentation index: add link to QA_AGENTS_README.md")
         preflight = read(LOCAL_PREFLIGHT)
-        for marker in ("PASS", "FAIL", "BLOCKED", "10.0.2.2:8080",
+        for marker in ("PASS", "FAIL", "BLOCKED", r"10\.0\.2\.2:8080",
                        "bingo_qa_test", "bingo_qa_maven_test",
-                       "com.bakaroo.bingogateway.local", "android-test"):
+                       "com.bakaroo.bingogateway.local", "android-test",
+                       "RequestedScope", "OutputFormat", "readiness.json",
+                       "FinancialScenarios", "Player ADB reverse policy",
+                       "Player runtime destination",
+                       "Gateway runtime destination"):
             check(marker in preflight, f"local preflight: missing {marker}")
     if errors:
         for message in errors:

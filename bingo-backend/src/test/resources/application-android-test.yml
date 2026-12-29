@@ -42,3 +42,9 @@ app:
     jwt:
       secret: test-secret-key-test-secret-key-test-secret-key
       access-token-ttl-seconds: 3600
+
+management:
+  endpoint:
+    health:
+      show-components: always
+      show-details: never

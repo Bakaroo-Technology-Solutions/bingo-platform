@@ -5,11 +5,13 @@ API, and authorized isolated MySQL state. Unit, widget, analyzer, mocked API,
 and static checks are supplemental; they do not prove a real cross-system
 scenario.
 
-**Latest recorded run:** `QA_PLATFORM_20261103_1806` stopped before backend
-startup because checked-out source requires Flyway V23 while local
-`bingo_qa_test` is V22. No migration or database write was attempted. See the
-[current scenario matrix](platform-e2e-scenario-matrix.md) and
-[run report](evidence/platform-e2e-runs/QA_PLATFORM_20261103_1806/run-report.md).
+**Latest recorded readiness run:** `QA_PLATFORM_20261229_085023` reports
+`FAIL` for full-platform acceptance. MySQL port 3306 is wildcard-bound (`::`),
+so the preflight withheld database identity/grant/Flyway queries and did not
+start the backend. Both allocated emulators are responsive; the local Gateway
+build, Admin/Website services, and Player/Gateway runtime destinations remain
+unverified. See the [current scenario matrix](platform-e2e-scenario-matrix.md)
+and [run-specific machine-readable readiness report](evidence/platform-e2e-runs/QA_PLATFORM_20261229_085023/readiness.json).
 
 ## Database boundaries and safety
 
@@ -96,6 +98,74 @@ suite contains broad fixture cleanup and `A00FlywayUpgradeRecoveryIntegrationTes
 calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
 `bingo_qa_test`. See [backend integration-test safeguards](../../bingo-backend/README.md).
 
+## Local preflight and read-only database verification
+
+Run the preflight before any local application interaction:
+
+```powershell
+.\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope FullPlatformAcceptance -OutputFormat Both
+```
+
+The script writes a new run-specific `readiness.json` under
+`docs/qa/evidence/platform-e2e-runs/`. `-RequestedScope` may select
+`Infrastructure`, `Backend`, `Admin`, `Website`, `Player`, `Gateway`,
+`FinancialScenarios`, `ExternalProviderScenarios`, or
+`FullPlatformAcceptance`. The process exit code and requested-scope status
+reflect only that scope's prerequisites; unrelated blocked scenarios remain
+visible in the report. The preflight does not start services, install software,
+reboot emulators, alter database state, or overwrite existing evidence.
+
+Database verification requires dedicated process-scoped
+`BINGO_QA_READONLY_MYSQL_*` and `BINGO_QA_MAVEN_READONLY_MYSQL_*` variables.
+The verifier connects through MySQL TCP to `127.0.0.1:3306`, selects the exact
+target schema, and runs these statements using only that read-only account:
+
+```sql
+SELECT DATABASE(), CURRENT_USER(), @@hostname, @@port, CURRENT_ROLE();
+SHOW GRANTS FOR CURRENT_USER();
+SELECT COALESCE(version,''), success, COALESCE(checksum,''),
+       installed_rank, type
+FROM flyway_schema_history
+ORDER BY installed_rank;
+```
+
+The Maven guarded runner also selects the Flyway `script` column. The verifier
+requires the exact schema and authenticated username/host, server port 3306,
+`CURRENT_ROLE() = 'NONE'`, and grants limited to `USAGE ON *.*` plus
+`SELECT ON` that one exact schema. It rejects global or cross-schema grants,
+write privileges, `GRANT OPTION`, role grants, and active roles. It checks every
+Flyway history row for success, valid increasing installation ranks, source
+version membership, nonempty SQL checksums, missing source migrations, and the
+expected schema version. The functional backend's guarded startup retains
+Flyway `validate-on-migrate=true`; with all source migrations already applied,
+Flyway validates migration checksums before the backend becomes ready. The
+read-only SQL check verifies that SQL checksums are present. The preflight and
+guarded Maven runner additionally execute `ReadOnlyFlywayCompatibilityTest`,
+which calls Flyway `validate()` with the same read-only identity and checks the
+expected schema version; it does not call `migrate()` or create schemas. This
+provides source-checksum compatibility without granting write access. The Maven
+reward suite still disables application Flyway startup and separately requires
+the V52 test contract.
+
+The preflight also requires the local MySQL listener on port 3306 to be bound
+only to `127.0.0.1` or `::1`; it withholds all database identity queries when
+the listener is absent or wildcard/LAN-bound. The recorded local listener was
+`::` (wildcard), so database checks are currently blocked. The exact proposed
+local server configuration is `[mysqld]` with `bind-address=127.0.0.1`; a DBA
+must approve and perform any configuration change and controlled restart.
+The QA preflight does not edit MySQL configuration or restart the database.
+
+The repository does not establish whether the two dedicated read-only accounts
+already exist. No writable application or Maven test account is reused for
+verification. A DBA may inspect account existence and grants using the
+read-only statements in
+[local read-only verification account proposal](approval/local-readonly-verification-accounts.sql).
+That file's `CREATE USER` and `GRANT SELECT` statements are intentionally
+commented out. If a new account is needed, execute only its exact-schema pair
+after explicit approval, use the generated password directly in the approved
+secret store, and set it only in the matching process-scoped variables. Do not
+alter an existing account or grant without separate approval.
+
 ## Guarded client procedures
 
 ### Player Android
@@ -103,14 +173,21 @@ calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
 After the same preflight, run:
 
 ```powershell
-.\scripts\qa\Invoke-AndroidPlayerFunctionalE2E.ps1 -UseLocalSyntheticFixtures
+$readiness = Get-Content '<run-specific readiness.json path>' -Raw | ConvertFrom-Json
+$playerSerial = $readiness.deviceAllocation.playerSerial
+.\scripts\qa\Invoke-AndroidPlayerFunctionalE2E.ps1 -PlayerSerial $playerSerial -UseLocalSyntheticFixtures
 ```
 
-This uses the real Flutter app on `emulator-5554`. The guarded runner can create
-a uniquely named OPEN session through the normal Admin API and retain it for
-the scenario. It does not insert a ticket, purchase, debit a wallet, create a
-claim, or settle a prize. Fixture credentials belong only in ignored local
-configuration.
+Use the serial selected in the same run's report and proceed only when the
+Player execution prerequisites are `READY`. The runner builds/runs the real
+Flutter app on that explicit emulator with API and WebSocket URLs set to
+`127.0.0.1:8080` through a verified device-scoped ADB reverse tunnel. A package
+name, debuggable flag, or tunnel alone does not establish the app's runtime
+destination; retain the runner's actual local API/UI evidence for that
+acceptance check. The guarded runner can create a uniquely named OPEN session
+through the normal Admin API and retain it for the scenario. It does not insert
+a ticket, purchase, debit a wallet, create a claim, or settle a prize. Fixture
+credentials belong only in ignored local configuration.
 
 ### Admin Chromium
 

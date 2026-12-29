@@ -1,7 +1,12 @@
 [CmdletBinding()]
 param(
     [string]$PlayerSerial,
-    [string]$GatewaySerial
+    [string]$GatewaySerial,
+    [ValidateSet('Infrastructure', 'Backend', 'Admin', 'Website', 'Player', 'Gateway', 'FinancialScenarios', 'ExternalProviderScenarios', 'FullPlatformAcceptance')]
+    [string]$RequestedScope = 'FullPlatformAcceptance',
+    [ValidateSet('Console', 'Json', 'Both')]
+    [string]$OutputFormat = 'Both',
+    [string]$ReportPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,6 +15,20 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $results = [System.Collections.Generic.List[object]]::new()
 $allowedHosts = @('localhost', '127.0.0.1', '::1')
+$runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+$runId = $runBase
+$suffix = 1
+$runRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
+while (Test-Path -LiteralPath (Join-Path $runRoot $runId)) {
+    $suffix++
+    $runId = '{0}_{1:D2}' -f $runBase, $suffix
+}
+$runDirectory = Join-Path $runRoot $runId
+$selectedPlayerSerial = ''
+$selectedGatewaySerial = ''
+if ([string]::IsNullOrWhiteSpace($ReportPath)) {
+    $ReportPath = Join-Path $runDirectory 'readiness.json'
+}
 
 function Add-Result {
     param(
@@ -22,6 +41,76 @@ function Add-Result {
         Status = $Status
         Detail = $Detail
     })
+}
+
+function Test-ComponentsPass {
+    param([Parameter(Mandatory)][string[]]$Components)
+    foreach ($component in $Components) {
+        $matching = @($results | Where-Object Component -CEQ $component)
+        if ($matching.Count -eq 0 -or @($matching | Where-Object Status -ne 'PASS').Count -gt 0) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Invoke-ReadOnlyFlywayCompatibility {
+    param(
+        [Parameter(Mandatory)][string]$Prefix,
+        [Parameter(Mandatory)][string]$Schema,
+        [Parameter(Mandatory)][int]$ExpectedVersion
+    )
+    $maven = Get-Command mvn -ErrorAction SilentlyContinue
+    if ($null -eq $maven) {
+        return [pscustomobject]@{ Status = 'BLOCKED'; Detail = 'Maven is unavailable for read-only Flyway source validation.' }
+    }
+
+    $validationDirectory = Join-Path $env:TEMP "bingo-flyway-validation-$runId-$Schema"
+    if (Test-Path -LiteralPath $validationDirectory) {
+        return [pscustomobject]@{ Status = 'BLOCKED'; Detail = 'A run-specific Flyway validation directory already exists.' }
+    }
+    $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
+    $arguments = @('--offline')
+    if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+        $arguments += @('--settings', $settingsFile)
+    }
+    $arguments += @(
+        "-Dbingo.build.directory=$validationDirectory",
+        "-Dbingo.qa.readonly.env-prefix=$Prefix",
+        "-Dbingo.qa.flyway.version=$ExpectedVersion",
+        '-Dtest=ReadOnlyFlywayCompatibilityTest',
+        'test'
+    )
+
+    $pushed = $false
+    try {
+        Push-Location $backendRoot
+        $pushed = $true
+        $validationOutput = & $maven.Source @arguments 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -eq 0) {
+            return [pscustomobject]@{
+                Status = 'PASS'
+                Detail = "Flyway read-only validate() matched source checksums and schema V$ExpectedVersion."
+            }
+        }
+        $outputText = $validationOutput -join "`n"
+        if ($outputText -match '(?i)checksum mismatch|FlywayValidateException|failed to validate migration|current schema version does not match') {
+            return [pscustomobject]@{
+                Status = 'FAIL'
+                Detail = "Flyway read-only source compatibility validation failed (Maven exit code $exitCode)."
+            }
+        }
+        return [pscustomobject]@{
+            Status = 'BLOCKED'
+            Detail = "Flyway read-only validation could not complete (Maven exit code $exitCode); inspect local tool/dependency readiness without exposing credentials."
+        }
+    } finally {
+        if ($pushed) { Pop-Location }
+        if (Test-Path -LiteralPath $validationDirectory -PathType Container) {
+            Remove-Item -LiteralPath $validationDirectory -Recurse -Force
+        }
+    }
 }
 
 function Get-LocalSetting {
@@ -99,6 +188,7 @@ function Invoke-VerifiedLoopbackGet {
             StatusCode = 0
             Body = ''
             Redirect = ''
+            Error = $_.Exception.Message
         }
     } finally {
         $client.Dispose()
@@ -134,7 +224,7 @@ function Test-LoopbackListener {
 }
 
 function Test-LocalAdmin {
-    $listeners = Test-LoopbackListener -Port 5173 -Component 'Admin'
+    $listeners = Test-LoopbackListener -Port 5174 -Component 'Admin'
     if ($null -eq $listeners) { return }
 
     $pids = @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
@@ -145,19 +235,19 @@ function Test-LocalAdmin {
     $commandLine = Get-ProcessCommandLine -ProcessId ([int]$pids[0])
     if ([string]::IsNullOrWhiteSpace($commandLine) -or
         $commandLine -notmatch '(?i)vite' -or $commandLine -notmatch '(?i)bingo-admin') {
-        Add-Result 'Admin' 'FAIL' 'Port 5173 is not owned by the repository Admin Vite process.'
+        Add-Result 'Admin' 'FAIL' 'Port 5174 is not owned by the repository Admin Vite process.'
         return
     }
 
     $hostName = Get-LoopbackRequestHost -Listeners $listeners
-    $rootUrl = "http://$hostName`:5173/"
+    $rootUrl = "http://$hostName`:5174/"
     $page = Invoke-VerifiedLoopbackGet -Url $rootUrl
     if ($page.StatusCode -ne 200 -or $page.Redirect) {
         Add-Result 'Admin' 'FAIL' 'Local Admin did not return HTTP 200 without a redirect.'
         return
     }
 
-    $module = Invoke-VerifiedLoopbackGet -Url "http://$hostName`:5173/src/api/http.ts"
+    $module = Invoke-VerifiedLoopbackGet -Url "http://$hostName`:5174/src/api/http.ts"
     if ($module.StatusCode -ne 200 -or $module.Redirect) {
         Add-Result 'Admin' 'BLOCKED' 'Could not verify the effective Admin API origin from its local Vite module.'
         return
@@ -171,8 +261,7 @@ function Test-LocalAdmin {
         return
     }
     $apiUri = [Uri]$apiMatch.Groups['origin'].Value
-    if ($apiUri.Scheme -cne 'http' -or
-        -not (Test-LoopbackHost -HostName $apiUri.Host) -or $apiUri.Port -ne 8080) {
+    if ($apiUri.Scheme -cne 'http' -or $apiUri.Host -cne '127.0.0.1' -or $apiUri.Port -ne 8080) {
         Add-Result 'Admin' 'FAIL' 'Effective Admin API origin is outside the approved local backend.'
         return
     }
@@ -240,6 +329,7 @@ function Test-ReadOnlyDatabase {
         [Parameter(Mandatory)][string]$Prefix,
         [Parameter(Mandatory)][string]$Schema,
         [Parameter(Mandatory)][int]$ExpectedFlyway,
+        [Parameter(Mandatory)][int[]]$SourceVersions,
         [switch]$Functional
     )
 
@@ -260,7 +350,7 @@ function Test-ReadOnlyDatabase {
     $uri = $null
     if (-not $url.StartsWith('jdbc:mysql://', [StringComparison]::OrdinalIgnoreCase) -or
         -not [Uri]::TryCreate(($url -replace '^jdbc:', ''), [UriKind]::Absolute, [ref]$uri) -or
-        -not (Test-LoopbackHost -HostName $uri.Host) -or $uri.Port -ne 3306 -or
+        $uri.Host -cne '127.0.0.1' -or $uri.Port -ne 3306 -or
         $uri.AbsolutePath.Trim('/') -cne $Schema -or
         $url -match '(?i)createDatabaseIfNotExist\s*=\s*true') {
         Add-Result $Component 'FAIL' 'Read-only database URL is outside the approved local schema.'
@@ -287,16 +377,18 @@ function Test-ReadOnlyDatabase {
     try {
         $identityOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT DATABASE(), CURRENT_USER(), @@port' 2>$null
+            --execute 'SELECT DATABASE(), CURRENT_USER(), @@hostname, @@port, CURRENT_ROLE()' 2>$null
         if ($LASTEXITCODE -ne 0 -or @($identityOutput).Count -ne 1) {
             Add-Result $Component 'FAIL' 'Read-only MySQL identity query failed.'
             return
         }
         $identity = ([string]$identityOutput[0]).Split([char]9)
         $account = if ($identity.Count -ge 2) { $identity[1] -split '@', 2 } else { @() }
-        if ($identity.Count -ne 3 -or $identity[0] -cne $Schema -or
+        if ($identity.Count -ne 5 -or $identity[0] -cne $Schema -or
             $account.Count -ne 2 -or $account[0] -cne $username -or
-            $account[1] -notin @('localhost', '127.0.0.1') -or $identity[2] -cne '3306') {
+            $account[1] -notin @('localhost', '127.0.0.1') -or
+            [string]::IsNullOrWhiteSpace($identity[2]) -or $identity[3] -cne '3306' -or
+            $identity[4] -cne 'NONE') {
             Add-Result $Component 'FAIL' 'Authenticated database identity does not match the local read-only target.'
             return
         }
@@ -308,36 +400,69 @@ function Test-ReadOnlyDatabase {
             Add-Result $Component 'FAIL' 'Could not verify the read-only database grants.'
             return
         }
-        $hasScopedSelect = $false
-        foreach ($grant in $grantOutput) {
-            $normalized = ([string]$grant).Replace('`', '').Trim().ToUpperInvariant()
-            if ($normalized -match '^GRANT USAGE ON \*\.\* ') { continue }
-            if ($normalized -match ('^GRANT SELECT ON ' + [regex]::Escape($Schema.ToUpperInvariant()) + '\.\* ')) {
-                $hasScopedSelect = $true
-                continue
-            }
-            Add-Result $Component 'FAIL' 'Database account has a grant beyond read-only access to the exact QA schema.'
-            return
-        }
-        if (-not $hasScopedSelect) {
-            Add-Result $Component 'FAIL' 'Database account lacks a schema-scoped SELECT grant.'
+        try {
+            Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
+            $null = Assert-AndroidTestReadonlyGrants -Grants @($grantOutput) `
+                -Schema $Schema -Username $username -AuthenticatedHost $account[1] `
+                -CurrentRole $identity[4]
+        } catch {
+            Add-Result $Component 'FAIL' 'Database account has global, cross-schema, writable, grant-option, or role-based privileges.'
             return
         }
 
         $flywayOutput = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1' 2>$null
-        if ($LASTEXITCODE -ne 0 -or @($flywayOutput).Count -ne 1) {
+            --execute 'SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank' 2>$null
+        if ($LASTEXITCODE -ne 0 -or @($flywayOutput).Count -eq 0) {
             Add-Result $Component 'FAIL' 'Read-only Flyway history query failed.'
             return
         }
-        $flyway = ([string]$flywayOutput[0]).Split([char]9)
-        if ($flyway.Count -ne 2 -or $flyway[1] -ne '1' -or
-            [int]$flyway[0] -ne $ExpectedFlyway) {
-            Add-Result $Component 'FAIL' 'Database Flyway history is unsuccessful or does not match the expected source version.'
+
+        $historyVersions = @()
+        $appliedVersions = @()
+        $baselineVersion = 0
+        $lastRank = 0
+        foreach ($historyRow in $flywayOutput) {
+            $parts = ([string]$historyRow).Split([char]9)
+            if ($parts.Count -ne 5 -or $parts[1] -cne '1' -or
+                $parts[3] -notmatch '^\d+$' -or [int]$parts[3] -le $lastRank) {
+                Add-Result $Component 'FAIL' 'Flyway history contains a failed, malformed, or unordered migration record.'
+                return
+            }
+            $lastRank = [int]$parts[3]
+            if (-not [string]::IsNullOrWhiteSpace($parts[0])) {
+                $historyVersions += $parts[0]
+                $appliedVersions += $parts[0]
+                if ($parts[4] -ceq 'BASELINE') {
+                    $baselineVersion = [Math]::Max($baselineVersion, [int]$parts[0])
+                }
+                if ($parts[4] -cne 'BASELINE' -and [int]$parts[0] -notin $SourceVersions) {
+                    Add-Result $Component 'FAIL' 'Flyway history contains a migration version absent from the current source.'
+                    return
+                }
+            }
+            if ($parts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($parts[2])) {
+                Add-Result $Component 'FAIL' 'Flyway SQL migration history is missing its checksum.'
+                return
+            }
+        }
+        if ($historyVersions.Count -eq 0 -or [int]$historyVersions[-1] -ne $ExpectedFlyway) {
+            Add-Result $Component 'FAIL' 'Current Flyway schema version does not match the expected source version.'
             return
         }
-        Add-Result $Component 'PASS' 'Local schema, authenticated read-only identity, exact-schema grants, and Flyway version verified.'
+        $pendingVersions = @(
+            $SourceVersions | Sort-Object -Unique | Where-Object {
+                [int]$_ -gt $baselineVersion -and [string]$_ -notin $appliedVersions
+            }
+        )
+        if ($pendingVersions.Count -gt 0) {
+            Add-Result $Component 'FAIL' 'Flyway source migrations are pending; backend startup would attempt an unauthorized schema change.'
+            return
+        }
+        $flywayCompatibility = Invoke-ReadOnlyFlywayCompatibility `
+            -Prefix $Prefix -Schema $Schema -ExpectedVersion $ExpectedFlyway
+        Add-Result $Component $flywayCompatibility.Status `
+            "Authenticated local read-only identity, exact-schema SELECT-only grants, no active roles, full successful Flyway history, applied source migrations, and schema version verified. $($flywayCompatibility.Detail)"
     } finally {
         if ($null -eq $previousPassword) {
             Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
@@ -408,15 +533,85 @@ function Test-Emulator {
     }
 }
 
+function Invoke-LocalQaLogin {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][hashtable]$Credentials,
+        [Parameter(Mandatory)][string]$Role
+    )
+
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(10)
+    $content = $null
+    $response = $null
+    $json = $null
+    try {
+        $json = $Credentials | ConvertTo-Json -Compress
+        $content = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
+        $response = $client.PostAsync("http://127.0.0.1:8080$Path", $content).GetAwaiter().GetResult()
+        if ([int]$response.StatusCode -ne 200) {
+            return [pscustomobject]@{ Authenticated = $false; Detail = 'The authorized local login was rejected.' }
+        }
+        $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+        if (-not $body.accessToken) {
+            return [pscustomobject]@{ Authenticated = $false; Detail = 'The local login response did not establish an authenticated session.' }
+        }
+        if ($Role -eq 'PLAYER' -and
+            ($body.user.status -cne 'ACTIVE' -or $body.user.roles -notcontains 'PLAYER')) {
+            return [pscustomobject]@{ Authenticated = $false; Detail = 'The local login did not resolve to an active Player account.' }
+        }
+        return [pscustomobject]@{ Authenticated = $true; Detail = 'Authorized local login succeeded; no credential or token was retained.' }
+    } catch {
+        return [pscustomobject]@{ Authenticated = $false; Detail = 'The local login request could not be verified.' }
+    } finally {
+        if ($content) { $content.Dispose() }
+        if ($response) { $response.Dispose() }
+        $client.Dispose()
+        $handler.Dispose()
+        $json = $null
+    }
+}
+
+$backendRoot = Join-Path $repoRoot 'bingo-backend'
+$adminSecrets = Join-Path $repoRoot 'bingo-admin\.env.qa'
+$playerSecrets = Join-Path $repoRoot 'bingo-player\e2e-secrets.json'
+$accountConfigurationReady = $false
+if ((Test-Path -LiteralPath $adminSecrets -PathType Leaf) -and
+    (Test-Path -LiteralPath $playerSecrets -PathType Leaf) -and
+    (Test-GitIgnoredLocalFile -Path $adminSecrets) -and
+    (Test-GitIgnoredLocalFile -Path $playerSecrets)) {
+    $adminSettings = @{}
+    foreach ($line in [System.IO.File]::ReadLines($adminSecrets)) {
+        if ($line -match '^\s*(BINGO_E2E_ADMIN_EMAIL|BINGO_E2E_ADMIN_PASSWORD)=(.*?)\s*$') {
+            $adminSettings[$matches[1]] = $matches[2].Trim().Trim('"').Trim("'")
+        }
+    }
+    try {
+        $playerSettings = Get-Content -LiteralPath $playerSecrets -Raw | ConvertFrom-Json
+        $accountConfigurationReady =
+            -not [string]::IsNullOrWhiteSpace([string]$adminSettings['BINGO_E2E_ADMIN_EMAIL']) -and
+            -not [string]::IsNullOrWhiteSpace([string]$adminSettings['BINGO_E2E_ADMIN_PASSWORD']) -and
+            -not [string]::IsNullOrWhiteSpace([string]$playerSettings.BINGO_QA_PLAYER_001_PHONE) -and
+            -not [string]::IsNullOrWhiteSpace([string]$playerSettings.BINGO_QA_PLAYER_001_PIN)
+    } catch {
+        $accountConfigurationReady = $false
+    }
+}
+
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $adminConfig = Join-Path $repoRoot 'bingo-admin\vite.config.ts'
 $playerLauncher = Join-Path $repoRoot 'scripts\Run-BingoLocal.ps1'
+$playerE2eRunner = Join-Path $PSScriptRoot 'Invoke-AndroidPlayerFunctionalE2E.ps1'
 $gatewayGradle = Join-Path $repoRoot 'bingo-payment-gateway\app\build.gradle.kts'
 $androidTestConfig = Join-Path $backendRoot 'src\test\resources\application-android-test.yml'
 $startBackendScript = Join-Path $PSScriptRoot 'Start-AndroidTestBackend.ps1'
 
 $adminConfigText = Get-Content -LiteralPath $adminConfig -Raw
 $playerLauncherText = Get-Content -LiteralPath $playerLauncher -Raw
+$playerE2eRunnerText = Get-Content -LiteralPath $playerE2eRunner -Raw
 $gatewayGradleText = Get-Content -LiteralPath $gatewayGradle -Raw
 $gatewayLocalFlavor = [regex]::Match($gatewayGradleText, '(?s)create\("local"\)\s*\{(?<body>.*?)\n\s*\}').Groups['body'].Value
 $androidTestConfigText = Get-Content -LiteralPath $androidTestConfig -Raw
@@ -426,11 +621,109 @@ if ($adminConfigText -match "http://localhost:8080" -and
     $playerLauncherText -match '10\.0\.2\.2' -and
     $playerLauncherText -match 'reverse tcp:8080 tcp:8080' -and
     $playerLauncherText -match 'ws://\$\{apiHost\}:8080/ws' -and
+    $playerE2eRunnerText -match 'reverse tcp:8080 tcp:8080' -and
+    $playerE2eRunnerText -match "API_BASE_URL\s*=\s*'http://127\.0\.0\.1:8080'" -and
+    $playerE2eRunnerText -match "WS_BASE_URL\s*=\s*'ws://127\.0\.0\.1:8080/ws'" -and
     $gatewayLocalFlavor -match 'applicationIdSuffix\s*=\s*"\.local"' -and
     $gatewayLocalFlavor -match 'BACKEND_BASE_URL.*10\.0\.2\.2:8080') {
     Add-Result 'Local client configuration' 'PASS' 'Admin, Player API/WebSocket, approved tunnel, and Gateway localDebug origins match the local-only policy.'
 } else {
     Add-Result 'Local client configuration' 'FAIL' 'A tracked local client origin or local build identity differs from the required target.'
+}
+
+if ($playerLauncherText -match 'reverse tcp:8080 tcp:8080' -and
+    $playerE2eRunnerText -match 'reverse tcp:8080 tcp:8080' -and
+    $playerE2eRunnerText -match '--remove tcp:8080') {
+    Add-Result 'Player ADB reverse policy' 'PASS' 'Player uses explicit-device tcp:8080 reverse mapping to host loopback and removes only a tunnel created by the runner.'
+} else {
+    Add-Result 'Player ADB reverse policy' 'FAIL' 'Player local launchers do not establish, verify, and scope the approved ADB reverse tunnel.'
+}
+
+if ($androidTestConfigText -match '(?m)^\s+show-components:\s*always\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+show-details:\s*never\s*$' -and
+    $startBackendText -match '--server\.address=127\.0\.0\.1') {
+    Add-Result 'QA health and bind policy' 'PASS' 'Health component status is exposed only in the QA profile with details hidden; the guarded launcher binds to IPv4 loopback.'
+} else {
+    Add-Result 'QA health and bind policy' 'FAIL' 'QA health visibility or explicit loopback binding differs from the required safe configuration.'
+}
+
+$nodeVersionPath = Join-Path $repoRoot '.node-version'
+$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+if (-not (Test-Path -LiteralPath $nodeVersionPath -PathType Leaf) -or $null -eq $nodeCommand) {
+    Add-Result 'Node.js runtime' 'BLOCKED' 'Node.js or the repository-pinned .node-version file is unavailable.'
+} else {
+    $requiredNodeVersion = (Get-Content -LiteralPath $nodeVersionPath -Raw).Trim()
+    $installedNodeVersion = (& $nodeCommand.Source --version 2>$null | Select-Object -First 1).TrimStart('v')
+    if ($installedNodeVersion -ceq $requiredNodeVersion) {
+        Add-Result 'Node.js runtime' 'PASS' "Node.js matches repository .node-version $requiredNodeVersion."
+    } else {
+        Add-Result 'Node.js runtime' 'BLOCKED' "Installed Node.js $installedNodeVersion does not match repository .node-version $requiredNodeVersion."
+    }
+}
+
+$javaCommand = Get-Command java.exe -ErrorAction SilentlyContinue
+$javaVersionOutput = if ($javaCommand) { & $javaCommand.Source -version 2>&1 | Out-String } else { '' }
+$javaHomeCandidate = if ($javaCommand) {
+    Split-Path -Parent (Split-Path -Parent $javaCommand.Source)
+} else { '' }
+if ($javaVersionOutput -match 'version "25(?:\.|")' -and
+    (Test-Path -LiteralPath (Join-Path $javaHomeCandidate 'bin\javac.exe') -PathType Leaf) -and
+    $startBackendText -match 'version "25' -and $startBackendText -match 'JAVA_HOME') {
+    Add-Result 'Backend JDK 25' 'PASS' 'JDK 25 is installed; the guarded launcher selects it for Maven and the backend process without changing global Java settings.'
+} else {
+    Add-Result 'Backend JDK 25' 'BLOCKED' 'An installed JDK 25 and guarded process-scoped selection are required for the Spring Boot backend build.'
+}
+
+$jdk17Candidates = @(
+    Get-ChildItem -Path `
+        'C:\Program Files\Java\jdk-17*',
+        'C:\Program Files\Eclipse Adoptium\jdk-17*',
+        'C:\Program Files\Microsoft\jdk-17*',
+        'C:\Program Files\Amazon Corretto\jdk17*',
+        'C:\Program Files\Zulu\zulu-17*',
+        'C:\Program Files\BellSoft\LibericaJDK-17*' `
+        -Directory -ErrorAction SilentlyContinue
+)
+if ($jdk17Candidates.Count -gt 0) {
+    Add-Result 'Gateway JDK 17' 'PASS' 'A local JDK 17 installation is available for process-scoped Gateway Gradle builds.'
+} else {
+    Add-Result 'Gateway JDK 17' 'BLOCKED' 'JDK 17 is not installed; Gateway Gradle builds require JDK 17. Installation needs approval.'
+}
+
+$flutterCommand = Get-Command flutter.bat -ErrorAction SilentlyContinue
+if ($null -eq $flutterCommand) {
+    Add-Result 'Flutter Android toolchain' 'BLOCKED' 'Flutter is unavailable for the Player Android build.'
+} else {
+    $flutterDoctorOutput = & $flutterCommand.Source doctor -v 2>&1 | Out-String
+    $flutterDoctorExitCode = $LASTEXITCODE
+    if ($flutterDoctorExitCode -eq 0 -and
+        $flutterDoctorOutput -match 'Android toolchain - develop for Android devices' -and
+        $flutterDoctorOutput -match 'Android SDK version 36\.0\.0' -and
+        $flutterDoctorOutput -match 'Java version .*25') {
+        Add-Result 'Flutter Android toolchain' 'PASS' 'Flutter doctor verifies Android SDK 36.0.0 and a compatible process-selected JDK 25.'
+    } else {
+        Add-Result 'Flutter Android toolchain' 'BLOCKED' 'Flutter doctor did not verify Android SDK 36.0.0 with a compatible Android JDK.'
+    }
+}
+
+$sdkRoot = if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_SDK_ROOT)) {
+    $env:ANDROID_SDK_ROOT
+} elseif (-not [string]::IsNullOrWhiteSpace($env:ANDROID_HOME)) {
+    $env:ANDROID_HOME
+} else {
+    Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+}
+$requiredSdkFiles = @(
+    (Join-Path $sdkRoot 'platform-tools\adb.exe'),
+    (Join-Path $sdkRoot 'emulator\emulator.exe'),
+    (Join-Path $sdkRoot 'platforms\android-36\android.jar'),
+    (Join-Path $sdkRoot 'build-tools\36.0.0\aapt.exe')
+)
+$missingSdkFiles = @($requiredSdkFiles | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+if ($missingSdkFiles.Count -eq 0) {
+    Add-Result 'Android SDK components' 'PASS' 'ADB, emulator, Android API 36 platform, and Build Tools 36.0.0 are installed.'
+} else {
+    Add-Result 'Android SDK components' 'BLOCKED' 'Required Android SDK components are missing; no SDK download was attempted.'
 }
 
 if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
@@ -442,6 +735,20 @@ if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
     Add-Result 'Notification routing' 'PASS' 'Android-test mail is loopback-only and external/push delivery is disabled by test profile and guarded launcher.'
 } else {
     Add-Result 'Notification routing' 'FAIL' 'Local test profile or guarded launcher does not enforce loopback-only mail and disabled external delivery.'
+}
+
+$databaseListeners = @(Get-LocalListeners -Port 3306)
+if ($databaseListeners.Count -eq 0) {
+    Add-Result 'Database listener binding' 'BLOCKED' 'No local MySQL listener is available on port 3306.'
+    $databaseListenerVerified = $false
+} elseif (@($databaseListeners | Where-Object {
+    $_.LocalAddress -notin @('127.0.0.1', '::1')
+}).Count -gt 0) {
+    Add-Result 'Database listener binding' 'FAIL' 'MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent.'
+    $databaseListenerVerified = $false
+} else {
+    Add-Result 'Database listener binding' 'PASS' 'MySQL port 3306 is bound only to loopback.'
+    $databaseListenerVerified = $true
 }
 
 $testEnv = Join-Path $backendRoot '.env.test'
@@ -476,10 +783,12 @@ $sourceFlywayVersions = @(
 $expectedFunctionalFlyway = if ($sourceFlywayVersions.Count -gt 0) {
     ($sourceFlywayVersions | Measure-Object -Maximum).Maximum
 } else { 0 }
-if ($expectedFunctionalFlyway -gt 0) {
+if (-not $databaseListenerVerified) {
+    Add-Result 'Functional QA DB isolation' 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
+} elseif ($expectedFunctionalFlyway -gt 0) {
     Test-ReadOnlyDatabase -Component 'Functional QA DB isolation' `
         -Prefix 'BINGO_QA_READONLY_MYSQL' -Schema 'bingo_qa_test' `
-        -ExpectedFlyway $expectedFunctionalFlyway -Functional
+        -ExpectedFlyway $expectedFunctionalFlyway -SourceVersions $sourceFlywayVersions -Functional
 } else {
     Add-Result 'Functional QA DB isolation' 'BLOCKED' 'Could not determine the current source Flyway version.'
 }
@@ -500,6 +809,7 @@ $mavenTargetUri = $null
 $mavenTargetOk = $mavenUrl -and $mavenUrl.StartsWith('jdbc:mysql://', [StringComparison]::OrdinalIgnoreCase) -and
     [Uri]::TryCreate(($mavenUrl -replace '^jdbc:', ''), [UriKind]::Absolute, [ref]$mavenTargetUri) -and
     (Test-LoopbackHost -HostName $mavenTargetUri.Host) -and
+    $mavenTargetUri.Host -ceq '127.0.0.1' -and
     $mavenTargetUri.Port -eq 3306 -and
     $mavenTargetUri.AbsolutePath.Trim('/') -ceq 'bingo_qa_maven_test' -and
     $mavenUsername -ceq 'bingo_qa_maven_runner' -and
@@ -512,149 +822,76 @@ if (-not (Test-Path -LiteralPath $mavenEnv -PathType Leaf)) {
     Add-Result 'Maven DB configuration' 'FAIL' 'Maven target or existing guarded runner does not match the local disposable schema.'
 } else {
     Add-Result 'Maven DB configuration' 'PASS' 'Configured target matches the guarded local bingo_qa_maven_test lane; no integration tests were run.'
-    Test-ReadOnlyDatabase -Component 'Maven DB isolation' `
-        -Prefix 'BINGO_QA_MAVEN_READONLY_MYSQL' -Schema 'bingo_qa_maven_test' `
-        -ExpectedFlyway ([int]$mavenExpectedMatch.Groups['version'].Value)
-}
-
-$adminSecrets = Join-Path $repoRoot 'bingo-admin\.env.qa'
-$playerSecrets = Join-Path $repoRoot 'bingo-player\e2e-secrets.json'
-$accountConfigurationReady = $false
-if ((Test-Path -LiteralPath $adminSecrets -PathType Leaf) -and
-    (Test-Path -LiteralPath $playerSecrets -PathType Leaf) -and
-    (Test-GitIgnoredLocalFile -Path $adminSecrets) -and
-    (Test-GitIgnoredLocalFile -Path $playerSecrets)) {
-    $adminKeys = @(
-        foreach ($line in [System.IO.File]::ReadLines($adminSecrets)) {
-            if ($line -match '^\s*(BINGO_E2E_ADMIN_EMAIL|BINGO_E2E_ADMIN_PASSWORD)=(.*?)\s*$' -and
-                -not [string]::IsNullOrWhiteSpace($matches[2].Trim().Trim('"').Trim("'"))) {
-                $matches[1]
-            }
-        }
-    )
-    try {
-        $playerConfig = Get-Content -LiteralPath $playerSecrets -Raw | ConvertFrom-Json
-        $accountConfigurationReady = @('BINGO_E2E_ADMIN_EMAIL', 'BINGO_E2E_ADMIN_PASSWORD') |
-            Where-Object { $_ -notin $adminKeys } | Measure-Object | Select-Object -ExpandProperty Count
-        $accountConfigurationReady = $accountConfigurationReady -eq 0 -and
-            -not [string]::IsNullOrWhiteSpace([string]$playerConfig.BINGO_QA_PLAYER_001_PHONE) -and
-            -not [string]::IsNullOrWhiteSpace([string]$playerConfig.BINGO_QA_PLAYER_001_PIN)
-    } catch {
-        $accountConfigurationReady = $false
+    if (-not $databaseListenerVerified) {
+        Add-Result 'Maven DB isolation' 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
+    } else {
+        Test-ReadOnlyDatabase -Component 'Maven DB isolation' `
+            -Prefix 'BINGO_QA_MAVEN_READONLY_MYSQL' -Schema 'bingo_qa_maven_test' `
+            -ExpectedFlyway ([int]$mavenExpectedMatch.Groups['version'].Value) `
+            -SourceVersions @($sourceFlywayVersions | Where-Object {
+                $_ -le [int]$mavenExpectedMatch.Groups['version'].Value
+            })
     }
 }
+
 if ($accountConfigurationReady) {
     Add-Result 'Test account configuration' 'PASS' 'Ignored local Admin and Player credential files contain the required keys; values were not displayed.'
 } else {
     Add-Result 'Test account configuration' 'BLOCKED' 'Required ignored local Admin/Player test account configuration is unavailable or incomplete.'
 }
-Add-Result 'Test account availability' 'BLOCKED' 'No login was attempted; account validity must be verified only against the verified local application.'
 
 Test-LocalAdmin
 Test-LocalWebsite
 
 $backendListeners = @(Get-LocalListeners -Port 8080)
 if ($backendListeners.Count -eq 0) {
-    Add-Result 'Backend runtime' 'BLOCKED' 'No backend is listening on 127.0.0.1:8080; do not substitute the development launcher.'
+    Add-Result 'Backend runtime' 'BLOCKED' 'No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher.'
 } else {
-    $backendPidList = @($backendListeners | Select-Object -ExpandProperty OwningProcess -Unique)
-    $identityPath = Join-Path $repoRoot 'docs\qa\evidence\module-06a5\backend-identity-preflight.json'
-    $nonLoopbackBackendListeners = @($backendListeners | Where-Object {
-        $_.LocalAddress -notin @('127.0.0.1', '::1')
-    })
-    if ($nonLoopbackBackendListeners.Count -gt 0) {
-        Add-Result 'Backend runtime' 'FAIL' 'Port 8080 is bound to a wildcard or non-loopback interface.'
-    } elseif ($backendPidList.Count -ne 1 -or -not (Test-Path -LiteralPath $identityPath -PathType Leaf)) {
-        Add-Result 'Backend runtime' 'BLOCKED' 'Backend listener lacks unique process identity or guarded startup evidence.'
-    } else {
-        try {
-            $backendIdentity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
-            $commandLine = Get-ProcessCommandLine -ProcessId ([int]$backendPidList[0])
-            $artifactExists = Test-Path -LiteralPath ([string]$backendIdentity.artifactPath) -PathType Leaf
-            $artifactMatches = $false
-            if ($artifactExists) {
-                $artifactMatches = (Get-FileHash -LiteralPath ([string]$backendIdentity.artifactPath) -Algorithm SHA256).Hash -eq
-                    [string]$backendIdentity.artifactSha256
-            }
-            $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
-            Import-Module $policyModule -Force
-            $currentSourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
-            $resourcesPath = Join-Path $backendRoot 'src\test\resources'
-            $resourcesUri = ([Uri]::new(($resourcesPath.TrimEnd('\') + '\'))).AbsoluteUri
-            $processMatchesArtifact = Test-AndroidTestProcessCommandLine `
-                -ProcessId ([int]$backendPidList[0]) `
-                -JarPath ([string]$backendIdentity.artifactPath) `
-                -TestResourcesUri $resourcesUri
-            $runtimeLogDir = Join-Path $env:TEMP 'bingo-platform-module-06a5'
-            $runtimeIdentityLine = @(
-                Select-String -Path @(
-                    (Join-Path $runtimeLogDir 'backend.stdout.log'),
-                    (Join-Path $runtimeLogDir 'backend.stderr.log')
-                ) -Pattern ('QA_TEST_RUNTIME_IDENTITY pid=' + [int]$backendIdentity.processId + ' ') `
-                    -ErrorAction SilentlyContinue
-            ) | Select-Object -Last 1
-            $runtimeGuardsLine = @(
-                Select-String -Path @(
-                    (Join-Path $runtimeLogDir 'backend.stdout.log'),
-                    (Join-Path $runtimeLogDir 'backend.stderr.log')
-                ) -Pattern 'QA_TEST_RUNTIME_GUARDS .*' -ErrorAction SilentlyContinue
-            ) | Select-Object -Last 1
-            $runtimeIdentityText = [string]$runtimeIdentityLine.Line
-            $runtimeGuardText = [string]$runtimeGuardsLine.Line
-            $identityPattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + [int]$backendIdentity.processId +
-                ' profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
-                [regex]::Escape([string]$backendIdentity.flyway) + ' commit=' +
-                [regex]::Escape([string]$backendIdentity.sourceCommit) + ' artifactSha256=' +
-                [regex]::Escape([string]$backendIdentity.artifactSha256) + ' sourceSha256=' +
-                [regex]::Escape([string]$backendIdentity.sourceSha256)
-            $grantCheck = @($results | Where-Object {
-                $_.Component -eq 'Functional QA DB isolation' -and $_.Status -eq 'PASS'
-            }).Count -eq 1
-            $expectedIdentity = $backendIdentity.profile -eq 'android-test' -and
-                $backendIdentity.database -eq 'bingo_qa_test' -and
-                $backendIdentity.jdbcHost -eq '127.0.0.1' -and
-                [int]$backendIdentity.jdbcPort -eq 3306 -and
-                $backendIdentity.backendUrl -eq 'http://127.0.0.1:8080' -and
-                $backendIdentity.emulatorBackendUrl -eq 'http://10.0.2.2:8080' -and
-                $backendIdentity.adminOrigin -eq 'http://127.0.0.1:5174' -and
-                $backendIdentity.drawScheduler -eq 'disabled' -and
-                $backendIdentity.financialPostingAndSimulation -eq 'disabled' -and
-                [int]$backendIdentity.processId -eq [int]$backendPidList[0] -and
-                $backendIdentity.mysqlAuthenticatedIdentity -match '^[A-Za-z0-9_]+@(localhost|127\.0\.0\.1)$' -and
-                $backendIdentity.mysqlUsername -match '^[A-Za-z0-9_]+$' -and
-                $backendIdentity.sourceSha256 -eq $currentSourceFingerprint -and
-                $artifactMatches -and $processMatchesArtifact -and $grantCheck -and
-                $commandLine -match '--spring\.profiles\.active=android-test' -and
-                $commandLine -match '--spring\.flyway\.locations=classpath:db/migration/common,classpath:db/migration/test' -and
-                $commandLine -match '--spring\.flyway\.clean-disabled=true' -and
-                $commandLine -match '--spring\.jpa\.hibernate\.ddl-auto=validate' -and
-                $commandLine -match '--app\.wallet\.deposit-simulation-enabled=false' -and
-                $commandLine -match '--app\.wallet\.adjustment-simulation-enabled=false' -and
-                $commandLine -match '--app\.qa\.synthetic-financial-tests-enabled=false' -and
-                $commandLine -match '--spring\.mail\.host=127\.0\.0\.1' -and
-                $commandLine -match '--app\.notifications\.external-delivery-enabled=false' -and
-                $commandLine -match '--app\.notifications\.scheduled-dispatch-enabled=false' -and
-                $commandLine -match '--app\.notifications\.fcm\.enabled=false' -and
-                $runtimeIdentityText -match $identityPattern -and
-                $runtimeGuardText -match 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174'
-            if (-not $expectedIdentity) {
-                Add-Result 'Backend runtime' 'BLOCKED' 'Running process is not fully proven against current source, read-only DB grants, profile, artifact, financial, and notification guards.'
-            } else {
-                $health = Invoke-VerifiedLoopbackGet -Url 'http://127.0.0.1:8080/actuator/health'
-                $healthBody = $health.Body | ConvertFrom-Json
-                if ($health.StatusCode -ne 200 -or $healthBody.status -ne 'UP') {
-                    Add-Result 'Backend runtime' 'FAIL' 'Verified local backend health is not UP.'
-                } elseif ($null -eq $healthBody.components -or $null -eq $healthBody.components.db -or
-                    $healthBody.components.db.status -ne 'UP') {
-                    Add-Result 'Backend runtime' 'BLOCKED' 'Actuator does not expose a verified local database health status.'
-                } else {
-                    Add-Result 'Backend runtime' 'PASS' 'Listener PID, guarded android-test identity, loopback-only integrations, and local health match.'
-                }
-            }
-        } catch {
-            Add-Result 'Backend runtime' 'BLOCKED' 'Could not verify the active backend against sanitized guarded identity evidence.'
+    try {
+        Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
+        $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+        $backendIdentity = $backendVerification.Identity
+        if ($backendIdentity.mysqlUsername -notmatch '^[A-Za-z0-9_]+$' -or
+            $backendIdentity.mysqlAuthenticatedIdentity -notmatch '^[A-Za-z0-9_]+@(localhost|127\.0\.0\.1)$') {
+            throw 'Runtime MySQL identity is not local.'
         }
+        Add-Result 'Backend runtime' 'PASS' 'Live PID/start time, run-specific logs, artifact/hash, source commit/fingerprint, runtime identity, loopback bind, and database health verified.'
+    } catch {
+        Add-Result 'Backend runtime' 'BLOCKED' 'Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof.'
     }
+}
+
+if (Test-ComponentsPass -Components @(
+    'Backend runtime', 'Database listener binding', 'Functional DB isolation',
+    'Notification routing', 'QA health and bind policy'
+)) {
+    if (-not $accountConfigurationReady) {
+        Add-Result 'Admin local login' 'BLOCKED' 'Authorized local Admin credentials are unavailable; no login attempt was sent.'
+        Add-Result 'Player local login' 'BLOCKED' 'Authorized local Player credentials are unavailable; no login attempt was sent.'
+        Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because authorized local account configuration is unavailable.'
+    } else {
+        $adminLogin = Invoke-LocalQaLogin -Path '/api/v1/admin/login' `
+            -Credentials @{ email = [string]$adminSettings['BINGO_E2E_ADMIN_EMAIL']; password = [string]$adminSettings['BINGO_E2E_ADMIN_PASSWORD'] } `
+            -Role 'ADMIN'
+        $playerLogin = Invoke-LocalQaLogin -Path '/api/v1/auth/login' `
+            -Credentials @{ phoneNumber = [string]$playerSettings.BINGO_QA_PLAYER_001_PHONE; password = [string]$playerSettings.BINGO_QA_PLAYER_001_PIN } `
+            -Role 'PLAYER'
+        foreach ($login in @(
+            [pscustomobject]@{ Component = 'Admin local login'; Result = $adminLogin },
+            [pscustomobject]@{ Component = 'Player local login'; Result = $playerLogin }
+        )) {
+            $status = if ($login.Result.Authenticated) { 'PASS' } else { 'BLOCKED' }
+            Add-Result $login.Component $status $login.Result.Detail
+        }
+        $adminSettings['BINGO_E2E_ADMIN_PASSWORD'] = $null
+        $playerSettings.BINGO_QA_PLAYER_001_PIN = $null
+        $adminLogin = $null
+        $playerLogin = $null
+    }
+} else {
+    Add-Result 'Admin local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
+    Add-Result 'Player local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
+    Add-Result 'Test account availability' 'BLOCKED' 'No login attempt was sent; backend, loopback database isolation, notification, and bind safeguards were not all established.'
 }
 
 $adb = Get-Command adb.exe -ErrorAction SilentlyContinue
@@ -671,12 +908,16 @@ if ($null -eq $adb) {
 }
 if ($null -eq $adb) {
     Add-Result 'Android emulator allocation' 'BLOCKED' 'ADB is not available; no emulator was started or modified.'
+    Add-Result 'Player emulator readiness' 'BLOCKED' 'Cannot inspect a Player emulator without ADB.'
+    Add-Result 'Gateway emulator readiness' 'BLOCKED' 'Cannot inspect a Gateway emulator without ADB.'
     Add-Result 'Player local build' 'BLOCKED' 'Cannot inspect the explicit Player emulator without ADB.'
     Add-Result 'Gateway localDebug build' 'BLOCKED' 'Cannot inspect the explicit Gateway emulator without ADB.'
 } else {
     $deviceList = & $adb.Source devices 2>$null
     if ($LASTEXITCODE -ne 0) {
         Add-Result 'Android emulator allocation' 'FAIL' 'ADB device discovery failed.'
+        Add-Result 'Player emulator readiness' 'BLOCKED' 'ADB device discovery failed.'
+        Add-Result 'Gateway emulator readiness' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Player local build' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Gateway localDebug build' 'BLOCKED' 'ADB device discovery failed.'
     } else {
@@ -685,49 +926,249 @@ if ($null -eq $adb) {
                 if ([string]$_ -match '^(emulator-\d+)\s+device$') { $matches[1] }
             }
         )
-        if ($PlayerSerial -and $GatewaySerial -and $PlayerSerial -cne $GatewaySerial) {
-            $player = Test-Emulator -Adb $adb.Source -Serial $PlayerSerial -Package 'com.bakaroo.bingo_app'
-            $gateway = Test-Emulator -Adb $adb.Source -Serial $GatewaySerial -Package 'com.bakaroo.bingogateway.local' -Gateway
-            if ($player.Healthy -and $gateway.Healthy) {
-                Add-Result 'Android emulator allocation' 'PASS' 'Two distinct explicitly selected emulators are responsive.'
-            } else {
-                Add-Result 'Android emulator allocation' 'BLOCKED' "Separate healthy emulators are not available (Player=$PlayerSerial; Gateway=$GatewaySerial)."
+        $deviceFacts = @(
+            foreach ($serial in $connectedSerials) {
+                $health = Test-Emulator -Adb $adb.Source -Serial $serial -Package 'qa.health.probe'
+                $playerInstall = Test-Emulator -Adb $adb.Source -Serial $serial -Package 'com.bakaroo.bingo_app'
+                $gatewayInstall = Test-Emulator -Adb $adb.Source -Serial $serial `
+                    -Package 'com.bakaroo.bingogateway.local' -Gateway
+                [pscustomobject]@{
+                    Serial = $serial
+                    Healthy = [bool]$health.Healthy
+                    PlayerInstalled = [bool]$playerInstall.PackageInstalled
+                    GatewayInstalled = [bool]$gatewayInstall.PackageInstalled
+                    GatewayUseAllowed = [bool]$gatewayInstall.Healthy
+                }
             }
-            $playerTunnel = Invoke-AdbRead -Adb $adb.Source -Serial $PlayerSerial -Arguments @('reverse', '--list')
-            $playerTunnelOk = $playerTunnel.ExitCode -eq 0 -and
-                @($playerTunnel.Output | Where-Object { $_ -match '(^|\s)tcp:8080\s+tcp:8080$' }).Count -gt 0
-            if (-not $player.Healthy -or -not $player.PackageInstalled) {
+        )
+        $healthyDevices = @($deviceFacts | Where-Object Healthy)
+        $selectedPlayer = if ($PlayerSerial) {
+            $deviceFacts | Where-Object Serial -CEQ $PlayerSerial | Select-Object -First 1
+        } else {
+            @($healthyDevices | Where-Object PlayerInstalled | Select-Object -First 1) +
+                @($healthyDevices | Where-Object PlayerInstalled -eq $false | Select-Object -First 1) |
+                Select-Object -First 1
+        }
+        if (-not $selectedPlayer -and -not $PlayerSerial -and $healthyDevices.Count -gt 0) {
+            $selectedPlayer = $healthyDevices | Select-Object -First 1
+        }
+        $selectedPlayerSerial = if ($selectedPlayer) { [string]$selectedPlayer.Serial } else { '' }
+        $selectedGateway = if ($GatewaySerial) {
+            $deviceFacts | Where-Object Serial -CEQ $GatewaySerial | Select-Object -First 1
+        } else {
+            @($healthyDevices | Where-Object {
+                $_.GatewayUseAllowed -and $_.GatewayInstalled -and $_.Serial -cne $selectedPlayerSerial
+            } | Select-Object -First 1) +
+                @($healthyDevices | Where-Object {
+                    $_.GatewayUseAllowed -and $_.Serial -cne $selectedPlayerSerial
+                } | Select-Object -First 1) |
+                Select-Object -First 1
+        }
+        if (-not $selectedGateway -and -not $GatewaySerial -and $selectedPlayer) {
+            $selectedGateway = $healthyDevices | Where-Object {
+                $_.Serial -cne $selectedPlayer.Serial -and $_.GatewayUseAllowed
+            } | Select-Object -First 1
+        }
+        $selectedGatewaySerial = if ($selectedGateway) { [string]$selectedGateway.Serial } else { '' }
+        $twoHealthy = $selectedPlayer -and $selectedGateway -and
+            $selectedPlayer.Serial -cne $selectedGateway.Serial -and
+            $selectedPlayer.Healthy -and $selectedGateway.Healthy -and $selectedGateway.GatewayUseAllowed
+        if ($selectedPlayer -and $selectedPlayer.Healthy) {
+            Add-Result 'Player emulator readiness' 'PASS' "Player emulator $($selectedPlayer.Serial) is independently responsive."
+        } else {
+            Add-Result 'Player emulator readiness' 'BLOCKED' 'No responsive Player emulator is available.'
+        }
+        if ($selectedGateway -and $selectedGateway.Healthy -and $selectedGateway.GatewayUseAllowed -and
+            $selectedGateway.Serial -cne $selectedPlayerSerial) {
+            Add-Result 'Gateway emulator readiness' 'PASS' "Gateway emulator $($selectedGateway.Serial) is independently responsive and not showing the development application."
+        } else {
+            Add-Result 'Gateway emulator readiness' 'BLOCKED' 'No separate responsive Gateway emulator is available without the development app in foreground.'
+        }
+        if ($twoHealthy) {
+            Add-Result 'Android emulator allocation' 'PASS' "Independent responsive emulators selected (Player=$selectedPlayerSerial; Gateway=$selectedGatewaySerial); installation state was checked separately."
+        } else {
+            Add-Result 'Android emulator allocation' 'BLOCKED' "Two distinct responsive emulators could not be allocated (Player=$selectedPlayerSerial; Gateway=$selectedGatewaySerial)."
+        }
+
+        if (-not $selectedPlayer) {
+            Add-Result 'Player local build' 'BLOCKED' 'No responsive Player emulator is available.'
+            Add-Result 'Player runtime destination' 'BLOCKED' 'Player API/WebSocket destination is not verified from an installed local build.'
+        } else {
+            $player = Test-Emulator -Adb $adb.Source -Serial $selectedPlayer.Serial -Package 'com.bakaroo.bingo_app'
+            if (-not $player.Healthy) {
                 Add-Result 'Player local build' 'BLOCKED' $player.Detail
-            } elseif (-not $playerTunnelOk) {
-                Add-Result 'Player local build' 'BLOCKED' 'Local debug package is present, but the approved explicit-device reverse tunnel is not verified.'
+            } elseif (-not $player.PackageInstalled) {
+                Add-Result 'Player local build' 'BLOCKED' 'Expected local-debug Player package is absent or not debuggable.'
             } else {
-                Add-Result 'Player local build' 'PASS' 'Debuggable Player package and explicit local backend tunnel are present; no app was launched.'
+                Add-Result 'Player local build' 'PASS' 'Expected debuggable Player package is present on a responsive explicit emulator; package identity does not prove its backend destination.'
             }
+            Add-Result 'Player runtime destination' 'BLOCKED' 'The installed Player API and WebSocket destinations have not been verified from actual local runtime traffic.'
+        }
+
+        if (-not $selectedGateway) {
+            Add-Result 'Gateway localDebug build' 'BLOCKED' 'No separate responsive Gateway emulator is available.'
+            Add-Result 'Gateway runtime destination' 'BLOCKED' 'Gateway backend destination is not verified from an installed localDebug runtime.'
+        } else {
+            $gateway = Test-Emulator -Adb $adb.Source -Serial $selectedGateway.Serial `
+                -Package 'com.bakaroo.bingogateway.local' -Gateway
             if (-not $gateway.Healthy -or -not $gateway.PackageInstalled) {
                 Add-Result 'Gateway localDebug build' 'BLOCKED' $gateway.Detail
             } else {
-                Add-Result 'Gateway localDebug build' 'PASS' 'Local package identity and debuggable build are present; no app was launched.'
+                Add-Result 'Gateway localDebug build' 'PASS' 'Local package is installed and debuggable; compiled backend destination is not inferred from package identity.'
             }
-        } else {
-            Add-Result 'Android emulator allocation' 'BLOCKED' "Supply two distinct responsive emulator serials. Discovered: $($connectedSerials -join ', ')."
-            Add-Result 'Player local build' 'BLOCKED' 'No explicit Player emulator serial was supplied.'
-            Add-Result 'Gateway localDebug build' 'BLOCKED' 'No explicit Gateway emulator serial was supplied.'
+            Add-Result 'Gateway runtime destination' 'BLOCKED' 'Gateway localDebug API destination has not been verified from actual local runtime traffic.'
         }
     }
 }
 
-Add-Result 'External payment providers' 'BLOCKED' 'No local provider simulator is authorized by this preflight; do not initiate external payment traffic.'
+Add-Result 'Financial posting approval' 'BLOCKED' 'Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled.'
+Add-Result 'Local candidate SMS simulation' 'BLOCKED' 'No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured.'
+Add-Result 'External provider simulator' 'BLOCKED' 'No authorized local provider settlement simulator is configured; do not contact an external payment provider.'
 
-$results | Format-Table -Property Component, Status, Detail -Wrap -AutoSize
-$failed = @($results | Where-Object Status -eq 'FAIL').Count
-$blocked = @($results | Where-Object Status -eq 'BLOCKED').Count
-if ($failed -gt 0) {
-    Write-Output 'Overall: NOT READY (FAIL)'
-    exit 1
+function Get-RequiredStatus {
+    param([Parameter(Mandatory)][string[]]$Components)
+    $componentResults = @(
+        foreach ($component in $Components) {
+            $matching = @($results | Where-Object Component -CEQ $component)
+            if ($matching.Count -eq 0) {
+                [pscustomobject]@{ Component = $component; Status = 'BLOCKED'; Detail = 'No readiness evidence was produced.' }
+            } else {
+                $matching
+            }
+        }
+    )
+    $status = if (@($componentResults | Where-Object Status -eq 'FAIL').Count -gt 0) {
+        'FAIL'
+    } elseif (@($componentResults | Where-Object Status -ne 'PASS').Count -gt 0) {
+        'BLOCKED'
+    } else {
+        'READY'
+    }
+    return [pscustomobject]@{
+        Status = $status
+        RequiredComponents = @($Components)
+        Unresolved = @($componentResults | Where-Object Status -ne 'PASS')
+    }
 }
-if ($blocked -gt 0) {
-    Write-Output 'Overall: NOT READY (BLOCKED)'
-    exit 2
+
+$componentReadiness = [ordered]@{
+    Infrastructure = Get-RequiredStatus -Components @(
+        'Node.js runtime', 'Backend JDK 25', 'Gateway JDK 17', 'Flutter Android toolchain', 'Android SDK components',
+        'Database listener binding', 'Functional DB isolation', 'Maven DB isolation', 'QA health and bind policy'
+    )
+    Backend = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation',
+        'Notification routing', 'QA health and bind policy'
+    )
+    Admin = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Admin', 'Admin local login'
+    )
+    Website = Get-RequiredStatus -Components @('Website')
+    Player = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Player emulator readiness',
+        'Flutter Android toolchain', 'Android SDK components', 'Local client configuration',
+        'Player ADB reverse policy', 'Player local build', 'Player local login'
+    )
+    Gateway = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Gateway emulator readiness',
+        'Gateway JDK 17', 'Local client configuration', 'Gateway localDebug build'
+    )
+    FinancialScenarios = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation'
+    )
+    FinancialPostingScenarios = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Financial posting approval'
+    )
+    ExternalProviderScenarios = Get-RequiredStatus -Components @(
+        'Backend runtime', 'Database listener binding', 'Functional DB isolation', 'Local candidate SMS simulation',
+        'External provider simulator'
+    )
 }
-Write-Output 'Overall: READY'
+$componentReadiness.FullPlatformAcceptance = Get-RequiredStatus -Components @(
+    'Node.js runtime', 'Backend JDK 25', 'Gateway JDK 17', 'Flutter Android toolchain', 'Android SDK components',
+    'Database listener binding', 'Functional DB isolation', 'Maven DB isolation', 'Backend runtime', 'Notification routing',
+    'QA health and bind policy',
+    'Admin', 'Admin local login', 'Website', 'Android emulator allocation',
+    'Player emulator readiness', 'Gateway emulator readiness',
+    'Player ADB reverse policy',
+    'Player local build', 'Player runtime destination', 'Player local login',
+    'Gateway localDebug build', 'Gateway runtime destination',
+    'Financial posting approval', 'Local candidate SMS simulation', 'External provider simulator'
+)
+$requestedReadiness = $componentReadiness[$RequestedScope]
+$unresolved = @(
+    foreach ($readiness in $componentReadiness.GetEnumerator()) {
+        foreach ($item in $readiness.Value.Unresolved) {
+            [pscustomobject]@{
+                Scope = $readiness.Key
+                Component = $item.Component
+                Status = $item.Status
+                Detail = $item.Detail
+            }
+        }
+    }
+)
+$approvalsRequired = @(
+    'Approval required to install Node.js 22.23.4 from https://nodejs.org/dist/v22.23.4/ if the repository-pinned version remains unavailable; select it per process/project, not globally.',
+    'Approval required to install an isolated JDK 17 from https://adoptium.net/temurin/releases/?version=17 for the Payment Gateway Gradle build; select it per process, not globally.',
+    'Approval required to install a stable Android API 36 emulator image from the official Android SDK if existing emulators remain unresponsive and an API 36 AVD is needed.',
+    'DBA approval required to set the local MySQL [mysqld] bind-address to 127.0.0.1 and perform a controlled restart; current 3306 listener is wildcard (::), so database checks are withheld.',
+    'Obtain DBA approval before provisioning or changing any local read-only database account/grant.',
+    'Obtain explicit financial approval before any settlement proof, financial posting, or wallet credit.'
+)
+$readinessReport = [ordered]@{
+    generatedAt = [DateTimeOffset]::UtcNow.ToString('o')
+    runId = $runId
+    requestedScope = $RequestedScope
+    requestedScopeStatus = $requestedReadiness.Status
+    deviceAllocation = [ordered]@{
+        playerSerial = $selectedPlayerSerial
+        gatewaySerial = $selectedGatewaySerial
+    }
+    componentReadiness = $componentReadiness
+    results = @($results)
+    unresolvedPrerequisites = $unresolved
+    approvalsRequired = $approvalsRequired
+}
+
+$reportParent = Split-Path -Parent $ReportPath
+if ([string]::IsNullOrWhiteSpace($reportParent)) {
+    $reportParent = $runDirectory
+    $ReportPath = Join-Path $runDirectory $ReportPath
+}
+if (Test-Path -LiteralPath $ReportPath) {
+    throw "Refusing to overwrite existing readiness evidence: $ReportPath"
+}
+if (-not (Test-Path -LiteralPath $reportParent -PathType Container)) {
+    New-Item -ItemType Directory -Path $reportParent -Force | Out-Null
+}
+$jsonReport = $readinessReport | ConvertTo-Json -Depth 10
+[System.IO.File]::WriteAllText(
+    [System.IO.Path]::GetFullPath($ReportPath),
+    $jsonReport + [Environment]::NewLine,
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+if ($OutputFormat -in @('Console', 'Both')) {
+    $results | Format-Table -Property Component, Status, Detail -Wrap -AutoSize
+    Write-Output "Infrastructure readiness: $($componentReadiness.Infrastructure.Status)"
+    Write-Output "Backend readiness: $($componentReadiness.Backend.Status)"
+    Write-Output "Admin readiness: $($componentReadiness.Admin.Status)"
+    Write-Output "Website readiness: $($componentReadiness.Website.Status)"
+    Write-Output "Player readiness: $($componentReadiness.Player.Status)"
+    Write-Output "Gateway readiness: $($componentReadiness.Gateway.Status)"
+    Write-Output "Financial scenario readiness: $($componentReadiness.FinancialScenarios.Status)"
+    Write-Output "Financial posting scenario readiness: $($componentReadiness.FinancialPostingScenarios.Status)"
+    Write-Output "External provider scenario readiness: $($componentReadiness.ExternalProviderScenarios.Status)"
+    Write-Output "Full platform acceptance: $($componentReadiness.FullPlatformAcceptance.Status)"
+    Write-Output "Requested scope ($RequestedScope): $($requestedReadiness.Status)"
+    Write-Output "Readiness report: $([System.IO.Path]::GetFullPath($ReportPath))"
+}
+if ($OutputFormat -in @('Json', 'Both')) {
+    Write-Output $jsonReport
+}
+
+if ($requestedReadiness.Status -eq 'FAIL') { exit 1 }
+if ($requestedReadiness.Status -ne 'READY') { exit 2 }
+exit 0
 exit 0

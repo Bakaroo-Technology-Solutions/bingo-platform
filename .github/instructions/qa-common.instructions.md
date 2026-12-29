@@ -20,8 +20,7 @@ the local computer or an approved local Android emulator tunnel.
 This policy is mandatory for every agent and every QA workflow. Allowed
 application targets are:
 
-- Admin: `http://localhost:5173`. The guarded Admin E2E runner may use
-  `http://127.0.0.1:5174` only with the verified `android-test` backend.
+- Admin: `http://127.0.0.1:5174`, matching the guarded backend CORS origin.
 - Backend: `http://127.0.0.1:8080`, started only by
   `scripts/qa/Start-AndroidTestBackend.ps1` for functional QA.
 - Website: an explicitly verified loopback Astro preview/development origin,
