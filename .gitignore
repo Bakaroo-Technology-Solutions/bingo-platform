@@ -111,3 +111,17 @@ key.properties
 /deployment-secrets-private.csv
 /ExternalTestingTesters.csv
 artifacts/
+
+# Local development caches
+/.codex-localdata/
+/.gradle-local/
+/.gradle-user/
+/.local-appdata/
+/.m2-repository/
+**/.gradle-local/
+**/.gradle-user/
+
+# Temporary backend output
+/bingo-backend/$logPath
+/bingo-backend/run.err.tmp
+/bingo-backend/run.out.tmp

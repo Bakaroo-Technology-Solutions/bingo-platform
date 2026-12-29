@@ -83,10 +83,10 @@ if (@(Get-AndroidTestTcpListenerPids -Port 8080).Count -gt 0) {
 $previousMysqlPwd = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
 $env:MYSQL_PWD = $config['password']
 try {
-    $identityRow = & $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
+    $identityRow = @(& $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
         --host=127.0.0.1 --port=3306 "--user=$($config['user'])" "--database=$Database" `
         --batch --raw --skip-column-names `
-        --execute 'SELECT CONCAT(DATABASE(), CHAR(9), CURRENT_USER(), CHAR(9), @@hostname, CHAR(9), @@port)'
+        --execute 'SELECT CONCAT(DATABASE(), CHAR(9), CURRENT_USER(), CHAR(9), @@hostname, CHAR(9), @@port)')
     if ($LASTEXITCODE -ne 0 -or @($identityRow).Count -ne 1) {
         throw 'Read-only clone database identity query failed.'
     }
@@ -97,9 +97,9 @@ try {
         throw 'Connected database, scoped account, host, or port differs from the approved clone.'
     }
 
-    $grants = & $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
+    $grants = @(& $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
         --host=127.0.0.1 --port=3306 "--user=$($config['user'])" "--database=$Database" `
-        --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
+        --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()')
     if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Could not verify clone account grants.' }
     $allowedPrivileges = @('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'ALTER', 'INDEX', 'REFERENCES', 'TRIGGER')
     $grantedPrivileges = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
@@ -122,10 +122,10 @@ try {
         throw 'Clone database user is missing required schema-scoped privileges.'
     }
 
-    $history = & $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
+    $history = @(& $mysql.Source --defaults-extra-file=$ConnectionDefaultsFile --protocol=TCP `
         --host=127.0.0.1 --port=3306 "--user=$($config['user'])" "--database=$Database" `
         --batch --raw --skip-column-names `
-        --execute "SELECT GROUP_CONCAT(version ORDER BY installed_rank SEPARATOR ','), SUM(success = 0) FROM flyway_schema_history"
+        --execute "SELECT GROUP_CONCAT(version ORDER BY installed_rank SEPARATOR ','), SUM(success = 0) FROM flyway_schema_history")
     if ($LASTEXITCODE -ne 0 -or @($history).Count -ne 1) {
         throw 'Could not verify exact clone Flyway history.'
     }

@@ -13,5 +13,8 @@
         ".mule": true
     },
     "java.compile.nullAnalysis.mode": "automatic",
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "terminal.integrated.env.windows": {
+        "PATH": "${env:LOCALAPPDATA}\\BingoToolchains\\node-v22.23.4-win-x64;${env:PATH}"
+    }
 }

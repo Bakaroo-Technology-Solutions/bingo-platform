@@ -5,7 +5,7 @@ support workflows.
 
 ## Configuration and development
 
-Use Node.js 22.22.0 (the repository `.node-version`) and npm. Set `VITE_API_BASE_URL` to the public API origin
+Use the Node.js version in the repository `.node-version` file (22.23.4) and npm. Set `VITE_API_BASE_URL` to the public API origin
 (not an API path); Vite embeds it in the frontend bundle, so it is configuration
 and never a secret. For local development, set it in ignored `.env.local`:
 

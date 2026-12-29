@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "runId": "QA_PLATFORM_20261229_142452",
+  "generatedAtUtc": "2026-12-29T19:33:05.8945413Z",
+  "source": {
+    "branch": "functional-review",
+    "commit": "eae8a6e87c2098e25e08bcbea7f8649aaabb4238",
+    "backendQaSourceFingerprint": "7E1672B835335875B0966F7C49BB911D9F5F7E7F52F6A2D3503EED6CA7360E6C",
+    "preExistingWorktreeChange": {
+      "path": "bingo-payment-gateway/app/src/androidTest/java/com/bakaroo/bingogateway/GatewayEnvironmentScreenTest.kt",
+      "status": "modified before this continuation; not changed or staged"
+    }
+  },
+  "hostVerification": {
+    "mysql": {
+      "status": "PASS",
+      "service": "MySQL80",
+      "serviceState": "Running",
+      "servicePid": 37580,
+      "serviceCommand": "\"C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysqld.exe\" --defaults-file=\"C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini\" MySQL80",
+      "activeConfigPath": "C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini",
+      "activeConfigSha256": "CBE7E76FBC725EE75569047C97EB0CA7DF0C646CCCB77FF418DD3ABE61D81C7C",
+      "listenerPort": 3306,
+      "listenerAddresses": [
+        "127.0.0.1"
+      ],
+      "listenerOwnerPid": 16712,
+      "listenerParentPid": 37580
+    },
+    "databaseIsolation": {
+      "status": "BLOCKED",
+      "functionalSchemaConfigured": "bingo_qa_test",
+      "mavenSchemaConfigured": "bingo_qa_maven_test",
+      "functionalReadOnlyCredentialConfiguredInProcess": false,
+      "mavenReadOnlyCredentialConfiguredInProcess": false,
+      "accountExistenceAndGrants": "NOT_VERIFIED",
+      "activeRolesAndAuthenticatedIdentity": "NOT_VERIFIED",
+      "schemaIdentityAndFlywayCompatibility": "NOT_VERIFIED",
+      "databaseQueriesExecuted": false,
+      "schemaOrGrantChangesExecuted": false,
+      "reason": "Dedicated read-only verification credentials were not available. No writable application account was substituted."
+    }
+  },
+  "scopeResults": {
+    "Infrastructure": {
+      "status": "BLOCKED",
+      "verified": [
+        "MySQL service is running and port 3306 listens only on 127.0.0.1",
+        "Functional and Maven configuration target the designated local QA schemas"
+      ],
+      "blockedBy": [
+        "Read-only account existence, effective grants, roles, authenticated identity, exact schema identity, and Flyway compatibility remain unverified"
+      ]
+    },
+    "Backend": {
+      "status": "BLOCKED",
+      "verified": [
+        "Guarded backend source fingerprint captured"
+      ],
+      "blockedBy": [
+        "Database isolation gate did not pass",
+        "No verified backend process is listening on 127.0.0.1:8080"
+      ],
+      "startupAttempted": false
+    },
+    "Admin": {
+      "status": "BLOCKED",
+      "pageSmoke": "PASS",
+      "loginAndAuthenticatedApi": "NOT_ATTEMPTED",
+      "blockedBy": [
+        "Backend and database isolation gates did not pass"
+      ]
+    },
+    "Website": {
+      "status": "READY",
+      "localUiSmoke": "PASS",
+      "httpStatus": 200,
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "observedRequestOrigins": [
+        "127.0.0.1"
+      ],
+      "scopeLimit": "Local page smoke only; not full-platform acceptance."
+    },
+    "Player": {
+      "status": "BLOCKED",
+      "emulator": "emulator-5554",
+      "emulatorResponsive": true,
+      "playerPackagePresent": true,
+      "adbReverseMappingPresentAtVerification": false,
+      "runtimeApiAndWebSocketDestination": "NOT_VERIFIED",
+      "loginAndJourneys": "NOT_ATTEMPTED",
+      "blockedBy": [
+        "Backend and database isolation gates did not pass",
+        "No verified runtime API/WebSocket destination or active ADB reverse mapping"
+      ]
+    },
+    "Gateway": {
+      "status": "BLOCKED",
+      "emulator": "emulator-5556",
+      "emulatorResponsive": true,
+      "localDebugBuild": "PASS",
+      "buildCommand": ".\\gradlew.bat :app:assembleLocalDebug --offline --no-daemon",
+      "buildJdk": "25.0.2",
+      "buildExitCode": 0,
+      "buildTasksUpToDate": 39,
+      "apkPath": "bingo-payment-gateway/app/build/outputs/apk/local/debug/app-local-debug.apk",
+      "apkSha256": "87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F",
+      "apkBytes": 13116732,
+      "installedAndLaunched": true,
+      "runtimeConfiguration": {
+        "status": "PASS",
+        "environment": "Local",
+        "configuredBackendHostAlias": "10.0.2.2",
+        "evidenceSource": "Mobile MCP observation of the foreground localDebug diagnostics UI"
+      },
+      "backendApiCommunication": "BLOCKED_NOT_VERIFIED",
+      "enrollment": "NOT_PROVISIONED",
+      "heartbeat": "Never",
+      "providerOrAssignmentConfiguration": "UNAVAILABLE",
+      "blockedBy": [
+        "No verified local backend is listening on 127.0.0.1:8080"
+      ],
+      "interpretation": "The emulator's general online indicator is not evidence of backend communication."
+    },
+    "FinancialScenarios": {
+      "status": "BLOCKED",
+      "blockedBy": [
+        "Backend/database readiness is unavailable",
+        "Financial posting, settlement, and wallet credit are not authorized"
+      ]
+    },
+    "ExternalProviderScenarios": {
+      "status": "BLOCKED",
+      "blockedBy": [
+        "No authorized local provider settlement simulator is configured",
+        "No real provider traffic was attempted"
+      ]
+    },
+    "FullPlatformAcceptance": {
+      "status": "BLOCKED",
+      "blockedBy": [
+        "Backend, Admin authentication, Player runtime/login, Gateway backend communication, financial scenarios, and provider scenarios are not fully verified"
+      ]
+    }
+  },
+  "uiEvidence": {
+    "admin": {
+      "url": "http://127.0.0.1:5174/login",
+      "loginPage": "PASS",
+      "authentication": "NOT_ATTEMPTED",
+      "screenshot": "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/admin-login.png",
+      "reason": "Authentication was gated on backend and database isolation readiness."
+    },
+    "website": {
+      "url": "http://127.0.0.1:4321/",
+      "homePage": "PASS",
+      "screenshot": "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/website-home.png"
+    },
+    "gateway": {
+      "screenshot": "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/gateway-local-debug.png",
+      "evidence": "LocalDebug application launched on emulator-5556; runtime screen showed Local environment and host alias 10.0.2.2."
+    },
+    "player": {
+      "status": "NOT_LAUNCHED",
+      "reason": "Backend and database readiness gates were not satisfied."
+    },
+    "rawLogs": [
+      "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/logs/gateway-assemble.log",
+      "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/logs/gateway-errors.log"
+    ],
+    "networkEvidence": "MCP observations showed loopback-only browser request origins; raw browser network traces were not exported as files."
+  },
+  "validation": [
+    {
+      "check": "Existing PowerShell QA policy regression scripts",
+      "result": "PASS",
+      "passed": 3,
+      "failed": 0
+    },
+    {
+      "check": "python scripts/qa/validate-qa-agents.py --require-repo",
+      "result": "PASS",
+      "exitCode": 0
+    },
+    {
+      "check": "Gateway localDebug APK assembly",
+      "result": "PASS",
+      "exitCode": 0
+    },
+    {
+      "check": "GatewayEnvironmentScreenTest instrumentation class",
+      "command": ":app:connectedLocalDebugAndroidTest --offline --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=com.bakaroo.bingogateway.GatewayEnvironmentScreenTest",
+      "device": "emulator-5556 (Pixel_10_Pro, API 37)",
+      "result": "PASS",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "exitCode": 0,
+      "resultCapturedAtUtc": "2026-12-29T19:33:05.8945413Z"
+    },
+    {
+      "check": "Admin full Vitest suite",
+      "result": "NOT_RERUN",
+      "reason": "No relevant Admin source or configuration change was made during this continuation; prior full-suite evidence was not repeated."
+    }
+  ],
+  "stalePreflightText": [
+    "readiness.json still contains generic approval text claiming the MySQL listener is wildcard-bound and requires a bind change; this conflicts with the independently verified current 127.0.0.1-only listener and is not a current approval requirement.",
+    "The automated Gateway runtime-destination check did not recognize MCP-visible localDebug evidence. The supplemental record confirms the configured local host alias, but not successful backend communication."
+  ],
+  "safety": {
+    "remoteApplicationEndpointsAccessed": false,
+    "realPaymentProvidersContacted": false,
+    "financialPostingOrSettlementPerformed": false,
+    "databaseSchemasModified": false,
+    "databaseGrantsModified": false,
+    "credentialsOrPasswordsRecorded": false,
+    "preExistingGatewayInstrumentationEditPreserved": true,
+    "commitOrPushPerformed": false
+  }
+}

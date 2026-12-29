@@ -8,15 +8,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$statusFile = Join-Path $repoRoot 'docs\qa\evidence\module-06a5\backend-identity-preflight.json'
 $adminRoot = Join-Path $repoRoot 'bingo-admin'
-if (-not (Test-Path -LiteralPath $statusFile)) {
-    throw 'Run Start-AndroidTestBackend.ps1 first and verify its sanitized datasource identity evidence.'
-}
-$status = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
-if ($status.profile -ne 'android-test' -or $status.database -ne 'bingo_qa_test' -or $status.jdbcHost -ne '127.0.0.1') {
-    throw 'Admin startup refused: backend identity evidence is not for the isolated local E2E backend.'
-}
+$verifiedBackend = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+$status = $verifiedBackend.Identity
 if ([string]::IsNullOrWhiteSpace($BackendUrl)) { $BackendUrl = [string]$status.backendUrl }
 if ($BackendUrl.TrimEnd('/') -ne ([string]$status.backendUrl).TrimEnd('/')) {
     throw 'Admin startup refused: React Admin must target the exact backend URL recorded by the verified isolated backend process.'
@@ -29,8 +23,9 @@ $existingListeners = @(Get-NetTCPConnection -LocalPort 5174 -State Listen -Error
 if ($existingListeners.Count -gt 0) {
     throw 'Admin startup refused: port 5174 already has a listener; verify its identity before proceeding.'
 }
-$health = Invoke-RestMethod -Uri "$BackendUrl/actuator/health" -TimeoutSec 5
-if ($health.status -ne 'UP') { throw 'Isolated E2E backend health is not UP.' }
+if ($verifiedBackend.BackendHealth -ne 'UP' -or $verifiedBackend.DatabaseHealth -ne 'UP') {
+    throw 'Isolated E2E backend or database health is not UP.'
+}
 if (-not (Test-Path -LiteralPath (Join-Path $adminRoot 'node_modules'))) {
     throw 'Admin node_modules is missing; install dependencies as a separate setup action before starting E2E.'
 }
