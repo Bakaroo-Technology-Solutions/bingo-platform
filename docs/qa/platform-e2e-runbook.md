@@ -204,6 +204,15 @@ prompts. The script creates only absent exact accounts with MySQL-generated
 passwords and the proposal's schema-scoped `SELECT` grant. It never resets an
 existing password or changes an existing account grant.
 
+The initializer uses the discovered `mysql.exe` with separate native argument
+values and supplies the masked password only in the client process environment,
+never in command-line arguments. To avoid inheriting a user's saved MySQL login
+path, it points `MYSQL_TEST_LOGIN_FILE` at a unique absent path; it does not
+create a temporary credential file. This works with the installed MySQL 8.0
+client, which does not recognize `--no-login-paths`. On client/query failures,
+the initializer reports the exit code and sanitized MySQL error/SQLSTATE without
+printing passwords or query output.
+
 New credentials are protected using the current Windows user's DPAPI and stored
 under `%LOCALAPPDATA%\BingoPlatform\QA\local-readonly-mysql.json`. For each
 later session, run `.\scripts\qa\Import-LocalQaReadOnlyCredentials.ps1` in the
