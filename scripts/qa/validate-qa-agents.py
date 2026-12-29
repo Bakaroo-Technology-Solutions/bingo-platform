@@ -168,7 +168,7 @@ def main():
                        "FinancialScenarios", "Get-LocalQaFunctionalDatabaseComponent",
                        "Gateway Java runtime", "Player ADB reverse policy",
                        "Player runtime destination",
-                       "Gateway runtime destination"):
+                       "Gateway runtime configuration"):
             check(marker in preflight, f"local preflight: missing {marker}")
     if errors:
         for message in errors:

@@ -5,13 +5,19 @@ API, and authorized isolated MySQL state. Unit, widget, analyzer, mocked API,
 and static checks are supplemental; they do not prove a real cross-system
 scenario.
 
-**Latest recorded readiness run:** `QA_PLATFORM_20261229_085023` reports
-`FAIL` for full-platform acceptance. MySQL port 3306 is wildcard-bound (`::`),
-so the preflight withheld database identity/grant/Flyway queries and did not
-start the backend. Both allocated emulators are responsive; the local Gateway
-build, Admin/Website services, and Player/Gateway runtime destinations remain
-unverified. See the [current scenario matrix](platform-e2e-scenario-matrix.md)
-and [run-specific machine-readable readiness report](evidence/platform-e2e-runs/QA_PLATFORM_20261229_085023/readiness.json).
+**Latest recorded readiness run:** `QA_PLATFORM_20261229_150535` reports
+`BLOCKED` for full-platform acceptance. The single MySQL listener is
+`127.0.0.1:3306` and its process is verified as a direct child of the running
+`MySQL80` service. Dedicated read-only credentials are not configured, so
+account identity, grants, roles, schema identity, and Flyway history remain
+unverified; the guarded backend and authenticated Admin/Player flows were not
+started. Website UI smoke passed using Playwright with loopback-only traffic.
+Admin login-page smoke passed without authentication. Both emulators are
+responsive, but the localDebug Gateway package is absent from its allocated
+emulator. See the [current scenario matrix](platform-e2e-scenario-matrix.md),
+[readiness report](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/readiness.json),
+[supplemental evidence](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/supplemental-evidence.json),
+and [checkpoint](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/checkpoint.json).
 
 ## Database boundaries and safety
 
@@ -114,11 +120,14 @@ The script writes a new run-specific `readiness.json` under
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
 visible in the report. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
-Player and Gateway scopes also require runtime destination evidence: Player
-needs a current guarded Android integration run that confirms the loaded API
-and WebSocket destinations, and Gateway needs the foreground local-debug app's
-runtime diagnostics to show its local emulator host. A package name or static
-build configuration alone does not satisfy either runtime gate.
+Player readiness requires a current guarded Android integration run that
+confirms the loaded API and WebSocket destinations. Gateway runtime
+configuration and Gateway API connectivity are separate readiness results.
+Run-specific Mobile MCP or instrumentation evidence may corroborate
+configuration only when its run ID, source commit/fingerprint, emulator serial,
+and installed APK hash match. A separate request from the selected emulator
+verifies API reachability; configuration evidence never implies connectivity,
+enrollment, or heartbeat readiness.
 
 The Website does not depend on database readiness. Validate it independently
 with the repository-pinned Node.js executable, then start only on loopback:
@@ -148,8 +157,9 @@ FROM flyway_schema_history
 ORDER BY installed_rank;
 ```
 
-The Maven guarded runner also selects the Flyway `script` column. The verifier
-requires the exact schema and authenticated username/host, server port 3306,
+The read-only verifier executes exactly the identity, grant, and complete
+Flyway-history queries shown above for each configured lane. It requires the
+exact schema and authenticated username/host, server port 3306,
 `CURRENT_ROLE() = 'NONE'`, and grants limited to `USAGE ON *.*` plus
 `SELECT ON` that one exact schema. It rejects global or cross-schema grants,
 write privileges, `GRANT OPTION`, role grants, and active roles. It checks every
@@ -159,31 +169,50 @@ expected schema version. The functional backend's guarded startup retains
 Flyway `validate-on-migrate=true`; with all source migrations already applied,
 Flyway validates migration checksums before the backend becomes ready. The
 read-only SQL check verifies that SQL checksums are present. The preflight and
-guarded Maven runner additionally execute `ReadOnlyFlywayCompatibilityTest`,
-which calls Flyway `validate()` with the same read-only identity and checks the
-expected schema version; it does not call `migrate()` or create schemas. This
-provides source-checksum compatibility without granting write access. The Maven
-reward suite still disables application Flyway startup and separately requires
-the V52 test contract.
+guarded Maven runner additionally execute `ReadOnlyFlywayCompatibilityTest`
+with the same process-scoped identity. It configures Flyway with schema
+creation disabled and `clean` disabled, calls `validate()` and `info()`, and
+checks the expected schema version; it does not call `migrate()` or create
+schemas. The Maven guarded runner also reads Flyway's `script` column. The Maven
+reward suite separately requires its V52 test contract.
 
-The preflight also requires the local MySQL listener on port 3306 to be bound
-only to `127.0.0.1` or `::1`; it withholds all database identity queries when
-the listener is absent or wildcard/LAN-bound. The recorded local listener was
-`::` (wildcard), so database checks are currently blocked. The exact proposed
-local server configuration is `[mysqld]` with `bind-address=127.0.0.1`; a DBA
-must approve and perform any configuration change and controlled restart.
-The QA preflight does not edit MySQL configuration or restart the database.
+The preflight requires exactly one listener on `127.0.0.1:3306` and verifies
+that its owning `mysqld.exe` process is either the running `MySQL80` service
+process or its direct child, and that the service command identifies an
+existing active defaults file. It withholds all database identity, grant, and
+Flyway queries unless these checks pass. Current verification found listener
+PID `16712` as a direct child of `MySQL80` service PID `37580`; the service
+uses `C:\ProgramData\MySQL\MySQL Server 8.0\my.ini`, which specifies
+`bind-address=127.0.0.1`. The local MySQL target and listener binding are
+verified, but account existence, grants, authenticated identities, roles,
+schemas, and Flyway history remain unverified because dedicated credentials
+are not configured and no administrator password was entered. Two existing
+loopback connections were observed; no process, connection, database,
+service, or configuration was changed. The QA preflight does not edit MySQL
+configuration or restart the database.
 
-The repository does not establish whether the two dedicated read-only accounts
-already exist. No writable application or Maven test account is reused for
-verification. A DBA may inspect account existence and grants using the
-read-only statements in
-[local read-only verification account proposal](approval/local-readonly-verification-accounts.sql).
-That file's `CREATE USER` and `GRANT SELECT` statements are intentionally
-commented out. If a new account is needed, execute only its exact-schema pair
-after explicit approval, use the generated password directly in the approved
-secret store, and set it only in the matching process-scoped variables. Do not
-alter an existing account or grant without separate approval.
+The dedicated accounts are `bingo_qa_functional_ro@127.0.0.1` for
+`bingo_qa_test` and `bingo_qa_maven_ro@127.0.0.1` for
+`bingo_qa_maven_test`. No writable application or Maven test account is reused
+for verification. Under the owner-approved local scope, run
+`.\scripts\qa\Initialize-LocalQaReadOnlyAccounts.ps1` from the normal
+interactive PowerShell session. It verifies the MySQL80 service, executable,
+active defaults file, loopback listener, exact schemas, existing grants, and
+authenticated verifier identities. Administrator and existing-account
+passwords are requested only through masked `Read-Host -AsSecureString`
+prompts. The script creates only absent exact accounts with MySQL-generated
+passwords and the proposal's schema-scoped `SELECT` grant. It never resets an
+existing password or changes an existing account grant.
+
+New credentials are protected using the current Windows user's DPAPI and stored
+under `%LOCALAPPDATA%\BingoPlatform\QA\local-readonly-mysql.json`. For each
+later session, run `.\scripts\qa\Import-LocalQaReadOnlyCredentials.ps1` in the
+same PowerShell process that will run the preflight and guarded launcher. It
+sets only the six process-scoped verifier variables and writes no plaintext
+credentials to `.env`, YAML, command arguments, logs, or reports. If an
+existing account password is not already in the protected store, enter it at
+the masked prompt; do not reset it as a shortcut. The DBA proposal remains
+the source of truth for the permitted account and grant operations.
 
 ## Guarded client procedures
 

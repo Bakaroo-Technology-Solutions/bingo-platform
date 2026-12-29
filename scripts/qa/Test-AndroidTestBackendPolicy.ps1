@@ -25,6 +25,76 @@ try { Assert-AndroidTestDatasource 'jdbc:mysql://127.0.0.1:3307/bingo_qa_test?cr
 catch { $wrongPortRejected = $true }
 if (-not $wrongPortRejected) { throw 'Wrong-port datasource was not rejected.' }
 
+$mysqlConfigFixture = [System.IO.Path]::GetTempFileName()
+try {
+    $mysqlServicePath = '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe" --defaults-file="' +
+        $mysqlConfigFixture + '" MySQL80'
+    $mysqlServiceFacts = @{
+        ListenerAddress = '127.0.0.1'
+        ListenerProcessId = 16712
+        ListenerProcessName = 'mysqld.exe'
+        ListenerParentProcessId = 37580
+        ServiceName = 'MySQL80'
+        ServiceState = 'Running'
+        ServiceProcessId = 37580
+        ServiceProcessName = 'mysqld.exe'
+        ServicePathName = $mysqlServicePath
+    }
+    $mysqlServiceIdentity = Assert-AndroidTestLocalMysqlServiceIdentity @mysqlServiceFacts
+    if ($mysqlServiceIdentity.ActiveConfigPath -cne $mysqlConfigFixture) {
+        throw 'Verified MySQL service identity did not return the active configuration path.'
+    }
+
+    $directListenerFacts = $mysqlServiceFacts.Clone()
+    $directListenerFacts.ListenerProcessId = $directListenerFacts.ServiceProcessId
+    $directListenerFacts.ListenerParentProcessId = 0
+    $null = Assert-AndroidTestLocalMysqlServiceIdentity @directListenerFacts
+
+    foreach ($unsafeMysqlServiceFacts in @(
+        @{
+            ListenerAddress = '0.0.0.0'
+            ListenerProcessId = 16712
+            ListenerProcessName = 'mysqld.exe'
+            ListenerParentProcessId = 37580
+            ServiceName = 'MySQL80'
+            ServiceState = 'Running'
+            ServiceProcessId = 37580
+            ServiceProcessName = 'mysqld.exe'
+            ServicePathName = $mysqlServicePath
+        },
+        @{
+            ListenerAddress = '127.0.0.1'
+            ListenerProcessId = 16712
+            ListenerProcessName = 'mysqld.exe'
+            ListenerParentProcessId = 99999
+            ServiceName = 'MySQL80'
+            ServiceState = 'Running'
+            ServiceProcessId = 37580
+            ServiceProcessName = 'mysqld.exe'
+            ServicePathName = $mysqlServicePath
+        },
+        @{
+            ListenerAddress = '127.0.0.1'
+            ListenerProcessId = 16712
+            ListenerProcessName = 'mysqld.exe'
+            ListenerParentProcessId = 37580
+            ServiceName = 'MySQL80'
+            ServiceState = 'Stopped'
+            ServiceProcessId = 37580
+            ServiceProcessName = 'mysqld.exe'
+            ServicePathName = $mysqlServicePath
+        }
+    )) {
+        $rejected = $false
+        try {
+            $null = Assert-AndroidTestLocalMysqlServiceIdentity @unsafeMysqlServiceFacts
+        } catch { $rejected = $true }
+        if (-not $rejected) { throw 'Unsafe local MySQL listener/service identity was accepted.' }
+    }
+} finally {
+    Remove-Item -LiteralPath $mysqlConfigFixture -Force -ErrorAction SilentlyContinue
+}
+
 $rootIdentity = Assert-AndroidTestMysqlIdentity "bingo_qa_test`	root@localhost`	EQUAR-DELL-XPS15`	3306" 'root'
 if ($rootIdentity.CurrentUser -ne 'root@localhost') { throw 'Authorized local root identity regression failed.' }
 

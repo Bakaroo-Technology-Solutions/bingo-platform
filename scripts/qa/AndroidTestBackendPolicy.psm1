@@ -375,6 +375,74 @@ function Assert-AndroidTestDatasource {
     return [pscustomobject]@{ Host = '127.0.0.1'; Port = 3306; Schema = 'bingo_qa_test' }
 }
 
+function Assert-AndroidTestLocalMysqlServiceIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ListenerAddress,
+        [Parameter(Mandatory)][int]$ListenerProcessId,
+        [Parameter(Mandatory)][string]$ListenerProcessName,
+        [Parameter(Mandatory)][int]$ListenerParentProcessId,
+        [Parameter(Mandatory)][string]$ServiceName,
+        [Parameter(Mandatory)][string]$ServiceState,
+        [Parameter(Mandatory)][int]$ServiceProcessId,
+        [Parameter(Mandatory)][string]$ServiceProcessName,
+        [Parameter(Mandatory)][string]$ServicePathName
+    )
+
+    if ($ListenerAddress -cne '127.0.0.1') {
+        throw 'Local MySQL must have exactly one IPv4 loopback listener.'
+    }
+    if ($ServiceName -cne 'MySQL80' -or $ServiceState -cne 'Running') {
+        throw 'The local MySQL80 service is not running.'
+    }
+    if ($ListenerProcessName -cne 'mysqld.exe' -or
+        $ServiceProcessName -cne 'mysqld.exe') {
+        throw 'The MySQL listener and service processes must be mysqld.exe.'
+    }
+    if ($ListenerProcessId -ne $ServiceProcessId -and
+        $ListenerParentProcessId -ne $ServiceProcessId) {
+        throw 'The MySQL listener process is not owned by or a direct child of the MySQL80 service.'
+    }
+
+    $executableMatch = [regex]::Match(
+        $ServicePathName,
+        '^\s*(?:"(?<quoted>[^"]+)"|(?<plain>\S+))'
+    )
+    $serviceExecutable = if ($executableMatch.Groups['quoted'].Success) {
+        $executableMatch.Groups['quoted'].Value
+    } elseif ($executableMatch.Groups['plain'].Success) {
+        $executableMatch.Groups['plain'].Value
+    } else {
+        ''
+    }
+    if ([System.IO.Path]::GetFileName($serviceExecutable) -cne 'mysqld.exe') {
+        throw 'The MySQL80 service executable is not mysqld.exe.'
+    }
+
+    $defaultsMatch = [regex]::Match(
+        $ServicePathName,
+        '--defaults-file=(?:"(?<quoted>[^"]+)"|(?<plain>\S+))'
+    )
+    $activeConfigPath = if ($defaultsMatch.Groups['quoted'].Success) {
+        $defaultsMatch.Groups['quoted'].Value
+    } elseif ($defaultsMatch.Groups['plain'].Success) {
+        $defaultsMatch.Groups['plain'].Value
+    } else {
+        ''
+    }
+    if ([string]::IsNullOrWhiteSpace($activeConfigPath) -or
+        -not (Test-Path -LiteralPath $activeConfigPath -PathType Leaf)) {
+        throw 'The active MySQL80 defaults file could not be verified.'
+    }
+
+    return [pscustomobject]@{
+        ServiceName = $ServiceName
+        ServiceProcessId = $ServiceProcessId
+        ListenerProcessId = $ListenerProcessId
+        ActiveConfigPath = $activeConfigPath
+    }
+}
+
 function Assert-AndroidTestMysqlIdentity {
     [CmdletBinding()]
     param(
@@ -614,4 +682,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

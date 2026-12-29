@@ -6,7 +6,8 @@ param(
     [string]$RequestedScope = 'FullPlatformAcceptance',
     [ValidateSet('Console', 'Json', 'Both')]
     [string]$OutputFormat = 'Both',
-    [string]$ReportPath
+    [string]$ReportPath,
+    [string]$RunId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,17 +18,41 @@ $results = [System.Collections.Generic.List[object]]::new()
 Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
 $functionalDatabaseComponent = Get-LocalQaFunctionalDatabaseComponent
 $allowedHosts = @('localhost', '127.0.0.1', '::1')
-$runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
-$runId = $runBase
-$suffix = 1
 $runRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
-while (Test-Path -LiteralPath (Join-Path $runRoot $runId)) {
-    $suffix++
-    $runId = '{0}_{1:D2}' -f $runBase, $suffix
+$rawRunRoot = Join-Path $repoRoot 'test-results\qa-runs'
+if ([string]::IsNullOrWhiteSpace($RunId)) {
+    $runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+    $RunId = $runBase
+    $suffix = 1
+    while ((Test-Path -LiteralPath (Join-Path $runRoot $RunId)) -or
+        (Test-Path -LiteralPath (Join-Path $rawRunRoot $RunId))) {
+        $suffix++
+        $RunId = '{0}_{1:D2}' -f $runBase, $suffix
+    }
+} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+    (Test-Path -LiteralPath (Join-Path $runRoot $RunId)) -or
+    (Test-Path -LiteralPath (Join-Path $rawRunRoot $RunId))) {
+    throw 'The requested run ID is invalid or already has historical evidence.'
 }
+$runId = $RunId
 $runDirectory = Join-Path $runRoot $runId
+$rawRunDirectory = Join-Path $rawRunRoot $runId
+$selectedPlayer = $null
+$selectedGateway = $null
 $selectedPlayerSerial = ''
 $selectedGatewaySerial = ''
+Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
+$currentSourceCommit = ''
+$gitCommand = Get-Command git.exe -ErrorAction SilentlyContinue
+if ($null -ne $gitCommand) {
+    $currentSourceCommit = (& $gitCommand.Source -C $repoRoot rev-parse HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { $currentSourceCommit = '' }
+}
+try {
+    $gatewaySourceFingerprint = Get-LocalQaGatewaySourceFingerprint -RepositoryRoot $repoRoot
+} catch {
+    $gatewaySourceFingerprint = ''
+}
 if ([string]::IsNullOrWhiteSpace($ReportPath)) {
     $ReportPath = Join-Path $runDirectory 'readiness.json'
 }
@@ -130,6 +155,17 @@ function Test-GitIgnoredLocalFile {
     $relativePath = $Path.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/')
     & $git.Source -C $repoRoot check-ignore --quiet $relativePath
     return $LASTEXITCODE -eq 0
+}
+
+$gitIgnoreCommand = Get-Command git.exe -ErrorAction SilentlyContinue
+if ($null -eq $gitIgnoreCommand) {
+    throw 'The run-specific raw evidence directory is not Git-ignored.'
+}
+$null = & $gitIgnoreCommand.Source -C $repoRoot check-ignore --quiet 'test-results/qa-runs'
+if ($LASTEXITCODE -ne 0) { throw 'The run-specific raw evidence directory is not Git-ignored.' }
+New-Item -ItemType Directory -Path $rawRunDirectory -Force | Out-Null
+if (-not (Test-GitIgnoredLocalFile -Path $rawRunDirectory)) {
+    throw 'The run-specific raw evidence directory is not Git-ignored.'
 }
 
 function Get-LocalListeners {
@@ -529,6 +565,88 @@ function Test-Emulator {
     }
 }
 
+function Get-InstalledGatewayBaseApkSha256 {
+    param(
+        [Parameter(Mandatory)][string]$Adb,
+        [Parameter(Mandatory)][string]$Serial
+    )
+
+    $pathResult = Invoke-AdbRead -Adb $Adb -Serial $Serial `
+        -Arguments @('shell', 'pm', 'path', 'com.bakaroo.bingogateway.local')
+    $packagePaths = @(
+        $pathResult.Output | ForEach-Object {
+            if ($_ -match '^package:(?<path>/\S+\.apk)$') { $matches.path }
+        }
+    )
+    $baseApk = $packagePaths | Where-Object { $_ -match '/base\.apk$' } | Select-Object -First 1
+    if ($pathResult.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace([string]$baseApk)) {
+        return ''
+    }
+
+    $temporaryApk = [System.IO.Path]::GetTempFileName()
+    try {
+        $null = & $Adb -s $Serial pull $baseApk $temporaryApk 2>$null
+        if ($LASTEXITCODE -ne 0) { return '' }
+        return (Get-FileHash -LiteralPath $temporaryApk -Algorithm SHA256).Hash
+    } finally {
+        Remove-Item -LiteralPath $temporaryApk -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Test-GatewayRuntimeEvidence {
+    param(
+        [Parameter(Mandatory)][string]$DeviceSerial,
+        [Parameter(Mandatory)][string]$ApkSha256
+    )
+
+    $evidencePath = Join-Path $rawRunDirectory 'gateway-runtime-evidence.json'
+    if (-not (Test-Path -LiteralPath $evidencePath -PathType Leaf)) {
+        return [pscustomobject]@{
+            Verified = $false
+            Detail = 'No run-specific Mobile MCP or instrumentation evidence was supplied.'
+        }
+    }
+    if (-not (Test-GitIgnoredLocalFile -Path $evidencePath)) {
+        return [pscustomobject]@{ Verified = $false; Detail = 'Gateway runtime evidence is not in ignored raw storage.' }
+    }
+
+    try {
+        $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+        $capturedAt = [DateTimeOffset]::Parse([string]$evidence.capturedAtUtc)
+        $age = [DateTimeOffset]::UtcNow - $capturedAt.ToUniversalTime()
+        if ($age -lt [TimeSpan]::Zero -or $age -gt [TimeSpan]::FromHours(4)) {
+            return [pscustomobject]@{ Verified = $false; Detail = 'Gateway runtime evidence timestamp is stale or in the future.' }
+        }
+        if ([string]$evidence.evidenceSource -ceq 'MOBILE_MCP') {
+            $screenshotRelativePath = [string]$evidence.screenshotPath
+            if ([string]::IsNullOrWhiteSpace($screenshotRelativePath) -or
+                [System.IO.Path]::IsPathRooted($screenshotRelativePath)) {
+                return [pscustomobject]@{ Verified = $false; Detail = 'Run-specific MCP screenshot path is invalid.' }
+            }
+            $screenshotPath = [System.IO.Path]::GetFullPath(
+                (Join-Path $rawRunDirectory $screenshotRelativePath)
+            )
+            $rawPrefix = [System.IO.Path]::GetFullPath($rawRunDirectory).TrimEnd('\') + '\'
+            if (-not $screenshotPath.StartsWith($rawPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $screenshotPath -PathType Leaf) -or
+                -not (Test-GitIgnoredLocalFile -Path $screenshotPath)) {
+                return [pscustomobject]@{ Verified = $false; Detail = 'Run-specific MCP screenshot is missing or outside ignored raw storage.' }
+            }
+            $screenshotTime = (Get-Item -LiteralPath $screenshotPath).LastWriteTimeUtc
+            if ($screenshotTime -lt $capturedAt.UtcDateTime.AddMinutes(-5)) {
+                return [pscustomobject]@{ Verified = $false; Detail = 'MCP screenshot predates its declared capture timestamp.' }
+            }
+        }
+        $verification = Test-LocalQaGatewayRuntimeEvidence `
+            -Evidence $evidence -RunId $runId -SourceCommit $currentSourceCommit `
+            -SourceFingerprint $gatewaySourceFingerprint -DeviceSerial $DeviceSerial `
+            -ApkSha256 $ApkSha256
+        return $verification
+    } catch {
+        return [pscustomobject]@{ Verified = $false; Detail = 'Gateway runtime evidence is malformed or could not be validated.' }
+    }
+}
+
 function Test-PlayerRuntimeDestinationEvidence {
     param(
         [Parameter(Mandatory)][string]$Serial,
@@ -718,7 +836,7 @@ if (-not (Test-Path -LiteralPath $nodeVersionPath -PathType Leaf)) {
         }
     }
     if ($selectedNode) {
-        Add-Result 'Node.js runtime' 'PASS' "Node.js $installedNodeVersion matches .node-version via the selected executable $selectedNode."
+        Add-Result 'Node.js runtime' 'PASS' "Node.js $installedNodeVersion matches .node-version via the selected local toolchain; executable path verified and omitted from evidence."
     } else {
         Add-Result 'Node.js runtime' 'BLOCKED' "No available Node.js executable matches repository .node-version $requiredNodeVersion; first discovered version was $installedNodeVersion."
     }
@@ -796,17 +914,50 @@ if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
 }
 
 $databaseListeners = @(Get-LocalListeners -Port 3306)
+$databaseListenerVerified = $false
 if ($databaseListeners.Count -eq 0) {
     Add-Result 'Database listener binding' 'BLOCKED' 'No local MySQL listener is available on port 3306.'
-    $databaseListenerVerified = $false
-} elseif (@($databaseListeners | Where-Object {
-    $_.LocalAddress -notin @('127.0.0.1', '::1')
-}).Count -gt 0) {
-    Add-Result 'Database listener binding' 'FAIL' 'MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent.'
-    $databaseListenerVerified = $false
+} elseif ($databaseListeners.Count -ne 1 -or $databaseListeners[0].LocalAddress -cne '127.0.0.1') {
+    Add-Result 'Database listener binding' 'FAIL' 'MySQL must have exactly one port 3306 listener bound to 127.0.0.1; no database identity query was sent.'
 } else {
     Add-Result 'Database listener binding' 'PASS' 'MySQL port 3306 is bound only to loopback.'
     $databaseListenerVerified = $true
+}
+
+$databaseServiceVerified = $false
+if (-not $databaseListenerVerified) {
+    Add-Result 'MySQL service identity' 'BLOCKED' 'The loopback listener must pass before its local service identity can be verified.'
+} else {
+    $listenerPid = [int]$databaseListeners[0].OwningProcess
+    $mysqlService = Get-CimInstance Win32_Service -Filter "Name='MySQL80'" -ErrorAction SilentlyContinue
+    $mysqlServiceProcess = if ($null -ne $mysqlService) {
+        Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$mysqlService.ProcessId)" -ErrorAction SilentlyContinue
+    } else { $null }
+    $mysqlProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerPid" -ErrorAction SilentlyContinue
+    if ($null -eq $mysqlService -or $mysqlService.State -cne 'Running' -or
+        $null -eq $mysqlServiceProcess -or $null -eq $mysqlProcess) {
+        Add-Result 'MySQL service identity' 'BLOCKED' 'Could not verify a running MySQL80 service and both listener/service process identities.'
+    } else {
+        try {
+            $mysqlServiceIdentity = Assert-AndroidTestLocalMysqlServiceIdentity `
+                -ListenerAddress ([string]$databaseListeners[0].LocalAddress) `
+                -ListenerProcessId $listenerPid `
+                -ListenerProcessName ([string]$mysqlProcess.Name) `
+                -ListenerParentProcessId ([int]$mysqlProcess.ParentProcessId) `
+                -ServiceName ([string]$mysqlService.Name) `
+                -ServiceState ([string]$mysqlService.State) `
+                -ServiceProcessId ([int]$mysqlService.ProcessId) `
+                -ServiceProcessName ([string]$mysqlServiceProcess.Name) `
+                -ServicePathName ([string]$mysqlService.PathName)
+            Add-Result 'MySQL service identity' 'PASS' 'Port 3306 is owned by or a direct child of the running MySQL80 mysqld service; its active defaults file is present.'
+            $databaseServiceVerified = $true
+        } catch {
+            $message = $_.Exception.Message
+            $status = if ($message -match 'defaults file could not be verified') { 'BLOCKED' } else { 'FAIL' }
+            Add-Result 'MySQL service identity' $status `
+                "The MySQL listener failed local service identity verification; database queries were withheld. $message"
+        }
+    }
 }
 
 $testEnv = Join-Path $backendRoot '.env.test'
@@ -841,8 +992,8 @@ $sourceFlywayVersions = @(
 $expectedFunctionalFlyway = if ($sourceFlywayVersions.Count -gt 0) {
     ($sourceFlywayVersions | Measure-Object -Maximum).Maximum
 } else { 0 }
-if (-not $databaseListenerVerified) {
-    Add-Result $functionalDatabaseComponent 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
+if (-not $databaseListenerVerified -or -not $databaseServiceVerified) {
+    Add-Result $functionalDatabaseComponent 'BLOCKED' 'Database identity/grant/Flyway queries were withheld because the loopback listener is not fully verified as the local MySQL80 service.'
 } elseif ($expectedFunctionalFlyway -gt 0) {
     Test-ReadOnlyDatabase -Component $functionalDatabaseComponent `
         -Prefix 'BINGO_QA_READONLY_MYSQL' -Schema 'bingo_qa_test' `
@@ -880,8 +1031,8 @@ if (-not (Test-Path -LiteralPath $mavenEnv -PathType Leaf)) {
     Add-Result 'Maven DB configuration' 'FAIL' 'Maven target or existing guarded runner does not match the local disposable schema.'
 } else {
     Add-Result 'Maven DB configuration' 'PASS' 'Configured target matches the guarded local bingo_qa_maven_test lane; no integration tests were run.'
-    if (-not $databaseListenerVerified) {
-        Add-Result 'Maven DB isolation' 'BLOCKED' 'Database identity/grant queries were withheld because MySQL is not verified as loopback-only.'
+    if (-not $databaseListenerVerified -or -not $databaseServiceVerified) {
+        Add-Result 'Maven DB isolation' 'BLOCKED' 'Database identity/grant/Flyway queries were withheld because the loopback listener is not fully verified as the local MySQL80 service.'
     } else {
         Test-ReadOnlyDatabase -Component 'Maven DB isolation' `
             -Prefix 'BINGO_QA_MAVEN_READONLY_MYSQL' -Schema 'bingo_qa_maven_test' `
@@ -968,6 +1119,7 @@ if ($null -eq $adb) {
     Add-Result 'Gateway emulator readiness' 'BLOCKED' 'Cannot inspect a Gateway emulator without ADB.'
     Add-Result 'Player local build' 'BLOCKED' 'Cannot inspect the explicit Player emulator without ADB.'
     Add-Result 'Gateway localDebug build' 'BLOCKED' 'Cannot inspect the explicit Gateway emulator without ADB.'
+    Add-Result 'Gateway runtime configuration' 'BLOCKED' 'Cannot verify an installed Gateway runtime without ADB.'
 } else {
     $deviceList = & $adb.Source devices 2>$null
     if ($LASTEXITCODE -ne 0) {
@@ -976,6 +1128,7 @@ if ($null -eq $adb) {
         Add-Result 'Gateway emulator readiness' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Player local build' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Gateway localDebug build' 'BLOCKED' 'ADB device discovery failed.'
+        Add-Result 'Gateway runtime configuration' 'BLOCKED' 'ADB device discovery failed.'
     } else {
         $connectedSerials = @(
             $deviceList | ForEach-Object {
@@ -1073,14 +1226,20 @@ if ($null -eq $adb) {
 
         if (-not $selectedGateway) {
             Add-Result 'Gateway localDebug build' 'BLOCKED' 'No separate responsive Gateway emulator is available.'
-            Add-Result 'Gateway runtime destination' 'BLOCKED' 'No responsive Gateway runtime is available for destination verification.'
+            Add-Result 'Gateway runtime configuration' 'BLOCKED' 'No responsive Gateway runtime is available for destination verification.'
         } else {
             $gateway = Test-Emulator -Adb $adb.Source -Serial $selectedGateway.Serial `
                 -Package 'com.bakaroo.bingogateway.local' -Gateway
             if (-not $gateway.Healthy -or -not $gateway.PackageInstalled) {
                 Add-Result 'Gateway localDebug build' 'BLOCKED' $gateway.Detail
-                Add-Result 'Gateway runtime destination' 'BLOCKED' 'No responsive installed localDebug Gateway runtime is available for destination verification.'
+                Add-Result 'Gateway runtime configuration' 'BLOCKED' 'No responsive installed localDebug Gateway runtime is available for destination verification.'
             } else {
+                try {
+                    $gatewayApkSha256 = Get-InstalledGatewayBaseApkSha256 `
+                        -Adb $adb.Source -Serial $selectedGateway.Serial
+                } catch {
+                    $gatewayApkSha256 = ''
+                }
                 $gatewayActivity = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
                     -Arguments @('shell', 'dumpsys', 'activity', 'activities')
                 $gatewayForeground = $gatewayActivity.ExitCode -eq 0 -and
@@ -1096,17 +1255,46 @@ if ($null -eq $adb) {
                     $null = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
                         -Arguments @('shell', 'rm', '-f', $uiDumpPath)
                     $gatewayRuntimeTargetVerified = $dumpContent -and $dumpContent.ExitCode -eq 0 -and
-                        ($dumpContent.Output -join "`n") -match '10\.0\.2\.2'
+                        ($dumpContent.Output -join "`n") -match '10\.0\.2\.2' -and
+                        $gatewayApkSha256 -match '^[0-9A-Fa-f]{64}$' -and
+                        $gatewaySourceFingerprint -match '^[0-9A-Fa-f]{64}$' -and
+                        $currentSourceCommit -match '^[0-9A-Fa-f]{40}$'
                 } else {
                     $gatewayRuntimeTargetVerified = $false
                 }
                 Add-Result 'Gateway localDebug build' 'PASS' 'Expected local-debug package is installed on the selected responsive emulator.'
                 if ($gatewayRuntimeTargetVerified) {
-                    Add-Result 'Gateway runtime destination' 'PASS' 'Foreground localDebug Gateway UI exposes the actual runtime backend host 10.0.2.2.'
+                    Add-Result 'Gateway runtime configuration' 'PASS' "Foreground localDebug UI exposes 10.0.2.2; installed base APK SHA-256=$gatewayApkSha256; source commit=$currentSourceCommit; Gateway source fingerprint=$gatewaySourceFingerprint."
                 } else {
-                    Add-Result 'Gateway runtime destination' 'BLOCKED' 'The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host.'
+                    $gatewayRuntimeEvidence = Test-GatewayRuntimeEvidence `
+                        -DeviceSerial $selectedGateway.Serial -ApkSha256 $gatewayApkSha256
+                    $gatewayRuntimeStatus = if ($gatewayRuntimeEvidence.Verified) { 'PASS' } else { 'BLOCKED' }
+                    Add-Result 'Gateway runtime configuration' $gatewayRuntimeStatus $gatewayRuntimeEvidence.Detail
                 }
             }
+        }
+    }
+}
+
+if ($null -eq $adb -or -not $selectedGateway -or
+    -not $selectedGateway.Healthy -or -not $selectedGateway.GatewayUseAllowed -or
+    -not $verifiedBackendIdentity) {
+    Add-Result 'Gateway API connectivity' 'BLOCKED' 'A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent.'
+} else {
+    $gatewayHealthProbe = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
+        -Arguments @('shell', 'toybox', 'wget', '-T', '8', '-q', '-O', '-', 'http://10.0.2.2:8080/actuator/health')
+    if ($gatewayHealthProbe.ExitCode -ne 0) {
+        Add-Result 'Gateway API connectivity' 'BLOCKED' 'The Gateway emulator could not complete a local HTTP health request; no API connectivity is inferred from configuration evidence.'
+    } else {
+        try {
+            $gatewayHealth = ($gatewayHealthProbe.Output -join '') | ConvertFrom-Json
+            if ($gatewayHealth.status -ceq 'UP' -and $gatewayHealth.components.db.status -ceq 'UP') {
+                Add-Result 'Gateway API connectivity' 'PASS' 'A read-only request from the Gateway emulator reached the current guarded backend at 10.0.2.2:8080 and reported backend/database UP; this verifies emulator-to-API reachability, not Gateway enrollment or heartbeat.'
+            } else {
+                Add-Result 'Gateway API connectivity' 'FAIL' 'The Gateway emulator reached the guarded health endpoint, but backend/database health did not report UP.'
+            }
+        } catch {
+            Add-Result 'Gateway API connectivity' 'BLOCKED' 'The Gateway emulator health response did not contain verifiable backend/database status.'
         }
     }
 }
@@ -1129,17 +1317,14 @@ $unresolved = @(
         }
     }
 )
-$approvalsRequired = @(
-    'Approval required to install a stable Android API 36 emulator image from the official Android SDK if existing emulators remain unresponsive and an API 36 AVD is needed.',
-    'DBA approval required to set the local MySQL [mysqld] bind-address to 127.0.0.1 and perform a controlled restart; current 3306 listener is wildcard (::), so database checks are withheld.',
-    'Obtain DBA approval before provisioning or changing any local read-only database account/grant.',
-    'Obtain explicit financial approval before any settlement proof, financial posting, or wallet credit.'
-)
+$approvalsRequired = @(Get-LocalQaApprovalRequirements -Results $results.ToArray())
 $readinessReport = [ordered]@{
     generatedAt = [DateTimeOffset]::UtcNow.ToString('o')
     runId = $runId
     requestedScope = $RequestedScope
     requestedScopeStatus = $requestedReadiness.Status
+    sourceCommit = $currentSourceCommit
+    gatewaySourceFingerprint = $gatewaySourceFingerprint
     remediationReportPath = Join-Path $runDirectory 'remediation-report.md'
     deviceAllocation = [ordered]@{
         playerSerial = $selectedPlayerSerial
