@@ -1414,6 +1414,7 @@ export const adminUiTigrinya = {
   "Player ID": "መለለዪ ተጻዋታይ",
   "Email": "ኢመይል",
   "Not provided": "ኣይተዋህበን",
+  "Cannot compare": "ምንጽጻር ኣይከኣልን",
   "Created": "ዝተፈጥረሉ",
   "Last updated": "ናይ መወዳእታ ምሕዳስ",
   "Non-active players cannot sign in or use protected APIs. This action is recorded in the audit log.": "ዘይንጡፋት ተጻወትቲ ክኣትዉ ወይ ዝተሓለዉ APIታት ክጥቀሙ ኣይክእሉን። እዚ ስጉምቲ ኣብ መዝገብ ኦዲት ይምዝገብ።",
