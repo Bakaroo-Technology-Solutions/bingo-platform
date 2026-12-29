@@ -40,7 +40,7 @@ class GatewayEnvironmentScreenTest {
         composeRule.onNodeWithText(
             "Diagnostics: ${GatewayEnvironment.backendHost} • app ${BuildConfig.VERSION_NAME}",
             substring = true,
-        ).assertIsDisplayed()
+        ).performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("Device setup").assertCountEquals(0)
         composeRule.onNodeWithTag("gateway-screen-list")
             .performScrollToNode(hasText("View event history"))
