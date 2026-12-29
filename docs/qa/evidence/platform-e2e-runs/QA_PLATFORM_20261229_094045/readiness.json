@@ -1,0 +1,786 @@
+{
+  "generatedAt": "2026-12-29T14:41:12.3560101+00:00",
+  "runId": "QA_PLATFORM_20261229_094045",
+  "requestedScope": "FullPlatformAcceptance",
+  "requestedScopeStatus": "FAIL",
+  "remediationReportPath": "D:\\GitHub\\bingo-platform\\docs\\qa\\evidence\\platform-e2e-runs\\QA_PLATFORM_20261229_094045\\remediation-report.md",
+  "deviceAllocation": {
+    "playerSerial": "emulator-5554",
+    "gatewaySerial": "emulator-5556"
+  },
+  "componentReadiness": {
+    "Infrastructure": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Node.js runtime",
+        "Backend JDK 25",
+        "Gateway Java runtime",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Maven DB isolation",
+        "QA health and bind policy"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Maven DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        }
+      ]
+    },
+    "Backend": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Notification routing",
+        "QA health and bind policy"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        }
+      ]
+    },
+    "Admin": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Admin",
+        "Admin local login"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Admin local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        }
+      ]
+    },
+    "Website": {
+      "Status": "READY",
+      "RequiredComponents": [
+        "Website"
+      ],
+      "Unresolved": []
+    },
+    "Player": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Player emulator readiness",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Local client configuration",
+        "Player ADB reverse policy",
+        "Player local build",
+        "Player runtime destination",
+        "Player local login"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Player runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+        },
+        {
+          "Component": "Player local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        }
+      ]
+    },
+    "Gateway": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Gateway emulator readiness",
+        "Gateway Java runtime",
+        "Local client configuration",
+        "Gateway localDebug build",
+        "Gateway runtime destination"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Gateway runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host."
+        }
+      ]
+    },
+    "FinancialScenarios": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        }
+      ]
+    },
+    "FinancialPostingScenarios": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Financial posting approval"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Financial posting approval",
+          "Status": "BLOCKED",
+          "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+        }
+      ]
+    },
+    "ExternalProviderScenarios": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Local candidate SMS simulation",
+        "External provider simulator"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Local candidate SMS simulation",
+          "Status": "BLOCKED",
+          "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+        },
+        {
+          "Component": "External provider simulator",
+          "Status": "BLOCKED",
+          "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+        }
+      ]
+    },
+    "FullPlatformAcceptance": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Node.js runtime",
+        "Backend JDK 25",
+        "Gateway Java runtime",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Database listener binding",
+        "Functional QA DB isolation",
+        "Maven DB isolation",
+        "Backend runtime",
+        "Notification routing",
+        "QA health and bind policy",
+        "Admin",
+        "Admin local login",
+        "Website",
+        "Android emulator allocation",
+        "Player emulator readiness",
+        "Gateway emulator readiness",
+        "Player ADB reverse policy",
+        "Player local build",
+        "Player runtime destination",
+        "Player local login",
+        "Gateway localDebug build",
+        "Gateway runtime destination",
+        "Financial posting approval",
+        "Local candidate SMS simulation",
+        "External provider simulator"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Database listener binding",
+          "Status": "FAIL",
+          "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+        },
+        {
+          "Component": "Functional QA DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Maven DB isolation",
+          "Status": "BLOCKED",
+          "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+        },
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+        },
+        {
+          "Component": "Admin local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        },
+        {
+          "Component": "Player runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+        },
+        {
+          "Component": "Player local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        },
+        {
+          "Component": "Gateway runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host."
+        },
+        {
+          "Component": "Financial posting approval",
+          "Status": "BLOCKED",
+          "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+        },
+        {
+          "Component": "Local candidate SMS simulation",
+          "Status": "BLOCKED",
+          "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+        },
+        {
+          "Component": "External provider simulator",
+          "Status": "BLOCKED",
+          "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+        }
+      ]
+    }
+  },
+  "results": [
+    {
+      "Component": "Local client configuration",
+      "Status": "PASS",
+      "Detail": "Admin, Player API/WebSocket, approved tunnel, and Gateway localDebug origins match the local-only policy."
+    },
+    {
+      "Component": "Player ADB reverse policy",
+      "Status": "PASS",
+      "Detail": "Player uses explicit-device tcp:8080 reverse mapping to host loopback and removes only a tunnel created by the runner."
+    },
+    {
+      "Component": "QA health and bind policy",
+      "Status": "PASS",
+      "Detail": "Health component status is exposed only in the QA profile with details hidden; the guarded launcher binds to IPv4 loopback."
+    },
+    {
+      "Component": "Node.js runtime",
+      "Status": "PASS",
+      "Detail": "Node.js 22.23.4 matches .node-version via the selected executable C:\\Users\\16414\\AppData\\Local\\BingoToolchains\\node-v22.23.4-win-x64\\node.exe."
+    },
+    {
+      "Component": "Backend JDK 25",
+      "Status": "PASS",
+      "Detail": "JDK 25 is installed; the guarded launcher selects it for Maven and the backend process without changing global Java settings."
+    },
+    {
+      "Component": "Gateway Java runtime",
+      "Status": "PASS",
+      "Detail": "Payment Gateway Gradle runtime is JDK 25; JDK 17 and validated JDK 25 are supported, with Java/Kotlin bytecode targets remaining 17."
+    },
+    {
+      "Component": "Flutter Android toolchain",
+      "Status": "PASS",
+      "Detail": "Flutter doctor verifies Android SDK 36.0.0 and a compatible process-selected JDK 25."
+    },
+    {
+      "Component": "Android SDK components",
+      "Status": "PASS",
+      "Detail": "ADB, emulator, Android API 36 platform, and Build Tools 36.0.0 are installed."
+    },
+    {
+      "Component": "Notification routing",
+      "Status": "PASS",
+      "Detail": "Android-test mail is loopback-only and external/push delivery is disabled by test profile and guarded launcher."
+    },
+    {
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Component": "Functional QA DB configuration",
+      "Status": "PASS",
+      "Detail": "Configured target matches local 127.0.0.1:3306/bingo_qa_test; credentials were not displayed."
+    },
+    {
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Component": "Maven DB configuration",
+      "Status": "PASS",
+      "Detail": "Configured target matches the guarded local bingo_qa_maven_test lane; no integration tests were run."
+    },
+    {
+      "Component": "Maven DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Component": "Test account configuration",
+      "Status": "PASS",
+      "Detail": "Ignored local Admin and Player credential files contain the required keys; values were not displayed."
+    },
+    {
+      "Component": "Admin",
+      "Status": "PASS",
+      "Detail": "Local Vite page and effective API origin are loopback-only on port 8080."
+    },
+    {
+      "Component": "Website",
+      "Status": "PASS",
+      "Detail": "Local Astro page and rendered canonical origin are loopback-only."
+    },
+    {
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Test account availability",
+      "Status": "BLOCKED",
+      "Detail": "No login attempt was sent; backend, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Player emulator readiness",
+      "Status": "PASS",
+      "Detail": "Player emulator emulator-5554 is independently responsive."
+    },
+    {
+      "Component": "Gateway emulator readiness",
+      "Status": "PASS",
+      "Detail": "Gateway emulator emulator-5556 is independently responsive and not showing the development application."
+    },
+    {
+      "Component": "Android emulator allocation",
+      "Status": "PASS",
+      "Detail": "Independent responsive emulators selected (Player=emulator-5554; Gateway=emulator-5556); installation state was checked separately."
+    },
+    {
+      "Component": "Player local build",
+      "Status": "PASS",
+      "Detail": "Expected debuggable Player package is present on a responsive explicit emulator; package identity does not prove its backend destination."
+    },
+    {
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Component": "Gateway localDebug build",
+      "Status": "PASS",
+      "Detail": "Expected local-debug package is installed on the selected responsive emulator."
+    },
+    {
+      "Component": "Gateway runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host."
+    },
+    {
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    }
+  ],
+  "unresolvedPrerequisites": [
+    {
+      "Scope": "Infrastructure",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "Infrastructure",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Infrastructure",
+      "Component": "Maven DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Backend",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "Backend",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "Backend",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Gateway runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host."
+    },
+    {
+      "Scope": "FinancialScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "FinancialScenarios",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "FinancialScenarios",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Database listener binding",
+      "Status": "FAIL",
+      "Detail": "MySQL port 3306 is bound to a wildcard or non-loopback interface; no database identity query was sent."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Functional QA DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Maven DB isolation",
+      "Status": "BLOCKED",
+      "Detail": "Database identity/grant queries were withheld because MySQL is not verified as loopback-only."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "No verified backend is listening on 127.0.0.1:8080; do not substitute the development launcher."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Gateway runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "The foreground localDebug Gateway UI did not expose runtime destination evidence for the approved 10.0.2.2 host."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    }
+  ],
+  "approvalsRequired": [
+    "Approval required to install a stable Android API 36 emulator image from the official Android SDK if existing emulators remain unresponsive and an API 36 AVD is needed.",
+    "DBA approval required to set the local MySQL [mysqld] bind-address to 127.0.0.1 and perform a controlled restart; current 3306 listener is wildcard (::), so database checks are withheld.",
+    "Obtain DBA approval before provisioning or changing any local read-only database account/grant.",
+    "Obtain explicit financial approval before any settlement proof, financial posting, or wallet credit."
+  ]
+}

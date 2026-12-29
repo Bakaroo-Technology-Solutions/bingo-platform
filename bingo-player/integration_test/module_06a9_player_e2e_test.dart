@@ -1,7 +1,10 @@
 import 'package:bingo_player/src/app.dart';
+import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/features/game/application/live_game_controller.dart';
 import 'package:bingo_player/src/core/storage/session_storage.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -33,6 +36,19 @@ void main() {
     await tester.pumpWidget(const BingoApp());
     await _waitFor(tester, find.byKey(const ValueKey('auth-submit-button')));
     expect(find.text('Sign in'), findsOneWidget);
+    final appContainer = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('auth-submit-button'))),
+    );
+    final runtimeConfig = appContainer.read(appConfigProvider);
+    expect(runtimeConfig.apiBaseUrl, 'http://127.0.0.1:8080');
+    expect(
+      runtimeConfig.liveGameWebSocketUri?.toString(),
+      'ws://127.0.0.1:8080/ws',
+    );
+    // ignore: avoid_print
+    print(
+      'E2E_RUNTIME_DESTINATION|api=${runtimeConfig.apiBaseUrl}|websocket=${runtimeConfig.liveGameWebSocketUri}',
+    );
     await _capture(tester, 'module-06a9-login-screen');
 
     // Client-side required/format validation exercises no server account state.
@@ -229,6 +245,23 @@ void main() {
             );
             // ignore: avoid_print
             print('E2E_UI_LIVE_GAME_READY|id=$_sessionId|purchase=disabled');
+            final websocketConnected = await _waitForLiveConnection(
+              tester,
+              appContainer,
+              _sessionId,
+              timeout: const Duration(seconds: 20),
+            );
+            if (websocketConnected) {
+              // ignore: avoid_print
+              print(
+                'E2E_RUNTIME_WEBSOCKET_CONNECTED|ws=${runtimeConfig.liveGameWebSocketUri}',
+              );
+            } else {
+              // ignore: avoid_print
+              print(
+                'BLOCKED_BY_RUNTIME: live-game WebSocket did not connect to the configured local destination.',
+              );
+            }
           } else {
             // ignore: avoid_print
             print(
@@ -301,6 +334,26 @@ Future<bool> _waitUntilVisible(
     await tester.pump(const Duration(milliseconds: 150));
   }
   return finder.evaluate().isNotEmpty;
+}
+
+Future<bool> _waitForLiveConnection(
+  WidgetTester tester,
+  ProviderContainer container,
+  int sessionId, {
+  required Duration timeout,
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    if (container.read(liveGameControllerProvider(sessionId)).connectionState ==
+        LiveGameConnectionState.connected) {
+      return true;
+    }
+    await tester.pump(const Duration(milliseconds: 150));
+  }
+  return container
+          .read(liveGameControllerProvider(sessionId))
+          .connectionState ==
+      LiveGameConnectionState.connected;
 }
 
 Future<void> _tapBackTo(WidgetTester tester, Finder destination) async {

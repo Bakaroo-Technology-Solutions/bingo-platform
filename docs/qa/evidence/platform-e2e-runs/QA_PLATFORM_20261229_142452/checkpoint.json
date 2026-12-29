@@ -1,0 +1,31 @@
+{
+  "run_id": "QA_PLATFORM_20261229_142452",
+  "source_commit": "eae8a6e87c2098e25e08bcbea7f8649aaabb4238",
+  "source_fingerprint": "7E1672B835335875B0966F7C49BB911D9F5F7E7F52F6A2D3503EED6CA7360E6C",
+  "artifact_ids": [
+    "gateway-local-debug-sha256:87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F"
+  ],
+  "scenario_id": "LOCAL-QA-READINESS",
+  "status": "BLOCKED",
+  "attempt": 1,
+  "module": "environment-readiness",
+  "evidence_paths": [
+    "readiness.json",
+    "supplemental-evidence.json",
+    "remediation-report.md",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/admin-login.png",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/website-home.png",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/screenshots/gateway-local-debug.png",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/logs/gateway-assemble.log",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_141949/logs/gateway-errors.log"
+  ],
+  "blockers": [
+    "Dedicated read-only verification credentials are absent from the process environment; database identity, grants, roles, and Flyway checks were not run.",
+    "Guarded backend startup is blocked until the dedicated read-only database isolation checks pass.",
+    "Admin authentication and Player runtime/login checks depend on backend readiness.",
+    "Gateway runtime host alias is observed, but backend API communication is unverified because port 8080 has no verified backend listener.",
+    "Financial posting, settlement, and external provider scenarios remain blocked."
+  ],
+  "last_completed_test": "GatewayEnvironmentScreenTest instrumentation passed 2/2 on emulator-5556/API 37; Website local UI smoke, Gateway localDebug build/install/launch, policy regressions, and QA configuration validation passed.",
+  "next_action": "After an authorized owner/DBA provides or approves the dedicated schema-scoped read-only accounts, configure credentials only in process-scoped secure variables, run the guarded read-only DB identity/grant/Flyway checks, then start the guarded backend and continue dependent local smoke tests."
+}

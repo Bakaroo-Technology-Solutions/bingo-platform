@@ -6,6 +6,7 @@ $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $environmentFile = Join-Path $backendRoot '.env.maven-test'
 $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
 $requiredSchemaVersion = '52'
+Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 
 if (-not (Test-Path -LiteralPath $environmentFile -PathType Leaf)) {
     throw 'Missing bingo-backend/.env.maven-test. Copy the approved example and populate it through the DBA secret-handling procedure.'
@@ -36,7 +37,7 @@ foreach ($name in $required) {
 
 $target = [Uri]($values['BINGO_MAVEN_MYSQL_URL'] -replace '^jdbc:', '')
 $targetSchema = $target.AbsolutePath.Trim('/')
-if ($target.Host -notin @('127.0.0.1', 'localhost') -or $target.Port -ne 3306 -or
+if ($target.Host -cne '127.0.0.1' -or $target.Port -ne 3306 -or
     $targetSchema -cne 'bingo_qa_maven_test' -or
     $values['BINGO_MAVEN_MYSQL_USERNAME'] -cne 'bingo_qa_maven_runner' -or
     $values['BINGO_MAVEN_MYSQL_URL'] -match '(?i)createDatabaseIfNotExist\s*=\s*true') {
@@ -58,6 +59,25 @@ if (-not $mysql) {
     throw 'mysql.exe is required for the read-only database identity and schema-version preflight.'
 }
 
+$readOnlyUrl = [string]$env:BINGO_QA_MAVEN_READONLY_MYSQL_URL
+$readOnlyUsername = [string]$env:BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME
+$readOnlyPassword = [string]$env:BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD
+if ([string]::IsNullOrWhiteSpace($readOnlyUrl) -or
+    [string]::IsNullOrWhiteSpace($readOnlyUsername) -or
+    [string]::IsNullOrWhiteSpace($readOnlyPassword)) {
+    throw 'Set the dedicated process-scoped Maven QA read-only database identity before running the integration test.'
+}
+$readOnlyUri = $null
+if (-not $readOnlyUrl.StartsWith('jdbc:mysql://', [StringComparison]::OrdinalIgnoreCase) -or
+    -not [Uri]::TryCreate(($readOnlyUrl -replace '^jdbc:', ''), [UriKind]::Absolute, [ref]$readOnlyUri) -or
+    $readOnlyUri.Host -cne '127.0.0.1' -or $readOnlyUri.Port -ne 3306 -or
+    $readOnlyUri.AbsolutePath.Trim('/') -cne 'bingo_qa_maven_test' -or
+    $readOnlyUrl -match '(?i)createDatabaseIfNotExist\s*=\s*true' -or
+    $readOnlyUsername -notmatch '^[A-Za-z0-9_]+$' -or
+    $readOnlyUsername -ceq $values['BINGO_MAVEN_MYSQL_USERNAME']) {
+    throw 'Read-only Maven verification identity must be distinct from the writable runner and target only local bingo_qa_maven_test.'
+}
+
 # The fixtures commit in independent request/service transactions. Serialize
 # launcher runs on this machine because they intentionally reuse fixed phones.
 $lockPath = Join-Path $env:TEMP 'bingo-reward-integration-tests.lock'
@@ -70,32 +90,107 @@ try {
 
 try {
     $previousMysqlPwd = [Environment]::GetEnvironmentVariable('MYSQL_PWD', 'Process')
-    $env:MYSQL_PWD = $values['BINGO_MAVEN_MYSQL_PASSWORD']
+    $env:MYSQL_PWD = $readOnlyPassword
     try {
-        $preflightSql = @'
-SELECT DATABASE(), CURRENT_USER(), @@port,
-       (SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank DESC LIMIT 1),
-       (SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0)
-FROM flyway_schema_history
-LIMIT 1
-'@
-        $preflight = & $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
-            "--user=$($values['BINGO_MAVEN_MYSQL_USERNAME'])" `
-            "--database=$targetSchema" --batch --skip-column-names "--execute=$preflightSql" 2>$null
-        if ($LASTEXITCODE -ne 0 -or @($preflight).Count -ne 1) {
+        $identityQuery = 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
+        $identityOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+            "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
+            --execute $identityQuery 2>$null)
+        if ($LASTEXITCODE -ne 0 -or @($identityOutput).Count -ne 1) {
             throw 'Read-only database preflight failed; refusing to start integration tests.'
         }
-        $identity = ([string]$preflight[0]).Split([char]9)
+        $identity = ([string]$identityOutput[0]).Split([char]9)
         if ($identity.Count -ne 5 -or $identity[0] -cne 'bingo_qa_maven_test' -or
-            $identity[1] -cne 'bingo_qa_maven_runner@127.0.0.1' -or $identity[2] -cne '3306' -or
-            $identity[3] -cne $requiredSchemaVersion -or $identity[4] -cne '0') {
-            throw 'Database identity or migration history does not match the current V52 disposable test schema; refusing writes.'
+            $identity[1] -notmatch ('^' + [regex]::Escape($readOnlyUsername) + '@(localhost|127\.0\.0\.1)$') -or
+            [string]::IsNullOrWhiteSpace($identity[2]) -or $identity[3] -cne '3306' -or
+            $identity[4] -cne 'NONE') {
+            throw 'Authenticated read-only identity is not local to the exact Maven QA schema.'
+        }
+
+        $grants = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+            "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
+            --execute 'SHOW GRANTS FOR CURRENT_USER()' 2>$null)
+        if ($LASTEXITCODE -ne 0 -or -not $grants) {
+            throw 'Could not verify the read-only Maven QA account grants.'
+        }
+        $null = Assert-AndroidTestReadonlyGrants -Grants @($grants) `
+            -Schema 'bingo_qa_maven_test' -Username $readOnlyUsername `
+            -AuthenticatedHost ([regex]::Match($identity[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
+            -CurrentRole $identity[4]
+
+        $historyRows = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
+            "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
+            --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type,script FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
+        if ($LASTEXITCODE -ne 0 -or @($historyRows).Count -eq 0) {
+            throw 'Read-only full Flyway history query failed; refusing integration tests.'
+        }
+        $migrationDirectories = @(
+            (Join-Path $backendRoot 'src\main\resources\db\migration\common'),
+            (Join-Path $backendRoot 'src\main\resources\db\migration\test')
+        )
+        $sourceVersions = @(
+            foreach ($migrationDirectory in $migrationDirectories) {
+                Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
+                    ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+            }
+        )
+        $lastRank = 0
+        $appliedVersions = @()
+        $baselineVersion = 0
+        foreach ($historyRow in $historyRows) {
+            $parts = ([string]$historyRow).Split([char]9)
+            if ($parts.Count -ne 6 -or $parts[1] -cne '1' -or
+                $parts[3] -notmatch '^\d+$' -or [int]$parts[3] -le $lastRank) {
+                throw 'Flyway history contains a failed, malformed, or unordered migration record; refusing writes.'
+            }
+            $lastRank = [int]$parts[3]
+            if (-not [string]::IsNullOrWhiteSpace($parts[0])) {
+                $appliedVersions += $parts[0]
+                if ($parts[4] -ceq 'BASELINE') {
+                    $baselineVersion = [Math]::Max($baselineVersion, [int]$parts[0])
+                }
+                if ($parts[4] -cne 'BASELINE' -and [int]$parts[0] -notin $sourceVersions) {
+                    throw 'Flyway history contains a version absent from source; refusing writes.'
+                }
+            }
+            if ($parts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($parts[2])) {
+                throw 'Flyway SQL migration history lacks a checksum; refusing writes.'
+            }
+        }
+        if ($appliedVersions.Count -eq 0 -or [int]$appliedVersions[-1] -ne [int]$requiredSchemaVersion) {
+            throw 'Database schema version or full migration history does not match the current V52 integration-test contract.'
+        }
+        $pendingVersions = @(
+            $sourceVersions | Sort-Object -Unique | Where-Object {
+                [int]$_ -le [int]$requiredSchemaVersion -and
+                [int]$_ -gt $baselineVersion -and [string]$_ -notin $appliedVersions
+            }
+        )
+        if ($pendingVersions.Count -gt 0) {
+            throw 'Maven QA history is missing source migrations required through V52; refusing the integration test.'
         }
     } finally {
         if ($null -eq $previousMysqlPwd) {
             Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
         } else {
             $env:MYSQL_PWD = $previousMysqlPwd
+        }
+    }
+
+    $flywayValidationDirectory = Join-Path $env:TEMP "bingo-reward-flyway-validation-$([Guid]::NewGuid().ToString('N'))"
+    Push-Location $backendRoot
+    try {
+        & mvn --offline --settings $settingsFile "-Dbingo.build.directory=$flywayValidationDirectory" `
+            '-Dbingo.qa.readonly.env-prefix=BINGO_QA_MAVEN_READONLY_MYSQL' `
+            "-Dbingo.qa.flyway.version=$requiredSchemaVersion" `
+            '-Dtest=ReadOnlyFlywayCompatibilityTest' test
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Read-only Flyway checksum/schema compatibility validation failed; refusing reward integration tests.'
+        }
+    } finally {
+        Pop-Location
+        if (Test-Path -LiteralPath $flywayValidationDirectory -PathType Container) {
+            Remove-Item -LiteralPath $flywayValidationDirectory -Recurse -Force
         }
     }
 

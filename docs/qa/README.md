@@ -42,3 +42,4 @@ decision, or expose secrets in evidence.
 - [Payment Gateway acceptance — 2026-12-26](payment-gateway-acceptance-2026-12-26.md)
 - [Authorized company-device acceptance checklist](payment-gateway-physical-device-checklist-2026-12-26.md)
 - [Final five-component functional testing — 2026-12-26](platform-final-functional-testing-2026-12-26.md)
+- [AI QA agents setup and execution guide](QA_AGENTS_README.md)

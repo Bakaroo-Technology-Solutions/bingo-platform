@@ -14,21 +14,21 @@ if ([string]::IsNullOrWhiteSpace($env:BINGO_E2E_ADMIN_EMAIL) -or [string]::IsNul
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
-$statusPath = Join-Path $repoRoot 'docs\qa\evidence\module-06a5\backend-identity-preflight.json'
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $adminRoot = Join-Path $repoRoot 'bingo-admin'
 $envFile = Join-Path $backendRoot '.env.test'
 $evidenceDir = Join-Path $repoRoot 'docs\qa\evidence\module-06a5'
 $tempLogDir = Join-Path $env:TEMP 'bingo-platform-module-06a5'
-if (-not (Test-Path -LiteralPath $statusPath)) { throw 'Start and verify the isolated android-test backend first.' }
-$backendStatus = Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json
+$backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+$backendStatus = $backendVerification.Identity
 if ($backendStatus.profile -ne 'android-test' -or $backendStatus.database -ne 'bingo_qa_test' -or
     $backendStatus.backendUrl -ne 'http://127.0.0.1:8080' -or $backendStatus.drawScheduler -ne 'disabled' -or
     $backendStatus.financialPostingAndSimulation -ne 'disabled') {
     throw 'Refusing E2E: the verified backend must be local android-test on bingo_qa_test with scheduler and financial paths disabled.'
 }
-$health = Invoke-RestMethod -Uri "$($backendStatus.backendUrl)/actuator/health" -TimeoutSec 5
-if ($health.status -ne 'UP') { throw 'Isolated backend health is not UP.' }
+if ($backendVerification.BackendHealth -ne 'UP' -or $backendVerification.DatabaseHealth -ne 'UP') {
+    throw 'Isolated backend or database health is not UP.'
+}
 if (-not (Test-Path -LiteralPath (Join-Path $adminRoot 'node_modules\.bin\playwright.cmd'))) {
     throw 'Local Playwright dependencies are missing; no package installation was attempted.'
 }
@@ -45,7 +45,15 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
 if ($settings.BINGO_TEST_MYSQL_URL -notmatch '^jdbc:mysql://127\.0\.0\.1:3306/bingo_qa_test\?') {
     throw 'Refusing E2E reconciliation: .env.test does not target the approved local schema.'
 }
-$mysqlUser = $settings['BINGO_TEST_MYSQL_USERNAME']
+$mysqlUrl = [string]$env:BINGO_QA_READONLY_MYSQL_URL
+$mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
+$mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
+if ([string]::IsNullOrWhiteSpace($mysqlUrl) -or [string]::IsNullOrWhiteSpace($mysqlUser) -or
+    [string]::IsNullOrWhiteSpace($mysqlPassword)) {
+    throw 'Set the dedicated process-scoped read-only QA database identity before running this scenario.'
+}
+$null = Assert-AndroidTestDatasource -JdbcUrl $mysqlUrl
+if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'Read-only QA database username has an unsupported format.' }
 $mysql = (Get-Command mysql.exe -ErrorAction Stop).Source
 $runId = 'QA_M06A5_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
 $manifestPath = Join-Path $evidenceDir "$runId.json"
@@ -57,14 +65,36 @@ $null = New-Item -ItemType Directory -Path $evidenceDir -Force
 $null = New-Item -ItemType Directory -Path $viteLogDir -Force
 
 function Invoke-QaMysql([string]$Sql) {
-    $env:MYSQL_PWD = $settings['BINGO_TEST_MYSQL_PASSWORD']
+    if (@($Sql -split ';' | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_) -and
+        $_ -notmatch '^\s*SELECT\b' -and $_ -notmatch '^\s*SHOW GRANTS FOR CURRENT_USER\(\)\s*$'
+    }).Count -gt 0) {
+        throw 'Admin E2E database snapshots permit SELECT statements only.'
+    }
+    $env:MYSQL_PWD = $mysqlPassword
     try {
         $rows = & $mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --skip-column-names --execute $Sql
         if ($LASTEXITCODE -ne 0) { throw 'Read-only QA MySQL query failed.' }
-        return @($rows | ForEach-Object { [string]$_ })
+        return ,@($rows | ForEach-Object { [string]$_ })
     } finally {
         Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
     }
+}
+
+function Assert-QaReadonlyIdentity {
+    $identityRows = Invoke-QaMysql 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
+    if ($identityRows.Count -ne 1) { throw 'Read-only QA database identity query returned an unexpected shape.' }
+    $parts = $identityRows[0] -split "`t"
+    if ($parts.Count -ne 5 -or $parts[0] -cne 'bingo_qa_test' -or
+        $parts[1] -notmatch ('^' + [regex]::Escape($mysqlUser) + '@(localhost|127\.0\.0\.1)$') -or
+        [string]::IsNullOrWhiteSpace($parts[2]) -or $parts[3] -cne '3306' -or $parts[4] -cne 'NONE') {
+        throw 'Read-only QA database connection identity is not the exact local schema/account.'
+    }
+    $grantRows = Invoke-QaMysql 'SHOW GRANTS FOR CURRENT_USER()'
+    $null = Assert-AndroidTestReadonlyGrants -Grants $grantRows -Schema 'bingo_qa_test' `
+        -Username $mysqlUser `
+        -AuthenticatedHost ([regex]::Match($parts[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
+        -CurrentRole $parts[4]
 }
 
 function Get-QaSnapshot {
@@ -96,6 +126,7 @@ SELECT CONCAT('SESSION|',id,'|',state) FROM bingo_sessions ORDER BY id;
     }
 }
 
+Assert-QaReadonlyIdentity
 $before = Get-QaSnapshot
 $before | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $beforePath -Encoding utf8
 $existingRoomRows = @($before.rows | Where-Object { $_ -like 'ROOM|*' })

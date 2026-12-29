@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     title = {
                         Text(
                             when (destination) {
-                                GatewayDestination.STATUS -> "Sunset Bingo • Payment Gateway"
+                                GatewayDestination.STATUS -> "Sunset Payment Gateway"
                                 GatewayDestination.EVENTS -> "Payment events"
                                 GatewayDestination.DEVICE_SETUP -> "Device setup"
                             },

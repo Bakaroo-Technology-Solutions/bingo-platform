@@ -1,0 +1,178 @@
+{
+  "runId": "QA_PLATFORM_20261229_095419",
+  "generatedAt": "2026-12-29T15:09:49.2746943Z",
+  "source": {
+    "branch": "functional-review",
+    "commit": "31e8712339f7f1a653eacf52ca5973819012931e",
+    "backendSourceFingerprint": "7E1672B835335875B0966F7C49BB911D9F5F7E7F52F6A2D3503EED6CA7360E6C",
+    "trackedChanges": 0,
+    "untrackedRunEvidenceDirectory": true
+  },
+  "preflight": {
+    "requestedScope": "FullPlatformAcceptance",
+    "requestedScopeStatus": "FAIL",
+    "scopeStatus": {
+      "Infrastructure": "FAIL",
+      "Backend": "FAIL",
+      "Admin": "FAIL",
+      "Website": "READY",
+      "Player": "FAIL",
+      "Gateway": "FAIL",
+      "FinancialScenarios": "FAIL",
+      "FinancialPostingScenarios": "FAIL",
+      "ExternalProviderScenarios": "FAIL",
+      "FullPlatformAcceptance": "FAIL"
+    }
+  },
+  "database": {
+    "service": {
+      "name": "MySQL80",
+      "state": "Running",
+      "configuredExecutable": "C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysqld.exe",
+      "activeConfig": "C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini",
+      "listenerAddresses": [
+        "::"
+      ],
+      "currentConfigSha256": "6FFC1C814AC0BB2C636A2BC9586AF61CE5903027C0F6889BCBA259400BE4CF40"
+    },
+    "activeOperationsCheck": {
+      "status": "OBSERVED_ZERO",
+      "source": "Read-only MySQL status query through the existing local Workbench session",
+      "activeInnoDBTransactions": 0,
+      "activeOtherCommands": 0,
+      "pendingMetadataLocks": 0,
+      "dataLockWaits": 0
+    },
+    "loopbackBindingChange": {
+      "userAuthorization": "Explicitly authorized in the current request",
+      "backupPath": "C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini.pre-qa-loopback-20261229_095244.bak",
+      "backupSha256": "6FFC1C814AC0BB2C636A2BC9586AF61CE5903027C0F6889BCBA259400BE4CF40",
+      "writeAttempt": "BLOCKED: Windows returned Access denied for the active my.ini path",
+      "configChanged": false,
+      "serviceRestarted": false,
+      "rollbackCommands": [
+        "Copy-Item -LiteralPath 'C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini.pre-qa-loopback-20261229_095244.bak' -Destination 'C:\\ProgramData\\MySQL\\MySQL Server 8.0\\my.ini' -Force",
+        "Restart-Service -Name MySQL80",
+        "Get-NetTCPConnection -LocalPort 3306 -State Listen"
+      ]
+    },
+    "readonlyAccounts": {
+      "dedicatedProcessVariablesPresent": false,
+      "provisioned": false,
+      "guardedVerificationStatus": "BLOCKED",
+      "discoveryCaveat": "A preliminary account-existence SELECT returned zero rows while the listener was still wildcard-bound. This was outside the runbook listener gate and is not accepted as verification; repeat account discovery only after loopback binding passes.",
+      "databaseWrites": false
+    }
+  },
+  "applications": {
+    "backend": {
+      "status": "BLOCKED",
+      "target": "http://127.0.0.1:8080",
+      "listenerPresent": false,
+      "guardedStartupAttempted": false,
+      "reason": "Database listener isolation and dedicated read-only verification gates remain unresolved."
+    },
+    "admin": {
+      "uiSmokeStatus": "PASS",
+      "scopeStatus": "BLOCKED",
+      "url": "http://127.0.0.1:5174/login",
+      "listenerAddress": "127.0.0.1",
+      "pageTitle": "Sign in | Sunset Bingo Admin",
+      "loginAttempted": false,
+      "reason": "The guarded backend was not ready."
+    },
+    "website": {
+      "status": "PASS",
+      "url": "http://127.0.0.1:4321/",
+      "listenerAddress": "127.0.0.1",
+      "pageTitle": "Sunset Bingo Ethiopia | Live 75-ball bingo",
+      "httpStatus": 200,
+      "browserRequestsLoopbackOnly": true
+    },
+    "player": {
+      "status": "BLOCKED",
+      "serial": "emulator-5554",
+      "deviceApiLevel": 35,
+      "installedPackage": "com.bakaroo.bingo_app",
+      "launched": false,
+      "runtimeApiAndWebSocketDestinationVerified": false,
+      "currentAdbReverseMappings": [],
+      "loginAttempted": false,
+      "reason": "Backend readiness and current guarded runtime destination evidence are unavailable."
+    },
+    "gateway": {
+      "apiCommunicationStatus": "BLOCKED",
+      "serial": "emulator-5556",
+      "deviceApiLevel": 37,
+      "installedPackage": "com.bakaroo.bingogateway.local",
+      "foreground": true,
+      "runtimeDestinationStatus": "PASS",
+      "runtimeDestinationEvidence": "Mobile MCP accessibility tree reported Environment: Local and Diagnostics: 10.0.2.2.",
+      "backendCommunicationVerified": false,
+      "registration": "NOT_PROVISIONED",
+      "lastHeartbeat": "Never",
+      "reason": "The local backend was not running; no Gateway API success was claimed."
+    }
+  },
+  "checks": {
+    "nodePinned": {
+      "status": "PASS",
+      "path": "C:\\Users\\16414\\AppData\\Local\\BingoToolchains\\node-v22.23.4-win-x64\\node.exe",
+      "version": "v22.23.4"
+    },
+    "websiteInitialAttempt": {
+      "status": "FAIL",
+      "runtime": "v22.22.0",
+      "exitCode": 1,
+      "reason": "Astro requires Node.js >=22.23.4."
+    },
+    "websitePinnedRuntime": {
+      "checkExitCode": 0,
+      "checkErrors": 0,
+      "checkWarnings": 0,
+      "checkHints": 0,
+      "buildExitCode": 0,
+      "builtPages": 7
+    },
+    "adminVitestRuns": [
+      {
+        "runtime": "v22.22.0",
+        "exitCode": 0,
+        "passedFiles": 76,
+        "totalFiles": 76,
+        "passedTests": 522,
+        "totalTests": 522,
+        "elapsedSeconds": 340.1
+      },
+      {
+        "runtime": "v22.23.4",
+        "exitCode": 0,
+        "passedFiles": 76,
+        "totalFiles": 76,
+        "passedTests": 522,
+        "totalTests": 522,
+        "elapsedSeconds": 311.6
+      }
+    ],
+    "adminPinnedLintExitCode": 0,
+    "adminPinnedBuildExitCode": 0,
+    "adminBuildNote": "Vite emitted an existing large-chunk warning for the 845.63 kB index bundle.",
+    "policyRegressionTests": {
+      "Test-LocalQAReadinessPolicy.ps1": 0,
+      "Test-AndroidTestBackendPolicy.ps1": 0,
+      "Test-AndroidTestE2EPolicy.ps1": 0
+    },
+    "pythonQaConfigurationValidator": {
+      "command": "python scripts/qa/validate-qa-agents.py --require-repo",
+      "exitCode": 0,
+      "evidenceLevel": "STATIC"
+    }
+  },
+  "safety": {
+    "schemaChanges": false,
+    "grantChanges": false,
+    "financialPosting": false,
+    "externalProviderTraffic": false,
+    "remoteApplicationTraffic": false
+  }
+}
