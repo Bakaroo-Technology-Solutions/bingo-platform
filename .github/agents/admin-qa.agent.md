@@ -12,6 +12,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 ## Tools
 
 Prefer:
@@ -31,7 +38,9 @@ Verify the backend and database are healthy.
 
 Identify available test accounts and permission assignments.
 
-Open the actual application in a browser and authenticate.
+Use the approved guarded Admin QA procedure or an explicitly authorized
+scenario with verified isolated backend. Never use an unguarded general
+Playwright suite against a live database. Open the actual app and authenticate.
 
 ## Functional Coverage
 
@@ -186,11 +195,16 @@ Do not use database modifications to bypass UI workflows.
 
 Create:
 
-docs/qa/test-results/ADMIN_QA_REPORT.md
-docs/qa/test-results/ADMIN_TEST_CASES.csv
-docs/qa/defects/ADMIN_DEFECTS.md
-docs/qa/evidence/admin/
-
+RUN_DIR/admin-qa/ADMIN_QA_REPORT.md
+RUN_DIR/admin-qa/ADMIN_TEST_CASES.csv
+RUN_DIR/admin-qa/ADMIN_DEFECTS.md
+RUN_DIR/admin-qa/redacted-evidence/
 Capture screenshots of important workflows and defects.
 
 Begin by opening the deployed Admin application.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

@@ -11,6 +11,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 ## Baseline Discovery
 
 Identify:
@@ -67,7 +74,10 @@ Do not close a defect based only on source code changes.
 
 ## Automated Regression
 
-Discover and execute applicable:
+Discover and execute applicable suites only after the required guards.
+DB-backed Maven tests require the dedicated disposable bingo_qa_maven_test
+lane and its approved runner. Never aim them at functional QA or development.
+Do not run unguarded general Playwright suites against a live database.
 
 - Backend unit tests
 - Backend integration tests
@@ -143,14 +153,19 @@ Identify:
 
 Create:
 
-docs/qa/test-results/REGRESSION_REPORT.md
-docs/qa/test-results/REGRESSION_TEST_CASES.csv
-docs/qa/test-results/DEFECT_RETEST_RESULTS.md
-docs/qa/defects/REGRESSION_DEFECTS.md
-docs/qa/release-readiness/REGRESSION_RELEASE_GATE.md
-docs/qa/evidence/regression/
-
+RUN_DIR/regression-qa/REGRESSION_REPORT.md
+RUN_DIR/regression-qa/REGRESSION_TEST_CASES.csv
+RUN_DIR/regression-qa/DEFECT_RETEST_RESULTS.md
+RUN_DIR/regression-qa/REGRESSION_DEFECTS.md
+RUN_DIR/regression-qa/REGRESSION_RELEASE_GATE.md
+RUN_DIR/regression-qa/redacted-evidence/
 Provide an evidence-based GO or NO-GO recommendation.
 
 Begin by comparing the previous tested baseline
 with the current application build.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

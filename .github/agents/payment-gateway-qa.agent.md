@@ -11,6 +11,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 ## Tools
 
 Discover and use:
@@ -53,7 +60,16 @@ Discover implemented providers, including:
 
 Verify each provider independently.
 
-Do not assume all providers use the same SMS format.
+Do not assume all providers use the same SMS format or are implemented.
+Validate the current catalog and provider authorization; unsupported or
+unapproved providers must not be reported as integrated.
+Use the local gateway build only after verifying its actual backend origin,
+package and flavor against the guarded environment. Remote QA/dev builds may
+point to shared test services; do not use them for local financial tests.
+Validate enrollment/revocation, signed event identity, replay protection,
+receiving account and SIM assignment version, quarantine and offline recovery.
+Test physical company devices only with separate owner approval; emulator
+injection is not evidence of carrier delivery or device trust.
 
 ## Telebirr Testing
 
@@ -95,9 +111,13 @@ when only emulator injection was tested.
 
 ## Immediate Deposit Verification
 
+Precondition: separately approved financial environment and trusted independent
+verification fixture. Without it, verify only authorized unverified candidate,
+pending/review and no-credit behavior, and mark positive posting BLOCKED.
+
 1. Receive a simulated provider payment message.
 2. Verify gateway parsing and backend submission.
-3. Submit the matching deposit through the Player application.
+3. Submit the matching deposit through the Player application and obtain independent trusted verification through the approved QA mechanism; candidate matching alone must not credit.
 4. Verify immediate deposit confirmation.
 5. Verify exact wallet credit.
 6. Verify financial ledger entries.
@@ -106,10 +126,13 @@ when only emulator injection was tested.
 
 ## Delayed Deposit Verification
 
+Apply the same precondition as immediate verification. Verify unverified
+SMS-only matching cannot credit. Do not fabricate trusted settlement evidence.
+
 1. Submit a deposit before the gateway receives its message.
 2. Verify pending status.
 3. Inject the matching payment message.
-4. Verify automatic matching and verification.
+4. Verify automatic matching, independent trusted verification and recheck behavior under approved controls.
 5. Verify wallet credit exactly once.
 6. Verify player notification.
 7. Verify Admin and ledger records.
@@ -127,7 +150,8 @@ Test:
 - Currency mismatch
 - Amount mismatch
 - Provider mismatch
-- Unknown reference
+- Unknown reference and later rejection notification according to approved expiry/retry policy
+- Forged/untrusted SMS, wrong receiving account, wrong SIM/assignment, reversal and conflicting evidence
 - Duplicate message
 - Duplicate deposit request
 - Previously processed reference
@@ -188,12 +212,17 @@ For each successful deposit verify:
 
 Create:
 
-docs/qa/test-results/GATEWAY_QA_REPORT.md
-docs/qa/test-results/GATEWAY_TEST_CASES.csv
-docs/qa/defects/GATEWAY_DEFECTS.md
-docs/qa/evidence/payment-gateway/
-
+RUN_DIR/payment-gateway-qa/GATEWAY_QA_REPORT.md
+RUN_DIR/payment-gateway-qa/GATEWAY_TEST_CASES.csv
+RUN_DIR/payment-gateway-qa/GATEWAY_DEFECTS.md
+RUN_DIR/payment-gateway-qa/redacted-evidence/
 Clearly distinguish simulated provider testing from actual
 external provider certification.
 
 Begin by validating the gateway emulator and SMS simulation.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

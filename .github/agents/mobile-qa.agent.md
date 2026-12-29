@@ -11,6 +11,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 ## Tools
 
 Discover and use:
@@ -36,7 +43,7 @@ Launch an existing emulator or start an authorized QA emulator.
 
 Install the correct QA build if necessary.
 
-Verify backend connectivity from the emulator.
+Verify backend connectivity from the identified emulator to the guarded local backend and record actual app build, serial, and profile.
 
 Do not accidentally connect the application to production.
 
@@ -207,12 +214,17 @@ Capture crashes, exceptions, and failed network requests.
 
 Create:
 
-docs/qa/test-results/MOBILE_QA_REPORT.md
-docs/qa/test-results/MOBILE_TEST_CASES.csv
-docs/qa/defects/MOBILE_DEFECTS.md
-docs/qa/evidence/mobile/
-
+RUN_DIR/mobile-qa/MOBILE_QA_REPORT.md
+RUN_DIR/mobile-qa/MOBILE_TEST_CASES.csv
+RUN_DIR/mobile-qa/MOBILE_DEFECTS.md
+RUN_DIR/mobile-qa/redacted-evidence/
 Record emulator version, Android API level, application build,
 and all coverage limitations.
 
 Begin by discovering and launching the Player application.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

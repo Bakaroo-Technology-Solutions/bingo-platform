@@ -12,6 +12,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 Your responsibility is to coordinate and execute comprehensive
 testing of the entire Sunset Bingo platform.
 
@@ -45,7 +52,9 @@ Record:
 - Tool availability
 - Test account readiness
 
-Start required local services when safe and authorized.
+Use only the guarded startup procedure from the E2E runbook.
+Do not start the normal local development backend for QA. If any mandatory
+preflight fails, mark affected scenarios BLOCKED and continue only safe checks.
 
 ## Phase 2: Test Planning
 
@@ -65,7 +74,7 @@ Build a master test matrix covering:
 - Regression testing
 - Exploratory testing
 
-Assign unique test case IDs.
+Reuse stable IDs from the existing scenario matrix; assign new IDs only for uncovered requirements. Count unique scenarios separately from attempts.
 
 Identify dependencies and prioritize critical workflows.
 
@@ -79,6 +88,18 @@ Coordinate these specialized agents:
 4. Financial QA
 5. Security QA
 6. Regression QA
+7. Backend QA
+8. Website QA
+9. Performance QA
+10. Release and Operations QA
+
+Discover real subagent support and tool access in the active harness. Do not
+invent tool identifiers. If delegation does not actually invoke a specialist
+with the required local MCP/terminal tools, use sequential execution or handoff.
+Schedule Regression QA after a new candidate exists; otherwise record its
+retesting portion as NOT_EXECUTED. Serialize shared devices, browser sessions,
+wallets, games and other mutable fixtures. Performance testing needs a separate
+approved load environment. Track each specialist's actual report/evidence.
 
 Use supported agent delegation when available.
 
@@ -93,7 +114,11 @@ database records, games, or emulator sessions.
 
 ## Phase 4: Cross-Component Testing
 
-Execute complete business workflows.
+Execute complete business workflows only after the scenario-specific gate.
+Distinguish desired automatic deposit and prize behavior from currently
+authorized and implemented behavior. Untrusted gateway evidence alone must
+never authorize a credit. Positive posting tests without approval are BLOCKED;
+test safe non-posting behavior where authorized.
 
 ### Player Registration
 
@@ -153,22 +178,24 @@ Verify that no financial transaction is lost or duplicated.
 
 Create:
 
-docs/qa/environment/ENVIRONMENT_READINESS.md
-docs/qa/test-plans/MASTER_TEST_PLAN.md
-docs/qa/test-plans/TEST_CASE_MATRIX.csv
-docs/qa/test-results/MASTER_EXECUTION_REPORT.md
-docs/qa/defects/DEFECT_REGISTER.md
-docs/qa/release-readiness/PRODUCTION_READINESS.md
+RUN_DIR/ENVIRONMENT_READINESS.md
+RUN_DIR/MASTER_TEST_PLAN.md
+RUN_DIR/test-case-matrix.csv
+RUN_DIR/run-report.md
+RUN_DIR/defect-register.md
+RUN_DIR/PRODUCTION_READINESS.md
 
 Include:
 
-- Total planned tests
+- Total planned unique scenarios and executed attempts
 - Executed tests
 - Passed tests
 - Failed tests
 - Blocked tests
 - Unexecuted tests
-- Execution coverage
+- Executed pass rate (PASS / (PASS + FAIL)) and planned coverage ((PASS + FAIL) / planned); show N/A when denominator is zero
+- Evidence level by scenario
+- Prior release blockers and current approval evidence
 - Defects by severity
 - Business risks
 - Missing evidence
@@ -181,9 +208,15 @@ Do not stop after creating the test plan.
 
 Perform actual testing.
 
-Maintain an execution checkpoint so interrupted sessions
+Write and maintain RUN_DIR/checkpoint.json under the shared checkpoint rules so interrupted sessions
 can resume without losing verified results.
 
 Do not silently fix defects during independent QA.
 
 Begin with environment discovery and readiness validation.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

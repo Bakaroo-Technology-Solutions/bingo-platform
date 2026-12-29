@@ -12,6 +12,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 ## Tools
 
 Use available:
@@ -44,6 +51,11 @@ Identify:
 - Campaign rewards
 - Reconciliation records
 
+Require separately authorized positive posting fixtures and environment
+before executing any restricted financial scenario. Verify no unsolicited
+credit from candidate SMS matches. If approvals or trusted verification are
+absent, test permissible non-posting behavior and mark positive cases BLOCKED.
+Record immutable before/after balances, journal entries and unrelated records.
 Record initial balances before each test.
 
 Derive expected accounting entries from approved business rules.
@@ -189,12 +201,17 @@ Recommend NO-GO for:
 
 Create:
 
-docs/qa/test-results/FINANCIAL_INTEGRITY_REPORT.md
-docs/qa/test-results/FINANCIAL_TEST_CASES.csv
-docs/qa/test-results/RECONCILIATION_REPORT.md
-docs/qa/defects/FINANCIAL_DEFECTS.md
-docs/qa/evidence/financial/
-
+RUN_DIR/financial-qa/FINANCIAL_INTEGRITY_REPORT.md
+RUN_DIR/financial-qa/FINANCIAL_TEST_CASES.csv
+RUN_DIR/financial-qa/RECONCILIATION_REPORT.md
+RUN_DIR/financial-qa/FINANCIAL_DEFECTS.md
+RUN_DIR/financial-qa/redacted-evidence/
 Include before-and-after balances and supporting queries.
 
 Begin by establishing the financial baseline.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.

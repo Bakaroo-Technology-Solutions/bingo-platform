@@ -27,6 +27,33 @@ Discover the current implementation of:
 - External payment provider integrations
 
 Treat the current approved business requirements as the source of truth.
+Include the Astro public website (bingo-website), backend API/WebSocket,
+device gateway and release/operations controls in platform coverage.
+Discover actual implemented features; do not infer provider integration,
+a scheduler, an approval, or support from a test prompt.
+
+## Existing Repository Policies (mandatory before any execution)
+
+Read these repository files before planning or executing. Use their latest
+checked-out contents, not a historical snapshot:
+
+- docs/qa/README.md
+- docs/qa/platform-e2e-runbook.md
+- docs/qa/platform-e2e-scenario-matrix.md
+- docs/qa/master-business-domain-inventory.md
+- docs/qa/qa-blockers-and-approvals.md
+- docs/qa/financial-reconciliation.md
+- docs/qa/test-data-registry.md
+- .github/BRANCH-AND-DEPLOYMENT-POLICY.md
+
+Read relevant component READMEs; discover the latest dated release-readiness
+decision and open blockers via the QA index. Reuse the existing stable scenario
+IDs, registry and runner procedures. Do not modify their authoritative records,
+approval decisions or historical evidence as part of independent QA.
+If a mandatory source is missing or conflicts with a requested action, record
+the conflict, stop the affected action and request a decision. A product
+requirement does not confer authorization to perform restricted transactions.
+A dated report is historical, not proof of current implementation or approval.
 
 ## Tool Discovery
 
@@ -77,6 +104,74 @@ Use deterministic automation for repeatable verification.
 - Use read-only database queries for verification.
 - Coordinate shared environment and emulator usage.
 
+### Mandatory environment gate
+
+Before any state-changing test, service startup, emulator installation, test
+runner, migration, or fault injection, establish authorization for the exact
+operation and confirm the actual target. Read the guarded E2E runbook and
+backend README. Record Git commit, dirty-worktree state, source fingerprint,
+artifact/build identity, target URL, effective Spring profile, actual MySQL
+host/port/schema/authenticated account/grants, current and required Flyway
+versions (including failures/checksums), relevant feature flags and scheduler
+settings, notification isolation, emulator serial and installed build/flavor.
+Use redacted evidence; never log credentials or raw secrets.
+
+Database lane boundaries:
+- bingo: development only; never run functional QA or destructive tests there.
+- bingo_qa: historical persistent QA; read-only comparison, preserve records.
+- bingo_qa_test: guarded local functional E2E only. Use the existing
+  scripts/qa/Start-AndroidTestBackend.ps1 and approved scenario runners.
+  Verify actual loopback target and runbook-approved identity and grants.
+  Never reset/clean it or substitute the normal dev launcher.
+- bingo_qa_maven_test: dedicated disposable Maven integration lane only.
+  Require the approved scoped runner, guard, schema and test configuration.
+  Maven tests can clean schemas; never run DB-backed suites on any other lane.
+  Do not copy functional-QA secrets into Maven configuration.
+
+The runbook's narrowly scoped local account exceptions do not authorize other
+schemas, users, commands or test lanes. Use a read-only verification identity.
+No Flyway clean/repair/migrate, schema reset, credential/grant changes,
+server-wide settings, test flag changes or bypass of a guard without separate
+explicit approval for the exact operation and target. If a guard fails, stop
+the affected test, record BLOCKED, and continue only independent safe checks.
+Never start an unguarded launcher or switch databases simply to get a PASS.
+Use existing test-data registry and approved synthetic fixtures; no real funds,
+customer messages or production endpoints. Do not print credential files.
+
+Before any financial posting beyond explicitly allowed scoped QA activity
+(including deposits, wallet credits, transfers, prize settlement, positive
+rewards, withdrawals, payout, refunds or destructive failure/load tests),
+require a separately provisioned authorized financial environment, approved
+fixtures and scenario-specific authorization from the applicable owners,
+idempotency controls and immutable read-only before/after reconciliation.
+The existing runbook permits scoped normal ticket purchases only under its
+guarded prerequisites; this does not authorize other financial posting.
+An isolated database alone is not approval. Record proof or mark BLOCKED.
+Do not create claim fixtures by unauthorized purchases, inject draw numbers,
+fabricate history, or directly alter balances.
+
+### Financial requirement vs current controls
+
+Product intent: immediately credit exactly once when trusted payment evidence
+satisfies all approved verification rules; pending/in-process if evidence is
+not yet available; later verification ends in confirmed credit or rejection
+with notification. Automatic valid prize settlement credits the player wallet
+exactly once under approved controls. Preserve idempotency, authorization,
+separation of duties where applicable, audit and accounting invariants.
+
+A gateway SMS, sender ID, parser result, device signature, HTTP ACK or
+candidate match is untrusted evidence, not settlement proof. Verify the
+independent trusted evidence rule against current implementation and approved
+policy. If automatic verification/settlement is disabled, unsafe, unavailable
+or unauthorized, document the exact conflict or defect and mark the positive
+posting scenario BLOCKED until its prerequisites and approvals are met.
+Never enable posting, bypass independent verification or relax controls to
+satisfy this target behavior. In approved non-posting tests assert no credit,
+correct candidate/pending/review state and no unintended journal entry.
+Test only implemented providers, and distinguish synthetic simulator results
+from real carrier/provider certification. Treat a sender ID as configurable
+evidence, not proof of authenticity.
+
 ## Independent Testing
 
 Do not modify application source code during independent QA.
@@ -102,6 +197,15 @@ A test passes only when it was actually executed and all expected
 outcomes were verified.
 
 A passing unit test does not prove that a UI workflow passed.
+Canonical output statuses: PASS, FAIL, BLOCKED, NOT_EXECUTED. Map the existing
+matrix's NOT RUN to NOT_EXECUTED on import; preserve the original value and
+source record. Do not treat historical PASS as current certification.
+Label evidence level (STATIC, UNIT, MOCKED_UI, CONNECTED_API, REAL_UI_E2E,
+PHYSICAL_DEVICE, etc.). A real E2E PASS requires applicable actual UI,
+real API outcome, persisted MySQL state, and relevant negative/authorization
+and before/after invariants as defined by the guarded runbook.
+Use BLOCKED when approval, fixture, tooling, or isolation gates are unmet;
+use FAIL for an executed scenario whose verified outcome is wrong.
 
 ## Test Evidence
 
@@ -160,11 +264,29 @@ Distinguish confirmed findings from suspected causes.
 
 ## Reporting
 
-Store reports under docs/qa/.
+Use one orchestrator-assigned RUN_ID (QA_PLATFORM_YYYYMMDD_HHMMSS plus a
+collision-safe suffix when needed) and one source/artifact baseline.
+Define RUN_DIR = docs/qa/evidence/platform-e2e-runs/<RUN_ID>/.
+All report paths in the agents are relative to RUN_DIR. Substitute actual run
+ID, never create a literal angle-bracket folder. A standalone specialist
+obtains or creates a unique run ID before writing.
 
-Use unique execution identifiers to avoid overwriting evidence.
+Preserve the existing QA index, scenario matrix, test-data registry and prior
+runs. Never overwrite a completed execution. Record stable scenario IDs,
+run-scoped attempts, evidence paths, approval references and dependencies.
+Use run-local checkpoint.json with run_id, source_commit, source_fingerprint,
+artifact_ids, scenario_id/status/attempt, module, evidence_paths, blockers,
+last_completed_test, and next_action. Each specialist owns its subfolder and
+checkpoint; only the orchestrator writes the consolidated checkpoint/summary.
+Update checkpoints atomically (write temporary file then replace); do not
+resume a changed baseline as the same run. Keep retries distinct from prior
+attempts. Report unique scenario counts and evidence-level coverage; do not
+double-count delegated tests or retries.
 
-Preserve previous execution results for regression comparison.
+Store only redacted reviewable reports under RUN_DIR. Raw sensitive artifacts,
+screenshots, app/DB logs and credentials stay in local ignored test-results/
+qa-runs/<RUN_ID>/ or approved protected storage; do not commit them. Never
+delete retained data. Do not automatically commit any report.
 
 ## Execution Behavior
 

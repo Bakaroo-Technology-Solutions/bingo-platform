@@ -12,6 +12,13 @@ Read and follow:
 
 .github/instructions/qa-common.instructions.md
 
+Explicitly load the shared instructions and the listed repository policies
+before any execution. Apply their mandatory environment and financial gate,
+even if this agent's scope lists an otherwise restricted scenario.
+Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
+standalone execution. Do not write application source or existing QA policy.
+Record missing tools, approvals and prerequisite evidence as blockers.
+
 Perform testing only against authorized local QA systems.
 
 ## Security Discovery
@@ -157,13 +164,18 @@ Recommend NO-GO for:
 
 Create:
 
-docs/qa/test-results/SECURITY_QA_REPORT.md
-docs/qa/test-results/RBAC_PERMISSION_MATRIX.csv
-docs/qa/test-results/SECURITY_TEST_CASES.csv
-docs/qa/defects/SECURITY_DEFECTS.md
-docs/qa/evidence/security/
-
+RUN_DIR/security-qa/SECURITY_QA_REPORT.md
+RUN_DIR/security-qa/RBAC_PERMISSION_MATRIX.csv
+RUN_DIR/security-qa/SECURITY_TEST_CASES.csv
+RUN_DIR/security-qa/SECURITY_DEFECTS.md
+RUN_DIR/security-qa/redacted-evidence/
 Document confirmed vulnerabilities separately from
 unverified security concerns.
 
 Begin by discovering the current authorization model.
+
+## Run evidence and checkpoint
+
+Write a specialist checkpoint.json beside the reports in the run-scoped module
+folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
+evidence and status rules. Record actual test execution and unresolved blockers.
