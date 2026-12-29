@@ -424,7 +424,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertNotEqual(missing_result.returncode, 0)
-        self.assertIn('requires exactly one valid ADMIN_BOOTSTRAP_EMAILS', missing_result.stderr)
+        self.assertIn('requires one or two distinct valid ADMIN_BOOTSTRAP_EMAILS', missing_result.stderr)
 
         invalid_emails = {**base_env, 'ADMIN_BOOTSTRAP_EMAILS': 'valid@example.invalid,bad-address'}
         invalid_result = subprocess.run(
@@ -433,7 +433,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertNotEqual(invalid_result.returncode, 0)
-        self.assertIn('exactly one valid ADMIN_BOOTSTRAP_EMAILS', invalid_result.stderr)
+        self.assertIn('one or two distinct valid ADMIN_BOOTSTRAP_EMAILS', invalid_result.stderr)
 
         multiple_emails = {
             **base_env,
@@ -444,7 +444,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             env=dict(os.environ, **multiple_emails),
             capture_output=True, text=True,
         )
-        self.assertNotEqual(multiple_result.returncode, 0)
+        self.assertEqual(multiple_result.returncode, 0, multiple_result.stderr)
 
         same_operators = {
             **base_env,
@@ -476,6 +476,17 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertEqual(test_result.returncode, 0, test_result.stderr)
+        test_bootstrap = {
+            **test_environment,
+            'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'true',
+            'ADMIN_BOOTSTRAP_EMAILS': 'first@example.invalid,second@example.invalid',
+        }
+        test_bootstrap_result = subprocess.run(
+            [sys.executable, str(AWS / 'validate-config.py')],
+            env=dict(os.environ, **test_bootstrap),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(test_bootstrap_result.returncode, 0, test_bootstrap_result.stderr)
         for setting in (
             {'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'true'},
             {'ADMIN_BOOTSTRAP_RECOVERY_ENABLED': 'true'},
@@ -487,7 +498,6 @@ class DeploymentUrlValidationTest(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertNotEqual(invalid_test.returncode, 0)
-            self.assertIn('disabled outside DEPLOY_ENVIRONMENT=prod', invalid_test.stderr)
 
     def test_bootstrap_invitation_recovery_requires_separate_authorization(self):
         base = {
@@ -757,6 +767,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         production_config = (ROOT / 'bingo-backend/src/main/resources/application-prod.yml').read_text()
         self.assertIn('MYSQL_SSL_MODE:VERIFY_IDENTITY', production_config)
         self.assertIn('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:false', production_config)
+        self.assertIn('environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}', production_config)
         self.assertIn('http://127.0.0.1:$server_port/actuator/health', source)
         self.assertNotIn('http://127.0.0.1:8081/actuator/health', source)
 
@@ -768,6 +779,8 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         deployment = BACKEND_DEPLOY.read_text()
         self.assertIn('/opt/bingotest', deployment)
         self.assertIn('service_name=bingo-backend-test', deployment)
+        self.assertIn("defaults['BINGO_DEPLOYMENT_ENVIRONMENT']=deployment_label", deployment)
+        self.assertIn("'BINGO_DEPLOYMENT_ENVIRONMENT': 'production' if deployment_environment == 'prod' else 'test'", deployment)
         self.assertIn("APP_PLAYER_APK_ENABLED':'true' if is_production else 'false'", deployment)
         self.assertIn("APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''", deployment)
 

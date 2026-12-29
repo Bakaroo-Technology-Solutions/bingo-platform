@@ -12,9 +12,10 @@ class DeploymentAdminBootstrapRunnerTest {
     void completedBootstrapIgnoresRemovedOrChangedDeploymentConfiguration() {
         when(service.isInitialBootstrapCompleted()).thenReturn(true);
 
-        runner(true, "invalid email,also invalid", false).run(null);
+        runner(true, "invalid email,also invalid", false, "").run(null);
 
         verify(service).isInitialBootstrapCompleted();
+        verify(service).reconcileInitialBootstrapAuthorization();
         verifyNoMoreInteractions(service);
     }
 
@@ -35,19 +36,21 @@ class DeploymentAdminBootstrapRunnerTest {
         runner(true, " Admin@Example.test ", false).run(null);
 
         verify(service).isInitialBootstrapCompleted();
-        verify(service).initializeInitialAdministrator(
-                "admin@example.test", "bootstrap-operator", "security-approver", "IDV-1", "CHG-1");
+        verify(service).initializeInitialAdministrators(
+                java.util.List.of("admin@example.test"), "bootstrap-operator", "security-approver", "IDV-1", "CHG-1");
         verifyNoMoreInteractions(service);
     }
 
     @Test
-    void multipleInitialAdministratorsAreRejectedInsteadOfBypassingIndependentApproval() {
+    void twoInitialAdministratorsUseTheSameIndependentlyAuthorizedBootstrap() {
         when(service.isInitialBootstrapCompleted()).thenReturn(false);
 
-        assertThrows(IllegalStateException.class,
-                () -> runner(true, "first@example.test,second@example.test", false).run(null));
+        runner(true, "first@example.test,second@example.test", false).run(null);
 
         verify(service).isInitialBootstrapCompleted();
+        verify(service).initializeInitialAdministrators(
+                java.util.List.of("first@example.test", "second@example.test"),
+                "bootstrap-operator", "security-approver", "IDV-1", "CHG-1");
         verifyNoMoreInteractions(service);
     }
 
@@ -68,6 +71,7 @@ class DeploymentAdminBootstrapRunnerTest {
         runner(false, "", true).run(null);
 
         verify(service).isInitialBootstrapCompleted();
+        verify(service).reconcileInitialBootstrapAuthorization();
         verify(service).resendExpiredInitialInvitation(
                 "recovery-operator", "independent-approver", "IDV-2", "INC-2", "Expired initial invitation");
         verifyNoMoreInteractions(service);
@@ -83,16 +87,22 @@ class DeploymentAdminBootstrapRunnerTest {
     }
 
     @Test
-    void productionBootstrapControlsAndRecipientAreRejectedOutsideProduction() {
-        assertThrows(IllegalStateException.class,
-                () -> runner(true, "admin@example.test", false, "test").run(null));
+    void testAllowsAuthorizedInitialBootstrapButRejectsRecoveryAndUnapprovedRecipients() {
+        when(service.isInitialBootstrapCompleted()).thenReturn(false);
+
+        runner(true, "admin@example.test", false, "test").run(null);
+
+        verify(service).isInitialBootstrapCompleted();
+        verify(service).initializeInitialAdministrators(
+                java.util.List.of("admin@example.test"), "bootstrap-operator", "security-approver", "IDV-1", "CHG-1");
+        verifyNoMoreInteractions(service);
+
         assertThrows(IllegalStateException.class,
                 () -> runner(false, "", true, "test").run(null));
         assertThrows(IllegalStateException.class,
                 () -> runner(false, "admin@example.test", false, "test").run(null));
         assertThrows(IllegalStateException.class,
                 () -> runner(true, "admin@example.test", false, "").run(null));
-        verifyNoInteractions(service);
     }
 
     private DeploymentAdminBootstrapRunner runner(boolean initialEnabled, String emails, boolean recoveryEnabled) {

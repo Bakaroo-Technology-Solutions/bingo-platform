@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -57,10 +59,19 @@ android {
         }
     }
 
-    val releaseStorePath = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PATH").orNull
-    val releaseStorePassword = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PASSWORD").orNull
-    val releaseKeyAlias = providers.environmentVariable("GATEWAY_ANDROID_KEY_ALIAS").orNull
-    val releaseKeyPassword = providers.environmentVariable("GATEWAY_ANDROID_KEY_PASSWORD").orNull
+    // Production gateway releases reuse the established Player release signing
+    // configuration so both Android apps remain installable under their own IDs
+    // while sharing the same authorized company signing identity.
+    val playerSigningPropertiesFile = rootProject.file("../bingo-player/android/key.properties")
+    val playerSigningProperties = Properties().apply {
+        if (playerSigningPropertiesFile.isFile) {
+            playerSigningPropertiesFile.inputStream().use { load(it) }
+        }
+    }
+    val releaseStorePath = playerSigningProperties.getProperty("storeFile")
+    val releaseStorePassword = playerSigningProperties.getProperty("storePassword")
+    val releaseKeyAlias = playerSigningProperties.getProperty("keyAlias")
+    val releaseKeyPassword = playerSigningProperties.getProperty("keyPassword")
     val releaseSigningAvailable = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
         .all { !it.isNullOrBlank() }
 
@@ -89,7 +100,7 @@ android {
         }
         if (packagesProductionRelease) {
             check(releaseSigningAvailable && file(requireNotNull(releaseStorePath)).isFile) {
-                "Production release requires an authorized company keystore and GATEWAY_ANDROID_KEYSTORE_* environment variables"
+                "Production release requires the existing Player release signing configuration with an existing keystore"
             }
         }
     }

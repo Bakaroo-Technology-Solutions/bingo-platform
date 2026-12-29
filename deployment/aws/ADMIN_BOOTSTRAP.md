@@ -15,38 +15,39 @@ for deployment connections. No additional GitHub setting is required.
 
 ## Admin bootstrap policy
 
-Initial production administrator provisioning is a one-time operation for an empty
+Initial administrator provisioning is a one-time operation for an empty
 database only. It is disabled by default and must be separately authorized before
-the first production initialization. On the reviewed deployment, set
-`ADMIN_INITIAL_BOOTSTRAP_ENABLED=true`, provide exactly one
-`ADMIN_BOOTSTRAP_EMAILS` address, and record distinct
+the first initialization. In the `test` or `prod` environment, set
+`ADMIN_INITIAL_BOOTSTRAP_ENABLED=true`, provide one or two distinct
+`ADMIN_BOOTSTRAP_EMAILS` addresses, and record distinct
 `ADMIN_BOOTSTRAP_OPERATOR` and `ADMIN_BOOTSTRAP_APPROVER` identities,
 `ADMIN_BOOTSTRAP_IDENTITY_VERIFICATION_REFERENCE`, and
 `ADMIN_BOOTSTRAP_APPROVAL_REFERENCE`. The application locks the durable RBAC
-initialization row and records the target, approvers, references, completion
-time, and the exact `SYSTEM_ADMIN` permission fingerprint in
-`staff_admin_initial_bootstrap`. Concurrent instances serialize through that
-row; the singleton evidence record prevents replay.
+initialization row and records each target, approvers, references, completion
+time, and the exact `SYSTEM_ADMIN` permission fingerprint. The original
+`staff_admin_initial_bootstrap` record remains the singleton replay guard;
+`staff_admin_initial_bootstrap_targets` keeps immutable evidence for every
+recipient. Concurrent instances serialize through the initialization row.
 
-The initial recipient becomes a `PENDING` `STAFF` identity with only the
+Each recipient becomes a `PENDING` `STAFF` identity with only the
 database-backed protected `SYSTEM_ADMIN` template. The service verifies that
 template against the application role template and does not grant financial
 transaction or accounting-maintenance permissions. It sends a single-use,
 24-hour activation link, never a temporary password. If delivery fails, account
 creation and bootstrap evidence roll back. Existing accounts are never promoted
-or modified by this path. After the first successful initialization, turn off
-the bootstrap setting and remove the recipient and authorization variables.
-Ordinary `develop` and `release` deployments do not need
-`ADMIN_BOOTSTRAP_EMAILS`; a changed or stale recipient list cannot create
-another administrator after the durable completion record exists.
+or modified by this path. After successful initialization, turn off the
+bootstrap setting and remove the recipient and authorization variables. A
+changed or stale recipient list cannot create additional administrators after
+the durable completion record exists; use the normal authorized account
+workflow for later administrators.
 
 Normal additional administrator accounts must be created through the Admin
 account workflow; sensitive `SYSTEM_ADMIN` role assignment remains pending
 until independent approval by a separate authorized staff identity. The
-initial deployment path accepts exactly one recipient so it cannot establish
-the second administrator by configuration alone. Establish initial dual
-control only through the one-time, externally authorized and audited operation
-in [the staff RBAC migration recovery runbook](../../docs/security/staff-rbac-migration-recovery.md).
+one-time bootstrap can establish up to two initial administrators under the
+same independent authorization record. This is intended for initial dual
+control; later additions still require the normal authorized account and
+role-approval workflow.
 
 If the initial activation invitation expires before an administrator is
 available, use the separate invitation recovery mode only after verifying that
@@ -64,11 +65,9 @@ these temporary variables immediately after the approved recovery deployment.
 Once an active administrator is available, use the normal authorized resend
 operation.
 
-The `test` environment uses its separate, explicitly guarded QA bootstrap flow;
-production bootstrap controls and `ADMIN_BOOTSTRAP_EMAILS` must remain disabled
-or empty there. Both deployment validation and the application runner reject
-production bootstrap/recovery settings in the test lane, even though that lane
-uses the `prod` Spring profile. Existing production
+The `test` lane uses this one-time bootstrap only when explicitly enabled with
+its own independent authorization values. Existing databases with a completed
+bootstrap record are not changed by a recipient list. Existing production
 installations—including the designated
 `kirshipay+admin@gmail.com` identity—must use the existing account and audited
 RBAC recovery procedures. Do not delete, recreate, promote, or change existing

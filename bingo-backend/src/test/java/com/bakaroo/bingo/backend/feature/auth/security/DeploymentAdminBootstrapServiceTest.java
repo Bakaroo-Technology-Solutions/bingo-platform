@@ -19,6 +19,8 @@ import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -89,6 +91,37 @@ class DeploymentAdminBootstrapServiceTest {
                 "equarhishe@gmail.com", "operator", "approver", "IDV-1", "CHG-1"));
         verify(users, never()).saveAndFlush(any());
         verifyNoInteractions(passwordGenerator, tokenGenerator, notifications);
+    }
+
+    @Test
+    void completedBootstrapRestoresSystemAdminForRecordedTargetAndKeepsItsStaffIdentity() {
+        when(jdbc.queryForObject(contains("initialization_mode"), eq(String.class))).thenReturn("FRESH");
+        when(jdbc.queryForObject(contains("select count(*) from staff_admin_initial_bootstrap"), eq(Long.class)))
+                .thenReturn(1L);
+        when(jdbc.queryForList(contains("staff_admin_initial_bootstrap_targets")))
+                .thenReturn(List.of(Map.of("target_user_id", 48L, "target_email", "bootstrap@example.test")));
+        when(staffRoles.findById("SYSTEM_ADMIN")).thenReturn(Optional.of(new StaffRole(
+                "SYSTEM_ADMIN", "System Admin", "Full system administration", true,
+                StaffRoleTemplate.SYSTEM_ADMIN.permissions(), Instant.now())));
+        User target = User.create(null, "Bootstrap Admin", "hash", AccountStatus.ACTIVE,
+                UserIdentityType.STAFF, Set.of(), Instant.now());
+        target.setEmail("bootstrap@example.test");
+        StaffRole support = new StaffRole("CUSTOMER_SUPPORT", "Customer Support", "Support access", true,
+                StaffRoleTemplate.CUSTOMER_SUPPORT.permissions(), Instant.now());
+        target.replaceStaffRoles(Set.of(support));
+        when(users.findByIdForUpdate(48L)).thenReturn(Optional.of(target));
+        when(users.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jdbc.queryForObject(contains("from user_staff_roles"), eq(Long.class), any())).thenReturn(1L);
+        when(jdbc.queryForObject(contains("from user_staff_roles assignment"), eq(Long.class), any()))
+                .thenReturn((long) StaffRoleTemplate.SYSTEM_ADMIN.permissions().size());
+
+        assertEquals(1, service.reconcileInitialBootstrapAuthorization());
+
+        assertEquals(Set.of("SYSTEM_ADMIN", "CUSTOMER_SUPPORT"), target.getStaffRoleKeys());
+        org.assertj.core.api.Assertions.assertThat(target.getEffectiveStaffPermissions())
+                .containsAll(StaffRoleTemplate.SYSTEM_ADMIN.permissions().stream().map(Enum::name).toList())
+                .containsAll(StaffRoleTemplate.CUSTOMER_SUPPORT.permissions().stream().map(Enum::name).toList());
+        verify(users).saveAndFlush(target);
     }
 
     @Test
@@ -180,6 +213,10 @@ class DeploymentAdminBootstrapServiceTest {
         when(jdbc.queryForObject(contains("users_at_migration"), eq(Long.class))).thenReturn(0L);
         when(jdbc.queryForObject(contains("staff_admin_initial_bootstrap"), eq(Long.class))).thenReturn(0L);
         when(jdbc.queryForObject(contains("user_staff_roles"), eq(Long.class))).thenReturn(0L);
+        when(jdbc.queryForObject(contains("from user_staff_roles"), eq(Long.class), any()))
+                .thenReturn(1L);
+        when(jdbc.queryForObject(contains("from user_staff_roles assignment"), eq(Long.class), any()))
+                .thenReturn((long) StaffRoleTemplate.SYSTEM_ADMIN.permissions().size());
         when(users.count()).thenReturn(0L);
     }
 

@@ -26,7 +26,7 @@ failed preflight or post-migration check must stop the deployment.
   promote an identity from the review reason alone.
 - V158 and V160 preflight checks use frozen catalog fingerprints for their
   historical migration versions. V162 records each account's V156 mapping or
-  review outcome from the immutable V153 snapshot and preserved V156 review
+  review outcome from the immutable V153.1 snapshot and preserved V156 review
   rows. It does not use current role assignments, account status, or identity
   to establish migration completion.
 - After V162, startup validates the current permission catalog, protected
@@ -433,7 +433,7 @@ database operator path and approval evidence.
 ## MySQL Flyway partial-failure recovery
 
 MySQL DDL can commit independently of the surrounding Flyway statements.
-`V153`, `V156`, and `V158` therefore must not be treated as transactionally
+`V153.1`, `V156`, and `V158` therefore must not be treated as transactionally
 rollbackable. The callback blocks retry when it detects the V156 review table
 or partial V158 objects/columns.
 
@@ -442,7 +442,7 @@ or partial V158 objects/columns.
 2. Inspect `flyway_schema_history` (`version`, `description`, `success`,
    `installed_rank`) and `flyway info`/`flyway validate`. Do not delete history
    rows or run `flyway repair` merely to make the next deployment proceed.
-3. For a failed V156, compare every V153 snapshot account against
+3. For a failed V156, compare every V153.1 snapshot account against
    `user_staff_roles`, the open review table, current identity/status, and
    `security_token_version`. Do not rerun V156 while the review table exists.
    Prefer restoring the verified backup taken immediately before V156 while
@@ -460,7 +460,7 @@ or partial V158 objects/columns.
    set and `(migration_version, user_id)` primary key. If the object is
    compatible, the migration is idempotent and can resume after the V162
    preflight and Flyway validation pass. Do not repair or replace evidence rows
-   that disagree with the V153 snapshot, V156 review reason, or successful V156
+   that disagree with the V153.1 snapshot, V156 review reason, or successful V156
    installation timestamp; preserve the database state for a DBA-reviewed
    reconciliation instead. V162's captured review status is historical and is
    not rewritten when an open review is later resolved.

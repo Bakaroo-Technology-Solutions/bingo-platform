@@ -117,11 +117,13 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         return (event == Event.BEFORE_EACH_MIGRATE
                 && ("156".equals(version) || "158".equals(version) || "160".equals(version)
                         || "162".equals(version) || "164".equals(version) || "165".equals(version)
-                        || "166".equals(version) || "167".equals(version) || "168".equals(version)))
+                        || "166".equals(version) || "167".equals(version) || "168".equals(version)
+                        || "172".equals(version)))
                 || (event == Event.AFTER_EACH_MIGRATE
                         && ("158".equals(version) || "160".equals(version) || "162".equals(version)
                                 || "164".equals(version) || "165".equals(version)
-                                || "166".equals(version) || "167".equals(version) || "168".equals(version)));
+                                || "166".equals(version) || "167".equals(version) || "168".equals(version)
+                                || "172".equals(version)));
     }
 
     @Override
@@ -144,6 +146,7 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                     case "166" -> preflightV166(context.getConnection());
                     case "167" -> preflightV167(context.getConnection());
                     case "168" -> preflightV168(context.getConnection());
+                    case "172" -> preflightV172(context.getConnection());
                     default -> throw new IllegalStateException("Unsupported staff RBAC preflight version " + version);
                 }
             } else {
@@ -489,6 +492,24 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
     }
 
+    private static void preflightV172(Connection connection) throws SQLException {
+        List<String> blockers = new ArrayList<>();
+        if (!tableExists(connection, "staff_admin_initial_bootstrap")) {
+            blockers.add("required V164 initial bootstrap evidence table is missing");
+        }
+        if (tableExists(connection, "staff_admin_initial_bootstrap_targets")) {
+            blockers.add("V172 recipient evidence table already exists before migration");
+        }
+        if (triggerExists(connection, "trg_staff_admin_initial_bootstrap_targets_no_update")
+                || triggerExists(connection, "trg_staff_admin_initial_bootstrap_targets_no_delete")) {
+            blockers.add("V172 recipient evidence immutability trigger already exists before migration");
+        }
+        if (!blockers.isEmpty()) {
+            throw new IllegalStateException("Staff RBAC V172 preflight blocked migration: "
+                    + String.join("; ", blockers));
+        }
+    }
+
     private static void preflightV162(Connection connection) throws SQLException {
         List<String> blockers = new ArrayList<>();
         for (String table : List.of(
@@ -580,6 +601,10 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             validateV165ImpactEvidence(connection, blockers);
             validateV167AuthorizationState(connection, blockers);
             validateV168ReasonSchema(connection, blockers);
+        } else if ("172".equals(version)) {
+            validateCurrentCatalog(connection, blockers);
+            validateV164Schema(connection, blockers);
+            validateV172BootstrapTargets(connection, blockers);
         } else {
             blockers.add("unsupported post-migration validation version " + version);
         }
@@ -600,6 +625,36 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         if (!blockers.isEmpty()) {
             throw new IllegalStateException("Staff RBAC post-migration validation failed: "
                     + String.join("; ", blockers));
+        }
+    }
+
+    private static void validateV172BootstrapTargets(Connection connection, List<String> blockers)
+            throws SQLException {
+        String table = "staff_admin_initial_bootstrap_targets";
+        for (String column : List.of("target_user_id", "target_email", "recipient_order", "authorized_operator",
+                "approving_operator", "identity_verification_reference", "approval_reference",
+                "system_admin_permissions_sha256", "completed_at")) {
+            if (!columnExists(connection, table, column)) {
+                blockers.add("V172 bootstrap target table is missing column `" + column + "`");
+            }
+        }
+        if (!tableExists(connection, table)) {
+            blockers.add("V172 bootstrap target table is missing");
+        } else if (!hasPrimaryKeyColumns(connection, table, List.of("target_user_id"))) {
+            blockers.add("V172 bootstrap target table has an unexpected primary key");
+        }
+        for (String trigger : List.of("trg_staff_admin_initial_bootstrap_targets_no_update",
+                "trg_staff_admin_initial_bootstrap_targets_no_delete")) {
+            if (!triggerExists(connection, trigger)) {
+                blockers.add("V172 immutable bootstrap target trigger `" + trigger + "` is missing");
+            }
+        }
+        if (tableExists(connection, table) && count(connection, """
+                select count(*) from staff_admin_initial_bootstrap bootstrap
+                left join staff_admin_initial_bootstrap_targets target on target.target_user_id=bootstrap.target_user_id
+                where target.target_user_id is null
+                """) != 0) {
+            blockers.add("V172 did not preserve the legacy initial administrator bootstrap target");
         }
     }
 

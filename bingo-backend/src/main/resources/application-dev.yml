@@ -2,15 +2,15 @@ spring:
   mail:
     host: ${DEV_SMTP_HOST:localhost}
     port: ${DEV_SMTP_PORT:1025}
-    username: ""
-    password: ""
+    username: ${DEV_SMTP_USERNAME:}
+    password: ${DEV_SMTP_PASSWORD:}
     properties:
       mail:
         smtp:
-          auth: false
+          auth: ${DEV_SMTP_AUTH:false}
           starttls:
-            enable: false
-            required: false
+            enable: ${DEV_SMTP_STARTTLS_ENABLE:false}
+            required: ${DEV_SMTP_STARTTLS_REQUIRED:false}
           ssl:
             enable: false
           connectiontimeout: ${DEV_SMTP_CONNECTION_TIMEOUT:5000}
@@ -35,15 +35,23 @@ spring:
     restart:
       enabled: true
 
+logging:
+  level:
+    # Keep successful audit records in the database without flooding local console/file logs.
+    # Set LOG_LEVEL_AUDIT=INFO when temporarily diagnosing audit operations.
+    com.bakaroo.bingo.backend.feature.audit.aspect.AuditLogAspect: ${LOG_LEVEL_AUDIT:WARN}
+
 app:
   admin-account-email:
     activation-url: ${ADMIN_ACCOUNT_ACTIVATION_URL:http://localhost:5173/activate-account}
+    reset-password-url: ${ADMIN_ACCOUNT_RESET_PASSWORD_URL:http://localhost:5173/reset-password}
   email:
     from: ${APP_EMAIL_FROM:no-reply@bingo.local}
   wallet:
     bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   dev:
     seed-enabled: ${APP_DEV_SEED_ENABLED:false}
+    admin-bootstrap-enabled: ${APP_DEV_ADMIN_BOOTSTRAP_ENABLED:false}
   player-apk:
     enabled: ${APP_PLAYER_APK_ENABLED:true}
     storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:./target/player-apk}
