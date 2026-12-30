@@ -17,8 +17,16 @@ public class FlywayMigrationSafetyConfiguration {
     @Bean
     StaffRbacMigrationSafetyCallback staffRbacMigrationSafetyCallback(
             @Value("${app.rbac.migration-preflight.require-active-administrator:false}")
-                    boolean requireActiveAdministrator) {
-        return new StaffRbacMigrationSafetyCallback(requireActiveAdministrator);
+                    boolean requireActiveAdministrator,
+            @Value("${ADMIN_INITIAL_BOOTSTRAP_ENABLED:false}") boolean initialBootstrapEnabled,
+            @Value("${ADMIN_BOOTSTRAP_EMAILS:}") String bootstrapEmails,
+            @Value("${ADMIN_BOOTSTRAP_OPERATOR:}") String authorizedOperator,
+            @Value("${ADMIN_BOOTSTRAP_APPROVER:}") String approvingOperator,
+            @Value("${ADMIN_BOOTSTRAP_IDENTITY_VERIFICATION_REFERENCE:}") String identityVerificationReference,
+            @Value("${ADMIN_BOOTSTRAP_APPROVAL_REFERENCE:}") String approvalReference) {
+        return new StaffRbacMigrationSafetyCallback(requireActiveAdministrator, initialBootstrapEnabled,
+                bootstrapEmails, authorizedOperator, approvingOperator,
+                identityVerificationReference, approvalReference);
     }
 
     @Bean
