@@ -65,7 +65,7 @@ $mysqlQueryCommand = Get-Command Invoke-LocalQaMySqlQuery -CommandType Function 
 $credentialGetterCommand = Get-Command Get-LocalQaReadOnlyCredentialSecureString -CommandType Function -ErrorAction Stop
 $credentialAdderCommand = Get-Command Add-LocalQaReadOnlyCredential -CommandType Function -ErrorAction Stop
 $credentialSaverCommand = Get-Command Save-LocalQaReadOnlyCredentialStore -CommandType Function -ErrorAction Stop
-$readHostCommand = Get-Command Read-Host -CommandType Function -ErrorAction Stop
+$readHostCommand = Get-Command Read-Host -CommandType Cmdlet,Function -ErrorAction Stop
 $grantValidatorCommand = Get-Command Assert-AndroidTestReadonlyGrants -CommandType Function -ErrorAction Stop
 try {
     $definitions = Get-LocalQaReadOnlyCredentialDefinitions
