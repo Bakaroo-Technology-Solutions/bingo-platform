@@ -105,7 +105,9 @@ function PaymentEvidenceComparison({
       t("Transaction time"),
       claim.playerTransactionAt ? formatDualCalendarDateTime(claim.playerTransactionAt) : t("Not provided"),
       evidence.providerTransactionAt ? formatDualCalendarDateTime(evidence.providerTransactionAt) : t("Not available"),
-      t(evidence.timestampValidationStatus),
+      t(evidence.timestampValidationStatus === "NOT_PROVIDED"
+        ? "Cannot compare"
+        : evidence.timestampValidationStatus),
     ],
   ];
 
@@ -308,7 +310,9 @@ export function DepositDetailPage() {
     [t("Payer phone (masked)"), evidence.payerPhoneMasked ?? t("Not available")],
     [t("Payer validation"), t(evidence.payerValidationStatus)],
     [t("Receiving account validation"), t(evidence.receivingAccountValidationStatus)],
-    [t("Timestamp validation"), t(evidence.timestampValidationStatus)],
+    [t("Timestamp validation"), t(evidence.timestampValidationStatus === "NOT_PROVIDED"
+      ? "Cannot compare"
+      : evidence.timestampValidationStatus)],
     [t("Provider transaction time"), evidence.providerTransactionAt
       ? formatDualCalendarDateTime(evidence.providerTransactionAt)
       : t("n/a")],

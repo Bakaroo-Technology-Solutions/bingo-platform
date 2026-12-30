@@ -17,8 +17,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.work.*
@@ -120,6 +126,10 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) { while (true) { refresh(); delay(5_000) } }
         val savedConfigurationUnverified = config == null && app.hasStoredConfig()
+        val backendHeartbeatFresh = lastSuccessfulHeartbeat?.let { lastHeartbeat ->
+            val age = System.currentTimeMillis() - lastHeartbeat
+            age in 0..TimeUnit.MINUTES.toMillis(30)
+        } == true
 
         Scaffold(
             topBar = {
@@ -148,15 +158,23 @@ class MainActivity : ComponentActivity() {
         ) { pad ->
             LazyColumn(
                 Modifier.fillMaxSize().padding(pad).padding(16.dp).testTag("gateway-screen-list"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (destination == GatewayDestination.DEVICE_SETUP) {
-                item { Text("Company device operations", style = MaterialTheme.typography.titleMedium) }
                 item {
-                    Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Device registration", style = MaterialTheme.typography.titleLarge)
-                        Text("Environment: ${GatewayEnvironment.name}")
-                        Text(when {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Company device operations", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Registration, permissions, and Admin-controlled payment settings.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                item {
+                    SectionCard("Device registration") {
+                        DetailRow("Environment", GatewayEnvironment.name)
+                        DetailRow("Registration", when {
                             config?.environmentConflict == true -> "Backend environment conflict"
                             savedConfigurationUnverified -> "Saved configuration requires recovery"
                             config?.credentialRevoked == true -> "Credential revoked by server"
@@ -305,68 +323,97 @@ class MainActivity : ComponentActivity() {
                                     Text("Reset after Admin recovery")
                                 }
                             }
-                        } else {
-                            Text("Device-bound P-256 signing key • key ID ${config?.credentialKeyId?.take(12)}…")
-                            OutlinedButton(onClick = { confirmRotateCredential = true }) {
-                                Text(if (pendingRotation == null) "Rotate device credential"
-                                    else "Retry pending credential rotation")
-                            }
                         }
-                        if (config != null && config?.environmentConflict != true) {
+                    }
+                }
+                if (config != null && config?.environmentConflict != true) {
+                    item {
+                        SectionCard("Device credentials") {
+                            if (config?.configured == true) {
+                                Text("Device-bound P-256 signing key")
+                                Text("Key ID ${config?.credentialKeyId?.take(12)}…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onClick = { confirmRotateCredential = true }) {
+                                    Text(if (pendingRotation == null) "Rotate device credential"
+                                        else "Retry pending credential rotation")
+                                }
+                            }
                             OutlinedButton(onClick = { confirmClearCredentials = true }) {
                                 Text("Clear local credentials")
                             }
-                            Text("Clearing local credentials does not revoke the server device; an Admin must revoke it.")
+                            Text(
+                                "Clearing local credentials does not revoke the server device; an Admin must revoke it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        if (!smsGranted) Button(onClick = { permission.launch(Manifest.permission.RECEIVE_SMS) }) { Text("Grant payment SMS receive permission") }
-                        Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
-                        Text(
-                            "Provider SMS configuration: ${when {
-                                config?.providerConfigurationValid == true -> "Active"
-                                (config?.providerConfigurationVersion ?: 0) > 0
-                                    && config?.providerEnabled == false -> "Disabled by Admin"
-                                else -> "Unavailable; sync required"
-                            }}",
-                        )
+                    }
+                }
+                item {
+                    SectionCard("SMS permission") {
+                        DetailRow("Receive payment SMS", if (smsGranted) "Granted" else "Not granted")
+                        if (!smsGranted) {
+                            Text(
+                                "The gateway needs SMS permission to receive payment messages from Android.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Button(onClick = { permission.launch(Manifest.permission.RECEIVE_SMS) }) {
+                                Text("Grant SMS permission")
+                            }
+                        }
+                    }
+                }
+                item {
+                    SectionCard("Provider SMS configuration") {
+                        DetailRow("Status", when {
+                            config?.providerConfigurationValid == true -> "Active"
+                            (config?.providerConfigurationVersion ?: 0) > 0
+                                && config?.providerEnabled == false -> "Disabled by Admin"
+                            else -> "Unavailable; sync required"
+                        })
                         if ((config?.providerConfigurationVersion ?: 0) > 0) {
-                            Text(
-                                "Authorized SMS sender IDs: ${config?.allowedSenderIds?.sorted()?.joinToString().orEmpty()}",
+                            DetailRow(
+                                "Authorized sender IDs",
+                                config?.allowedSenderIds?.sorted()?.joinToString().orEmpty(),
                             )
+                            DetailRow("Currency", config?.providerCurrency.orEmpty())
+                            DetailRow("Timezone", config?.providerTimezone.orEmpty())
+                            DetailRow("Parser version", config?.supportedParserVersion.orEmpty())
+                        } else {
                             Text(
-                                "Currency: ${config?.providerCurrency} • Timezone: ${config?.providerTimezone}",
+                                "Provider settings are supplied by Admin and refresh during a signed heartbeat.",
+                                style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                    } }
+                    }
                 }
                 if (config?.receivingBankAccountId != null) {
                     item {
-                        Card {
-                            Column(
-                                Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text("Receiving account assignment", style = MaterialTheme.typography.titleLarge)
+                        SectionCard("Receiving account assignment") {
+                            DetailRow("Provider and account", "${config?.paymentProvider} • account ID ${config?.receivingBankAccountId}")
+                            DetailRow("Assignment version", config?.assignmentVersion.toString())
+                            DetailRow(
+                                "SIM authorization",
+                                config?.authorizedSubscriptionId?.let { "Subscription ID $it" }
+                                    ?: if (config?.singleSimAuthorized == true) {
+                                        "Administrator-authorized single-SIM device"
+                                    } else {
+                                        "No unambiguous receiving SIM assignment"
+                                    },
+                            )
+                            if (config?.receivingAssignmentConfigured != true) {
                                 Text(
-                                    "${config?.paymentProvider} • account ID ${config?.receivingBankAccountId}",
+                                    "Ask an Admin to assign a receiving SIM or explicitly authorize a single-SIM device. " +
+                                        "Events are held for review until this is configured.",
+                                    color = MaterialTheme.colorScheme.error,
                                 )
-                                Text("Assignment version ${config?.assignmentVersion}")
+                            } else {
                                 Text(
-                                    config?.authorizedSubscriptionId?.let { "Authorized SIM subscription ID: $it" }
-                                        ?: if (config?.singleSimAuthorized == true) {
-                                            "Administrator-authorized single-SIM device"
-                                        } else {
-                                            "No unambiguous receiving SIM assignment"
-                                        },
+                                    "Controlled by Admin and refreshed by signed heartbeat.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (config?.receivingAssignmentConfigured != true) {
-                                    Text(
-                                        "Ask an Admin to assign a receiving SIM or explicitly authorize a single-SIM device. " +
-                                            "Events are held for review until this is configured.",
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                } else {
-                                    Text("Receiving assignment is controlled by an Admin and refreshed by signed heartbeat.")
-                                }
                             }
                         }
                     }
@@ -379,8 +426,7 @@ class MainActivity : ComponentActivity() {
                             savedConfigurationUnverified ||
                             config?.credentialRevoked == true ||
                             config?.configured != true
-                    Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Gateway status", style = MaterialTheme.typography.titleLarge)
+                    SectionCard("Gateway status") {
                         Text(
                             when {
                                 config?.environmentConflict == true || savedConfigurationUnverified ->
@@ -392,10 +438,9 @@ class MainActivity : ComponentActivity() {
                                     "Provider configuration unavailable"
                                 config?.receivingAssignmentConfigured != true ->
                                     "Receiving SIM assignment required"
-                                !isOnline() -> "Offline • events will wait for connectivity"
                                 else -> "Ready to receive payment messages"
                             },
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                         )
                         if (deviceSetupNeedsAttention) {
                             Button(onClick = { destinationName = GatewayDestination.DEVICE_SETUP.name }) {
@@ -406,38 +451,56 @@ class MainActivity : ComponentActivity() {
                                 Text("Manage device")
                             }
                         }
-                        Text("Connection: ${if (isOnline()) "Online" else "Offline"}")
-                        Text("Registration: ${when {
+                    }
+                }
+                item {
+                    SectionCard("Device readiness") {
+                        DetailRow("Registration", when {
                             config?.credentialRevoked == true -> "CREDENTIAL REVOKED"
                             config?.configured == true -> "ENROLLED"
                             pendingEnrollment != null || pendingEnrollmentUnavailable -> "ENROLLMENT INCOMPLETE"
                             else -> "NOT PROVISIONED"
-                        }}")
-                        Text("Environment: ${GatewayEnvironment.name}")
-                        Text("SMS permission: ${if (smsGranted) "Granted" else "Not granted"}")
-                        Text(
-                            "Provider configuration: ${
-                                if (config?.providerConfigurationValid == true) "Active" else "Unavailable"
-                            }",
+                        })
+                        DetailRow("Backend", if (backendHeartbeatFresh) "Reachable" else "Awaiting heartbeat")
+                        DetailRow("Internet validation", if (isOnline()) "Validated" else "Not validated")
+                        DetailRow("Environment", GatewayEnvironment.name)
+                        DetailRow("SMS permission", if (smsGranted) "Granted" else "Not granted")
+                        DetailRow(
+                            "Provider configuration",
+                            if (config?.providerConfigurationValid == true) "Active" else "Unavailable",
                         )
-                        Text(
-                            "Receiving assignment: ${
-                                if (config?.receivingAssignmentConfigured == true) "Ready" else "Needs Admin"
-                            }",
+                        DetailRow(
+                            "Receiving assignment",
+                            if (config?.receivingAssignmentConfigured == true) "Ready" else "Needs Admin",
                         )
+                    }
+                }
+                item {
+                    SectionCard("Payment event queue") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusMetric("Candidates", counts[0], Modifier.weight(1f))
-                            StatusMetric("Review", counts[4], Modifier.weight(1f))
-                            StatusMetric("Delivered", counts[6], Modifier.weight(1f))
+                            StatusMetric(
+                                "Review",
+                                counts[4],
+                                Modifier.weight(1f),
+                                if (counts[4] > 0) MaterialTheme.colorScheme.error else SuccessGreen,
+                            )
+                            StatusMetric("Delivered", counts[6], Modifier.weight(1f), SuccessGreen)
                         }
-                        Text("Queued: ${counts[1]}   Retrying: ${counts[2]}   Temporarily blocked: ${counts[3]}")
-                        Text("Permanently invalid: ${counts[5]}")
-                        Text("Last successful synchronization: ${lastSuccessfulSync?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
-                        Text("Last event delivery: ${lastEventDelivery?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
-                        Text("Last heartbeat: ${lastSuccessfulHeartbeat?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never"}")
+                        DetailRow("Queued", counts[1].toString())
+                        DetailRow("Retrying", counts[2].toString())
+                        DetailRow("Temporarily blocked", counts[3].toString())
+                        DetailRow("Permanently invalid", counts[5].toString())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { enqueueSync(heartbeat = true); message = "Sync and heartbeat queued" }) { Text("Sync now") }
+                            Button(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    enqueueSync(heartbeat = true)
+                                    message = "Sync and heartbeat queued"
+                                },
+                            ) { Text("Sync now") }
                             OutlinedButton(
+                                modifier = Modifier.weight(1f),
                                 enabled = counts[1] > 0 || counts[2] > 0,
                                 onClick = { enqueueSync(heartbeat = false); message = "Retry queued events" },
                             ) { Text("Retry queue") }
@@ -448,6 +511,27 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
+                    }
+                }
+                item {
+                    SectionCard("Synchronization history") {
+                        DetailRow(
+                            "Last successful sync",
+                            lastSuccessfulSync?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never",
+                        )
+                        DetailRow(
+                            "Last event delivery",
+                            lastEventDelivery?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Never",
+                        )
+                        DetailRow(
+                            "Last heartbeat",
+                            lastSuccessfulHeartbeat?.let { DateFormat.getDateTimeInstance().format(Date(it)) }
+                                ?: "Never",
+                        )
+                    }
+                }
+                item {
+                    SectionCard("Diagnostics") {
                         Text(
                             "Diagnostics: ${GatewayEnvironment.backendHost} • app ${BuildConfig.VERSION_NAME} • " +
                                 "event payloads encrypted • SMS bodies are not retained",
@@ -459,19 +543,22 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                    } }
+                    }
                 }
                     item {
-                        NavigationCard(
-                            title = "Payment events",
-                            details = "${counts[0]} candidates • ${counts[4]} need review • ${counts[6]} delivered",
-                            action = "View event history",
-                            onClick = { destinationName = GatewayDestination.EVENTS.name },
-                        )
+                        SectionCard("Latest activity") {
+                            DetailRow("Recent events", "Showing up to 3 of ${counts[0]} local events")
+                            TextButton(onClick = { destinationName = GatewayDestination.EVENTS.name }) {
+                                Text("View all payment events")
+                            }
+                        }
                     }
-                    item { Text("Latest activity", style = MaterialTheme.typography.titleLarge) }
                     if (events.isEmpty()) {
-                        item { Text("No payment messages have been received yet.") }
+                        item {
+                            SectionCard("No recent events") {
+                                Text("Payment messages will appear here after the gateway receives them.")
+                            }
+                        }
                     }
                     items(events.take(3), key = { it.eventId }) { event ->
                         EventRow(
@@ -482,22 +569,18 @@ class MainActivity : ComponentActivity() {
                             showRetry = false,
                         ) {}
                     }
-                    item {
-                        TextButton(onClick = { destinationName = GatewayDestination.EVENTS.name }) {
-                            Text("View all payment events")
-                        }
-                    }
                 }
                 if (destination == GatewayDestination.EVENTS) {
                     item {
-                        Text("Recent payment events (reference masked)", style = MaterialTheme.typography.titleLarge)
-                    }
-                    item {
-                        Text(
-                            "Showing the latest ${events.size} of ${counts[0]} local events. " +
-                                "Delivered means unverified evidence reached the backend; it is not payment settlement.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        SectionCard("Recent payment events") {
+                            DetailRow("Showing", "Latest ${events.size} of ${counts[0]} local events")
+                            Text(
+                                "References are masked. Delivered means unverified evidence reached the backend; " +
+                                    "it does not mean payment settlement.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     if (events.isEmpty()) {
                         item { Text("No payment messages have been received yet.") }
@@ -632,32 +715,81 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun NavigationCard(
+    private fun SectionCard(
         title: String,
-        details: String,
-        action: String,
-        onClick: () -> Unit,
+        content: @Composable ColumnScope.() -> Unit,
     ) {
-        Card {
+        Card(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(details, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onClick) { Text(action) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                content()
             }
         }
     }
 
     @Composable
-    private fun StatusMetric(label: String, value: Int, modifier: Modifier = Modifier) {
+    private fun DetailRow(label: String, value: String) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    append(label)
+                }
+                append("  ")
+                withStyle(
+                    SpanStyle(
+                        color = detailValueColor(label, value),
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                ) {
+                    append(value)
+                }
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    @Composable
+    private fun detailValueColor(label: String, value: String): Color {
+        val normalized = value.uppercase()
+        return when {
+            normalized in setOf(
+                "ENROLLED", "GRANTED", "ACTIVE", "READY", "CONNECTED", "REACHABLE", "VALIDATED",
+            ) -> SuccessGreen
+            normalized in setOf("ENROLLMENT INCOMPLETE", "AWAITING HEARTBEAT", "NOT VALIDATED") -> WarningAmber
+            normalized.startsWith("DISABLED") || normalized.startsWith("UNAVAILABLE") ||
+                normalized == "OFFLINE" || normalized == "NOT GRANTED" ||
+                normalized == "NOT PROVISIONED" || normalized == "NEEDS ADMIN" ||
+                normalized.contains("REVOKED") || normalized.contains("CONFLICT") ||
+                normalized.contains("RECOVERY") || normalized.contains("NO UNAMBIGUOUS") ->
+                MaterialTheme.colorScheme.error
+            (label == "Queued" || label == "Retrying") && value.toIntOrNull()?.let { it > 0 } == true ->
+                WarningAmber
+            (label == "Temporarily blocked" || label == "Permanently invalid") &&
+                value.toIntOrNull()?.let { it > 0 } == true -> MaterialTheme.colorScheme.error
+            label == "Last successful sync" && normalized == "NEVER" -> WarningAmber
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+    }
+
+    @Composable
+    private fun StatusMetric(
+        label: String,
+        value: Int,
+        modifier: Modifier = Modifier,
+        valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    ) {
         Card(modifier = modifier) {
             Column(
                 Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(value.toString(), style = MaterialTheme.typography.titleLarge)
+                Text(value.toString(), style = MaterialTheme.typography.titleLarge, color = valueColor)
                 Text(label, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -702,7 +834,6 @@ class MainActivity : ComponentActivity() {
 
     private fun enqueueHeartbeat() {
         val request = OneTimeWorkRequestBuilder<GatewayHeartbeatWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         WorkManager.getInstance(this).enqueueUniqueWork(
             GatewayHeartbeatWorker.WORK_NAME + "-foreground",
@@ -716,6 +847,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private val SuccessGreen = Color(0xFF1B5E20)
+        private val WarningAmber = Color(0xFF8A5A00)
         private val RECOVERABLE_REVIEW_CODES = setOf(
             "GATEWAY_SIM_ASSIGNMENT_MISMATCH", "GATEWAY_ASSIGNMENT_VERSION_INVALID",
             "GATEWAY_ASSIGNMENT_TIME_INVALID", "GATEWAY_RECEIVING_ACCOUNT_INACTIVE",

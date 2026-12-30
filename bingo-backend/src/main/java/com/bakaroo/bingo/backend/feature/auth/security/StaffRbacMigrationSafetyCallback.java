@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -102,9 +103,28 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
             "FINANCE_APPROVER", "FINANCE_POLICY_MANAGER", "FINANCE_LEDGER_PREPARER",
             "FINANCE_LEDGER_APPROVER", "FINANCE_LEDGER_EXECUTOR");
     private final boolean requireActiveAdministrator;
+    private final boolean initialBootstrapEnabled;
+    private final String bootstrapEmails;
+    private final String bootstrapOperator;
+    private final String bootstrapApprover;
+    private final String bootstrapIdentityVerificationReference;
+    private final String bootstrapApprovalReference;
 
     public StaffRbacMigrationSafetyCallback(boolean requireActiveAdministrator) {
+        this(requireActiveAdministrator, false, "", "", "", "", "");
+    }
+
+    public StaffRbacMigrationSafetyCallback(boolean requireActiveAdministrator, boolean initialBootstrapEnabled,
+            String bootstrapEmails, String bootstrapOperator, String bootstrapApprover,
+            String bootstrapIdentityVerificationReference, String bootstrapApprovalReference) {
         this.requireActiveAdministrator = requireActiveAdministrator;
+        this.initialBootstrapEnabled = initialBootstrapEnabled;
+        this.bootstrapEmails = bootstrapEmails == null ? "" : bootstrapEmails;
+        this.bootstrapOperator = bootstrapOperator == null ? "" : bootstrapOperator;
+        this.bootstrapApprover = bootstrapApprover == null ? "" : bootstrapApprover;
+        this.bootstrapIdentityVerificationReference = bootstrapIdentityVerificationReference == null
+                ? "" : bootstrapIdentityVerificationReference;
+        this.bootstrapApprovalReference = bootstrapApprovalReference == null ? "" : bootstrapApprovalReference;
     }
 
     @Override
@@ -192,7 +212,8 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         if (mode == null) {
             blockers.add("initialization mode is missing or ambiguous");
         } else if ("EXISTING".equals(mode) && requireActiveAdministrator
-                && countActiveSystemAdministrators(connection) == 0) {
+                && countActiveSystemAdministrators(connection) == 0
+                && !hasPendingBootstrapAdministrator(connection)) {
             blockers.add("existing database has no active staff identity with SYSTEM_ADMIN and ADMIN_ROLE_MANAGE");
         }
         if (!blockers.isEmpty()) {
@@ -266,7 +287,8 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
                 """);
         long expectedMigrated = eligibleSupport + activeDesignatedCandidates;
         long unresolved = Math.max(0, legacyAccounts - expectedMigrated);
-        boolean missingAdministrator = userCount > 0 && activeAdmins == 0 && activeDesignatedCandidates == 0;
+        boolean missingAdministrator = userCount > 0 && activeAdmins == 0 && activeDesignatedCandidates == 0
+                && !hasAuthorizedInitialBootstrapConfiguration();
         validateHistoricalCatalog(connection, "V155", blockers);
         log.info("Staff RBAC V156 preflight: legacyAccounts={}, expectedMigrated={}, unresolved={}, "
                         + "inactive={}, conflicting={}, missingAdministrator={}, activeSystemAdmins={}",
@@ -282,6 +304,47 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         if (!blockers.isEmpty()) {
             throw new IllegalStateException("Staff RBAC V156 preflight blocked migration: "
                     + String.join("; ", blockers));
+        }
+    }
+
+    private boolean hasAuthorizedInitialBootstrapConfiguration() {
+        if (!initialBootstrapEnabled) {
+            return false;
+        }
+        try {
+            configuredBootstrapEmails();
+            requireBootstrapApprovalConfiguration();
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    private List<String> configuredBootstrapEmails() {
+        List<String> emails = Arrays.stream(bootstrapEmails.split(",", -1))
+                .map(String::trim)
+                .map(email -> email.toLowerCase(Locale.ROOT))
+                .toList();
+        if (emails.isEmpty() || emails.size() > 2 || emails.stream().anyMatch(email ->
+                email.isBlank() || email.length() > 255 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))
+                || emails.stream().distinct().count() != emails.size()) {
+            throw new IllegalArgumentException(
+                    "Initial administrator migration requires one or two distinct valid bootstrap email addresses.");
+        }
+        return emails;
+    }
+
+    private void requireBootstrapApprovalConfiguration() {
+        String operator = bootstrapOperator.trim();
+        String approver = bootstrapApprover.trim();
+        if (operator.isEmpty() || approver.isEmpty() || operator.equalsIgnoreCase(approver)
+                || operator.length() > 120 || approver.length() > 120
+                || bootstrapIdentityVerificationReference.trim().isEmpty()
+                || bootstrapIdentityVerificationReference.trim().length() > 128
+                || bootstrapApprovalReference.trim().isEmpty()
+                || bootstrapApprovalReference.trim().length() > 128) {
+            throw new IllegalArgumentException(
+                    "Initial administrator migration requires independent operators and identity/approval references.");
         }
     }
 
@@ -616,7 +679,9 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
         }
 
         if ("EXISTING".equals(mode) && requireActiveAdministrator
-                && countActiveSystemAdministrators(connection) == 0) {
+                && countActiveSystemAdministrators(connection) == 0
+                && !hasPendingBootstrapAdministrator(connection)
+                && !hasAuthorizedInitialBootstrapConfiguration()) {
             blockers.add("existing database has no active staff identity with SYSTEM_ADMIN and ADMIN_ROLE_MANAGE");
         }
 
@@ -1509,6 +1574,12 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
     }
 
     private static boolean hasPendingBootstrapAdministrator(Connection connection) throws SQLException {
+        // The bootstrap evidence table is introduced by V164. Migration callbacks
+        // also run after V158, V160, and V162, so an absent table at those versions
+        // means there cannot yet be a pending bootstrap administrator.
+        if (!tableExists(connection, "staff_admin_initial_bootstrap")) {
+            return false;
+        }
         return count(connection, """
                 select count(distinct u.id)
                 from users u

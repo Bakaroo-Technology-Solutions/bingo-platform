@@ -1885,6 +1885,7 @@ export const adminUiTranslations = {
   "Game tickets / wins": "የጨዋታ ቲኬቶች / ድሎች",
   "No email provided": "ኢሜይል አልተሰጠም",
   "Not provided": "አልተሰጠም",
+  "Cannot compare": "ማወዳደር አይቻልም",
   "Unable to load record details.": "የመዝገቡን ዝርዝሮች መጫን አልተቻለም።",
   "Admin users": "የአስተዳዳሪ ተጠቃሚዎች",
   "Create and maintain admin and support accounts.": "የአስተዳዳሪና የድጋፍ መለያዎችን ይፍጠሩና ያስተዳድሩ።",
