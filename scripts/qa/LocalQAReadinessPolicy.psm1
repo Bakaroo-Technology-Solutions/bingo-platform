@@ -15,6 +15,18 @@ function Get-LocalQaLoginGateComponents {
     )
 }
 
+function Get-LocalQaRequestedLoginRoles {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RequestedScope)
+
+    switch ($RequestedScope) {
+        'Admin' { return @('ADMIN') }
+        'Player' { return @('PLAYER') }
+        'FullPlatformAcceptance' { return @('ADMIN', 'PLAYER') }
+        default { return @() }
+    }
+}
+
 function Test-LocalQaComponentsPass {
     [CmdletBinding()]
     param(
@@ -323,6 +335,7 @@ function Get-LocalQaPlayerRuntimeSourceFingerprint {
 Export-ModuleMember -Function @(
     'Get-LocalQaFunctionalDatabaseComponent',
     'Get-LocalQaLoginGateComponents',
+    'Get-LocalQaRequestedLoginRoles',
     'Test-LocalQaComponentsPass',
     'Get-LocalQaRequiredStatus',
     'Get-LocalQaReadiness',

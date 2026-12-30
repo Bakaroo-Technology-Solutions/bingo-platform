@@ -1,5 +1,5 @@
 ---
-import { siteConfig } from "../config/site";
+import { getPlatformAvailabilityCopy, siteConfig } from "../config/site";
 
 interface Props {
   path: string;
@@ -15,7 +15,7 @@ const navItems = [
   { label: "Support", href: "/help/" },
 ] as const;
 
-const primaryActionLabel = "Get the app";
+const primaryActionLabel = getPlatformAvailabilityCopy().primaryActionLabel;
 const primaryActionHref = "/download/";
 ---
 

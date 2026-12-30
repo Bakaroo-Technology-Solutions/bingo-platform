@@ -7,6 +7,26 @@ if ($databaseComponent -cne 'Functional QA DB isolation') {
 }
 
 $initialReadiness = Get-LocalQaReadiness -Results @()
+$loginScopeCases = @{
+    FunctionalInfrastructure = @()
+    MavenIntegrationTests = @()
+    Infrastructure = @()
+    Backend = @()
+    Admin = @('ADMIN')
+    Website = @()
+    Player = @('PLAYER')
+    Gateway = @()
+    FinancialScenarios = @()
+    ExternalProviderScenarios = @()
+    FullPlatformAcceptance = @('ADMIN', 'PLAYER')
+}
+foreach ($scope in $loginScopeCases.Keys) {
+    $actualRoles = @(Get-LocalQaRequestedLoginRoles -RequestedScope $scope)
+    if (($actualRoles -join ',') -cne ($loginScopeCases[$scope] -join ',')) {
+        throw "The $scope preflight scope requested an unexpected application login."
+    }
+}
+
 $allComponents = @(
     foreach ($requirements in $initialReadiness.Requirements.Values) {
         $requirements
@@ -25,6 +45,26 @@ $passedResults = @(
 )
 
 $readiness = Get-LocalQaReadiness -Results $passedResults
+$preflightOnlyResults = @(
+    $passedResults | Where-Object { $_.Component -notin @('Admin local login', 'Player local login') }
+    [pscustomobject]@{
+        Component = 'Admin local login'
+        Status = 'NOT_EXECUTED'
+        Detail = 'Application authentication is outside the functional infrastructure scope.'
+    }
+    [pscustomobject]@{
+        Component = 'Player local login'
+        Status = 'NOT_EXECUTED'
+        Detail = 'Application authentication is outside the functional infrastructure scope.'
+    }
+)
+$preflightOnlyReadiness = Get-LocalQaReadiness -Results $preflightOnlyResults
+if ($preflightOnlyReadiness.Scopes.FunctionalInfrastructure.Status -ne 'READY' -or
+    $preflightOnlyReadiness.Scopes.Admin.Status -ne 'BLOCKED' -or
+    $preflightOnlyReadiness.Scopes.Player.Status -ne 'BLOCKED') {
+    throw 'Skipped application login checks changed functional startup readiness or falsely passed a client scope.'
+}
+
 $databaseDependentScopes = @(
     'FunctionalInfrastructure', 'Infrastructure', 'Backend', 'Admin', 'Player', 'Gateway',
     'FinancialScenarios', 'FinancialPostingScenarios',

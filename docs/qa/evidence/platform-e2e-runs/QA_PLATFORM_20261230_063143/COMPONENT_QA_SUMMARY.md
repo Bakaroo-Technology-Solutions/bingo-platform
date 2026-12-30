@@ -11,7 +11,7 @@
 | Component | Status | Result |
 |---|---|---|
 | Functional infrastructure | **PASS** | Guarded readiness was READY: `android-test`, isolated `bingo_qa_test`, Flyway V172/checksum compatibility, loopback MySQL identity, required toolchain, and notification isolation. |
-| Maven integration tests | **FAIL** | `bingo_qa_maven_test` is V18; the guarded reward integration runner requires V52. No migration, repair, reset, or test run against this schema was performed. |
+| Maven integration tests | **FAIL** | `bingo_qa_maven_test` is V18; the current guarded reward integration runner requires V172 (V52 was a historical contract). No migration, repair, reset, or test run against this schema was performed. |
 | Backend | **PASS** | Guarded backend PID 14368 was verified on `127.0.0.1:8080` with the `android-test` profile and functional database health. Financial posting and schedulers remained disabled. |
 | Admin | **PASS (limited auth smoke)** | Six of six checks passed: invalid credentials rejected, valid credentials accepted, dashboard rendered, session persisted after reload, logout returned to sign-in, and protected `/players` navigation redirected to sign-in. |
 | Player | **BLOCKED** | 23 cases: 4 PASS, 12 BLOCKED, 7 NOT_EXECUTED, 0 FAIL. The unauthenticated sign-in UI rendered. The previously configured Player PIN was rejected and was not retried or changed. Emulator-to-backend reachability and the app's actual runtime API/WebSocket origins remain unverified. |

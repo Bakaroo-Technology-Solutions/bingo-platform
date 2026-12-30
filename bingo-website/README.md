@@ -5,8 +5,8 @@ The output is a static Astro build in `dist/`.
 
 ## What this site covers
 
-- Sunset Bingo introduction and Android install guidance
-- Download page with centrally managed APK metadata
+- Sunset Bingo introduction and platform release availability
+- Download page with centrally managed Android and iOS release links
 - Help/contact page with verified contact channels only
 - Draft privacy notice based on implemented backend behavior
 - Draft terms and game rules based on implemented backend behavior
@@ -35,6 +35,7 @@ npm run validate:links
 
 `npm run check` runs Astro's project checks. `npm run validate:links` validates the configured public URLs and
 ensures missing links stay intentionally unavailable instead of becoming placeholders.
+`npm test` checks release-availability copy, link gating, and the empty support-contact state.
 
 ## Configuration
 
@@ -42,16 +43,15 @@ Public configuration lives in `src/config/site.ts` and is driven by environment 
 
 - `PUBLIC_SITE_URL` - canonical public site URL
 - `PUBLIC_SITE_INDEXABLE` - set to `true` only after an approved public release
-- `PUBLIC_ANDROID_APK_URL` - verified APK URL
-- `PUBLIC_APP_VERSION` - app version string
-- `PUBLIC_ANDROID_APK_SIZE` - file size string
-- `PUBLIC_ANDROID_RELEASE_DATE` - release date string
-- `PUBLIC_ANDROID_APK_SHA256` - optional SHA-256 checksum
+- `PUBLIC_ANDROID_AVAILABILITY` - set to `released` only after the Android destination is approved; otherwise the card stays unavailable
+- `PUBLIC_ANDROID_URL` - verified Android release destination, required when availability is `released`
+- `PUBLIC_IOS_AVAILABILITY` - set to `released` only after the iOS destination is approved; otherwise the card stays unavailable
+- `PUBLIC_IOS_URL` - verified iOS release destination, required when availability is `released`
 - `PUBLIC_SUPPORT_EMAIL` - support email address
 - `PUBLIC_SUPPORT_TELEGRAM_URL` - optional Telegram link
 - `PUBLIC_SUPPORT_WHATSAPP_URL` - optional WhatsApp link
 
-If a value is missing, the site falls back to a visible unavailable state instead of inventing data.
+Platform links are shown only when the corresponding availability is `released` and a valid destination is configured. Missing support contacts produce the same explicit unavailable state on Help and account deletion. The site does not provide APK version, size, release-date, or checksum metadata.
 
 ## Indexing
 

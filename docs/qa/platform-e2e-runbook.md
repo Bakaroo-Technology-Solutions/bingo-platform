@@ -270,8 +270,10 @@ visible in the report. `FunctionalInfrastructure` is the guarded
 android-test startup scope; it requires the local MySQL listener/service,
 functional DB V172/checksum compatibility, pinned android-test datasource,
 backend JDK 25, loopback and notification safeguards, but not Maven DB
-readiness. `MavenIntegrationTests` remains separately gated on the Maven
-database. The preflight does not start services, install software,
+readiness. Authentication checks run only for the selected `Admin`,
+`Player`, or `FullPlatformAcceptance` scope; infrastructure-only preflights
+never submit configured application credentials. `MavenIntegrationTests`
+remains separately gated on the Maven database. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
 Player readiness requires a current guarded Android integration run that
 confirms the loaded API and WebSocket destinations. Gateway runtime

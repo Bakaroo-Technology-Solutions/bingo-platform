@@ -60,7 +60,7 @@ if ([string]::IsNullOrWhiteSpace($ReportPath)) {
 function Add-Result {
     param(
         [Parameter(Mandatory)][string]$Component,
-        [Parameter(Mandatory)][ValidateSet('PASS', 'FAIL', 'BLOCKED')][string]$Status,
+        [Parameter(Mandatory)][ValidateSet('PASS', 'FAIL', 'BLOCKED', 'NOT_EXECUTED')][string]$Status,
         [Parameter(Mandatory)][string]$Detail
     )
     $results.Add([pscustomobject]@{
@@ -1053,34 +1053,49 @@ if ($backendListeners.Count -eq 0) {
     }
 }
 
-if (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents)) {
+$requestedLoginRoles = @(Get-LocalQaRequestedLoginRoles -RequestedScope $RequestedScope)
+$loginResults = @{}
+foreach ($loginRole in @('ADMIN', 'PLAYER')) {
+    $component = if ($loginRole -eq 'ADMIN') { 'Admin local login' } else { 'Player local login' }
+    if ($loginRole -notin $requestedLoginRoles) {
+        Add-Result $component 'NOT_EXECUTED' "Login was not requested by scope '$RequestedScope'; no credential was submitted."
+        continue
+    }
     if (-not $accountConfigurationReady) {
-        Add-Result 'Admin local login' 'BLOCKED' 'Authorized local Admin credentials are unavailable; no login attempt was sent.'
-        Add-Result 'Player local login' 'BLOCKED' 'Authorized local Player credentials are unavailable; no login attempt was sent.'
-        Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because authorized local account configuration is unavailable.'
-    } else {
-        $adminLogin = Invoke-LocalQaLogin -Path '/api/v1/admin/login' `
+        Add-Result $component 'BLOCKED' 'Authorized local account configuration is unavailable; no login attempt was sent.'
+        continue
+    }
+    if (-not (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents))) {
+        Add-Result $component 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
+        continue
+    }
+
+    if ($loginRole -eq 'ADMIN') {
+        $loginResults[$loginRole] = Invoke-LocalQaLogin -Path '/api/v1/admin/login' `
             -Credentials @{ email = [string]$adminSettings['BINGO_E2E_ADMIN_EMAIL']; password = [string]$adminSettings['BINGO_E2E_ADMIN_PASSWORD'] } `
             -Role 'ADMIN'
-        $playerLogin = Invoke-LocalQaLogin -Path '/api/v1/auth/login' `
+        $adminSettings['BINGO_E2E_ADMIN_PASSWORD'] = $null
+    } else {
+        $loginResults[$loginRole] = Invoke-LocalQaLogin -Path '/api/v1/auth/login' `
             -Credentials @{ phoneNumber = [string]$playerSettings.BINGO_QA_PLAYER_001_PHONE; password = [string]$playerSettings.BINGO_QA_PLAYER_001_PIN } `
             -Role 'PLAYER'
-        foreach ($login in @(
-            [pscustomobject]@{ Component = 'Admin local login'; Result = $adminLogin },
-            [pscustomobject]@{ Component = 'Player local login'; Result = $playerLogin }
-        )) {
-            $status = if ($login.Result.Authenticated) { 'PASS' } else { 'BLOCKED' }
-            Add-Result $login.Component $status $login.Result.Detail
-        }
-        $adminSettings['BINGO_E2E_ADMIN_PASSWORD'] = $null
         $playerSettings.BINGO_QA_PLAYER_001_PIN = $null
-        $adminLogin = $null
-        $playerLogin = $null
     }
+    $status = if ($loginResults[$loginRole].Authenticated) { 'PASS' } else { 'BLOCKED' }
+    Add-Result $component $status $loginResults[$loginRole].Detail
+}
+
+if ($requestedLoginRoles.Count -eq 0) {
+    Add-Result 'Test account availability' 'NOT_EXECUTED' "Application authentication is outside requested scope '$RequestedScope'."
+} elseif (@($loginResults.Values | Where-Object { -not $_.Authenticated }).Count -eq 0 -and
+    $loginResults.Count -eq $requestedLoginRoles.Count) {
+    Add-Result 'Test account availability' 'PASS' 'Every requested local application login succeeded; no credential or token was retained.'
+} elseif (-not $accountConfigurationReady) {
+    Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because authorized local account configuration is unavailable.'
+} elseif (-not (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents))) {
+    Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because backend, database, notification, and bind safeguards were not all established.'
 } else {
-    Add-Result 'Admin local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
-    Add-Result 'Player local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
-    Add-Result 'Test account availability' 'BLOCKED' 'No login attempt was sent; backend, loopback database isolation, notification, and bind safeguards were not all established.'
+    Add-Result 'Test account availability' 'BLOCKED' 'At least one requested local application login was rejected or could not be verified.'
 }
 
 $adb = Get-Command adb.exe -ErrorAction SilentlyContinue

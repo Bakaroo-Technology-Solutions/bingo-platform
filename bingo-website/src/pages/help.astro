@@ -1,39 +1,35 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { siteConfig } from "../config/site";
+import SupportContacts from "../components/SupportContacts.astro";
+import { getSupportChannels } from "../config/site";
 
 const path = "/help/";
-const contactsAvailable = Boolean(siteConfig.support.email || siteConfig.support.telegramUrl || siteConfig.support.whatsappUrl);
+const contactsAvailable = getSupportChannels().length > 0;
 ---
 
 <BaseLayout
   title="Sunset Bingo help and support"
-  description="Find official support channels and practical help for the Sunset Bingo mobile app in Ethiopia."
+  description={
+    contactsAvailable
+      ? "Find verified support channels and practical help for the Sunset Bingo mobile app in Ethiopia."
+      : "Support contact details are not currently available for the Sunset Bingo mobile app."
+  }
   path={path}
 >
   <section class="page-intro-shell">
     <p class="release-label">Help and contact</p>
     <h1 class="page-title">Need support?</h1>
     <p class="page-intro">
-      Find official ways to contact Sunset Bingo and the information that can help us understand your issue quickly.
+      {contactsAvailable
+        ? "Use a verified support channel below for help with the Sunset Bingo app."
+        : "Verified support contact details are not currently configured."}
     </p>
   </section>
 
   <section class="support-grid">
     <article class="support-panel surface" id="support-title">
       <h2>Support details</h2>
-      {contactsAvailable ? (
-        <div class="support-links">
-          {siteConfig.support.email ? <a href={`mailto:${siteConfig.support.email}`}>{siteConfig.support.email}</a> : null}
-          {siteConfig.support.telegramUrl ? <a href={siteConfig.support.telegramUrl}>Telegram support</a> : null}
-          {siteConfig.support.whatsappUrl ? <a href={siteConfig.support.whatsappUrl}>WhatsApp support</a> : null}
-        </div>
-      ) : (
-        <div class="download-state surface-inset">
-          <strong>Support details coming soon.</strong>
-          <p>Verified contact channels will be published here before the app launches.</p>
-        </div>
-      )}
+      <SupportContacts context="help" />
     </article>
 
     <article class="copy-panel surface">
@@ -51,10 +47,19 @@ const contactsAvailable = Boolean(siteConfig.support.email || siteConfig.support
   <section class="two-column">
     <article class="panel">
       <h2>Account and data deletion</h2>
-      <p>Players can request deletion of their Sunset Bingo account and associated data.</p>
-      <a class="text-button" href="/account-deletion/">Request account deletion</a>
+      <p>
+        {contactsAvailable
+          ? "For account deletion information, use one of the verified support channels on this site."
+          : "Account deletion requests cannot currently be submitted through this site because no verified support contact is configured."}
+      </p>
+      <a class="text-button" href="/account-deletion/">
+        {contactsAvailable ? "Account deletion information" : "Account deletion availability"}
+      </a>
     </article>
-    <article class="panel"><h2>Account safety</h2><p>Use only the support contacts shown on this page. Sunset Bingo support should never ask for your password or PIN.</p></article>
+    <article class="panel">
+      <h2>Account safety</h2>
+      <p>When contacting support, use a verified channel. Sunset Bingo support should never ask for your password or PIN.</p>
+    </article>
     <article class="panel"><h2>Responsible play</h2><p>If gaming no longer feels enjoyable or you are spending more than planned, stop and seek support.</p><a class="text-button" href="/responsible-play/">Read responsible-play guidance</a></article>
   </section>
 </BaseLayout>
