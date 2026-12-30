@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "attempt_id": "admin-ui-02-readonly",
+  "module": "admin-qa",
+  "status": "BLOCKED",
+  "completion": "PARTIAL",
+  "generated_at": "2026-12-30T09:44:31.7085181-05:00",
+  "source": {
+    "commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+    "fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7"
+  },
+  "environment": {
+    "admin_origin": "http://127.0.0.1:5174",
+    "backend_origin": "http://127.0.0.1:8080",
+    "profile": "android-test",
+    "database": "bingo_qa_test",
+    "flyway_version": "V172",
+    "backend_pid": 27048,
+    "backend_lifecycle_touched": false,
+    "admin_preflight": "READY",
+    "vite_pid": 34128,
+    "vite_stopped": true,
+    "notification_external_delivery": "disabled",
+    "financial_posting_and_simulation": "disabled",
+    "db_read_only_aggregates": {
+      "players": 1,
+      "active_players": 1,
+      "suspended_players": 0,
+      "active_sessions": 0
+    }
+  },
+  "scenarios": [
+    {
+      "scenario_id": "PRE-001",
+      "status": "NOT_EXECUTED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "PRE-002",
+      "status": "PASS",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "PRE-003",
+      "status": "PASS",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "PRE-004",
+      "status": "PASS",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-PLAYER-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "DASH-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-CAMPAIGN-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-REPORT-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-LEDGER-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-NOTIFY-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-OPS-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-GW-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-GW-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "OPS-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-GAME-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    },
+    {
+      "scenario_id": "ADMIN-UX-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02-readonly"
+    }
+  ],
+  "artifact_ids": [
+    "ADMIN_QA_REPORT.md",
+    "ADMIN_TEST_CASES.csv",
+    "browser-attempt-note.md",
+    "checkpoint.json"
+  ],
+  "evidence_paths": [
+    "ADMIN_QA_REPORT.md",
+    "ADMIN_TEST_CASES.csv",
+    "browser-attempt-note.md",
+    "../admin-ui-02-readonly-post-start/readiness.json",
+    "../admin-ui-02-readonly-post-start/remediation-report.md",
+    "../../../backend-identity.json"
+  ],
+  "blockers": [
+    {
+      "id": "ADMIN-UI-RUNNER-02",
+      "detail": "Local Playwright runner exited code 1 without a persisted response/result; recent auth log events lacked correlation IDs; no retry made."
+    },
+    {
+      "id": "ADMIN-UI-DATA-02",
+      "detail": "Read-only database aggregates show only one PLAYER, so pagination/multi-page behavior lacks a suitable existing dataset."
+    },
+    {
+      "id": "ADMIN-UI-RECON-02",
+      "detail": "No authenticated dashboard/API response was retained; read-only DB aggregates could not be reconciled to displayed values."
+    }
+  ],
+  "last_completed_test": "PRE-004; post-start Admin preflight READY; read-only aggregate queries completed",
+  "next_action": "Stop this attempt. Resume only with a validated in-process browser success signal and an approved existing multi-page dataset; do not create or alter business data.",
+  "orchestrator_checkpoint_untouched": true
+}

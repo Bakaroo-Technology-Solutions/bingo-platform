@@ -255,6 +255,35 @@ function Import-LocalQaReadOnlyCredentials {
     return $true
 }
 
+function Suspend-LocalQaReadOnlyCredentialEnvironment {
+    [CmdletBinding()]
+    param()
+
+    $names = @(
+        'BINGO_QA_READONLY_MYSQL_URL',
+        'BINGO_QA_READONLY_MYSQL_USERNAME',
+        'BINGO_QA_READONLY_MYSQL_PASSWORD',
+        'BINGO_QA_MAVEN_READONLY_MYSQL_URL',
+        'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME',
+        'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD'
+    )
+    $saved = @{}
+    foreach ($name in $names) {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    return $saved
+}
+
+function Restore-LocalQaReadOnlyCredentialEnvironment {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$SavedEnvironment)
+
+    foreach ($name in $SavedEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable([string]$name, $SavedEnvironment[$name], 'Process')
+    }
+}
+
 Export-ModuleMember -Function @(
     'Get-LocalQaReadOnlyCredentialDefinitions',
     'Get-LocalQaReadOnlyCredentialStorePath',
@@ -262,5 +291,7 @@ Export-ModuleMember -Function @(
     'Save-LocalQaReadOnlyCredentialStore',
     'Add-LocalQaReadOnlyCredential',
     'Get-LocalQaReadOnlyCredentialSecureString',
-    'Import-LocalQaReadOnlyCredentials'
+    'Import-LocalQaReadOnlyCredentials',
+    'Suspend-LocalQaReadOnlyCredentialEnvironment',
+    'Restore-LocalQaReadOnlyCredentialEnvironment'
 )

@@ -265,6 +265,7 @@ if ((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema 'bingo_qa_maven_v26_v40_
 $freshStart = [DateTimeOffset]::UtcNow
 $freshIdentity = [pscustomobject]@{
     runId = 'QA_PLATFORM_20261229_120000'
+    parentRunId = 'QA_PLATFORM_20261229_120000'
     processId = 20588
     processStartedAt = $freshStart.ToString('o')
     sourceCommit = '0123456789abcdef0123456789abcdef01234567'
@@ -325,6 +326,121 @@ $staleArgs = $freshArgs.Clone()
 $staleArgs.CurrentSourceFingerprint = 'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'
 Assert-StaleIdentityRejected 'source fingerprint mismatch' {
     Assert-AndroidTestBackendIdentityFreshness @staleArgs
+}
+
+if (-not (Assert-AndroidTestBackendParentRunId -BackendIdentity $freshIdentity `
+        -ParentRunId $freshIdentity.runId)) {
+    throw 'Backend parent run ID propagation regression failed.'
+}
+$wrongParentIdentity = $freshIdentity.PSObject.Copy()
+$wrongParentIdentity.parentRunId = 'QA_PLATFORM_20261229_120001'
+$wrongParentRejected = $false
+try {
+    Assert-AndroidTestBackendParentRunId -BackendIdentity $wrongParentIdentity `
+        -ParentRunId $freshIdentity.runId | Out-Null
+} catch { $wrongParentRejected = $true }
+if (-not $wrongParentRejected) {
+    throw 'Backend identity with a mismatched parent run ID was accepted.'
+}
+
+$noListenerDecision = Get-AndroidTestBackendLifecycleDecision `
+    -ParentRunId $freshIdentity.runId -ListenerPresent $false `
+    -ExistingRunId '' -ExistingIdentityVerified $false -RestartOwnedRunId ''
+$reuseDecision = Get-AndroidTestBackendLifecycleDecision `
+    -ParentRunId $freshIdentity.runId -ListenerPresent $true `
+    -ExistingRunId $freshIdentity.runId -ExistingIdentityVerified $true -RestartOwnedRunId ''
+if ($noListenerDecision -cne 'START' -or $reuseDecision -cne 'REUSE') {
+    throw 'Backend start or verified same-parent runtime reuse regression failed.'
+}
+$restartDecision = Get-AndroidTestBackendLifecycleDecision `
+    -ParentRunId $freshIdentity.runId -ListenerPresent $true `
+    -ExistingRunId 'QA_PLATFORM_20261229_115959' -ExistingIdentityVerified $true `
+    -RestartOwnedRunId 'QA_PLATFORM_20261229_115959'
+if ($restartDecision -cne 'RESTART') {
+    throw 'Explicitly selected, verified prior-run backend restart regression failed.'
+}
+foreach ($case in @(
+    @{ ExistingRunId = 'QA_PLATFORM_20261229_115959'; Verified = $true; RestartId = '' },
+    @{ ExistingRunId = 'QA_PLATFORM_20261229_115959'; Verified = $true; RestartId = 'QA_PLATFORM_20261229_115958' },
+    @{ ExistingRunId = 'QA_PLATFORM_20261229_115959'; Verified = $false; RestartId = 'QA_PLATFORM_20261229_115959' }
+)) {
+    $rejected = $false
+    try {
+        Get-AndroidTestBackendLifecycleDecision -ParentRunId $freshIdentity.runId `
+            -ListenerPresent $true -ExistingRunId $case.ExistingRunId `
+            -ExistingIdentityVerified $case.Verified -RestartOwnedRunId $case.RestartId | Out-Null
+    } catch { $rejected = $true }
+    if (-not $rejected) { throw 'Unverified or incorrectly selected backend was accepted for reuse/restart.' }
+}
+$backendLock = Open-AndroidTestBackendLifecycleLock
+$concurrentLockRejected = $false
+try {
+    Open-AndroidTestBackendLifecycleLock | Out-Null
+} catch {
+    $concurrentLockRejected = $true
+} finally {
+    $backendLock.Dispose()
+}
+if (-not $concurrentLockRejected) {
+    throw 'Concurrent backend startup was not serialized by the lifecycle lock.'
+}
+
+$parentManifest = [pscustomobject]@{
+    runId = $freshIdentity.runId
+    sourceCommit = $freshIdentity.sourceCommit
+    sourceFingerprint = $freshIdentity.sourceSha256
+}
+$functionalReadiness = [pscustomobject]@{
+    Status = 'READY'
+    Unresolved = @()
+}
+$mavenReadiness = [pscustomobject]@{
+    Status = 'FAIL'
+    Unresolved = @([pscustomobject]@{ Component = 'Maven DB isolation' })
+}
+$parentReadiness = [pscustomobject]@{
+    runId = $freshIdentity.runId
+    parentRunId = $freshIdentity.runId
+    sourceCommit = $freshIdentity.sourceCommit
+    sourceFingerprint = $freshIdentity.sourceSha256
+    generatedAt = [DateTimeOffset]::UtcNow.ToString('o')
+    componentReadiness = [pscustomobject]@{
+        FunctionalInfrastructure = $functionalReadiness
+        MavenIntegrationTests = $mavenReadiness
+    }
+}
+if (-not (Assert-AndroidTestFunctionalParentRunReadiness `
+        -ParentRunId $freshIdentity.runId -RunManifest $parentManifest `
+        -ReadinessReport $parentReadiness -CurrentSourceCommit $freshIdentity.sourceCommit `
+        -CurrentSourceFingerprint $freshIdentity.sourceSha256)) {
+    throw 'Functional readiness was not accepted independently of a blocked Maven lane.'
+}
+$blockedFunctionalReadiness = $parentReadiness.PSObject.Copy()
+$blockedFunctionalReadiness.componentReadiness = [pscustomobject]@{
+    FunctionalInfrastructure = [pscustomobject]@{ Status = 'BLOCKED'; Unresolved = @('backend') }
+    MavenIntegrationTests = $mavenReadiness
+}
+$blockedFunctionalRejected = $false
+try {
+    Assert-AndroidTestFunctionalParentRunReadiness `
+        -ParentRunId $freshIdentity.runId -RunManifest $parentManifest `
+        -ReadinessReport $blockedFunctionalReadiness -CurrentSourceCommit $freshIdentity.sourceCommit `
+        -CurrentSourceFingerprint $freshIdentity.sourceSha256 | Out-Null
+} catch { $blockedFunctionalRejected = $true }
+if (-not $blockedFunctionalRejected) {
+    throw 'Blocked FunctionalInfrastructure readiness was accepted for backend lifecycle operations.'
+}
+$staleReadiness = $parentReadiness.PSObject.Copy()
+$staleReadiness.generatedAt = [DateTimeOffset]::UtcNow.AddMinutes(-31).ToString('o')
+$staleReadinessRejected = $false
+try {
+    Assert-AndroidTestFunctionalParentRunReadiness `
+        -ParentRunId $freshIdentity.runId -RunManifest $parentManifest `
+        -ReadinessReport $staleReadiness -CurrentSourceCommit $freshIdentity.sourceCommit `
+        -CurrentSourceFingerprint $freshIdentity.sourceSha256 | Out-Null
+} catch { $staleReadinessRejected = $true }
+if (-not $staleReadinessRejected) {
+    throw 'Stale parent readiness evidence was accepted for backend lifecycle operations.'
 }
 
 Write-Host 'PASS: Android-test datasource, identity, and Functional/Maven Flyway history policy regressions.'

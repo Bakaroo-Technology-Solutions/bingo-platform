@@ -7,7 +7,9 @@ param(
     [ValidateSet('Console', 'Json', 'Both')]
     [string]$OutputFormat = 'Both',
     [string]$ReportPath,
-    [string]$RunId
+    [Alias('ParentRunId')]
+    [string]$RunId,
+    [string]$AttemptId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,10 +31,8 @@ if ([string]::IsNullOrWhiteSpace($RunId)) {
         $suffix++
         $RunId = '{0}_{1:D2}' -f $runBase, $suffix
     }
-} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
-    (Test-Path -LiteralPath (Join-Path $runRoot $RunId)) -or
-    (Test-Path -LiteralPath (Join-Path $rawRunRoot $RunId))) {
-    throw 'The requested run ID is invalid or already has historical evidence.'
+} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$') {
+    throw 'The requested parent run ID is invalid.'
 }
 $runId = $RunId
 $runDirectory = Join-Path $runRoot $runId
@@ -53,9 +53,89 @@ try {
 } catch {
     $gatewaySourceFingerprint = ''
 }
-if ([string]::IsNullOrWhiteSpace($ReportPath)) {
-    $ReportPath = Join-Path $runDirectory 'readiness.json'
+if ($null -eq $gitCommand) { throw 'git.exe is required to establish the QA source baseline.' }
+$sourceBaseline = Get-AndroidTestQaSourceFingerprint -RepositoryRoot $repoRoot
+if ($currentSourceCommit -cne $sourceBaseline.SourceCommit) {
+    throw 'The QA source commit changed while establishing the source baseline.'
 }
+$backendSourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
+$runManifestPath = Join-Path $runDirectory 'run-manifest.json'
+if (Test-Path -LiteralPath $runDirectory) {
+    if (-not (Test-Path -LiteralPath $runManifestPath -PathType Leaf)) {
+        throw 'Refusing to resume an existing QA evidence folder without its original run manifest.'
+    }
+    $runManifest = Get-Content -LiteralPath $runManifestPath -Raw | ConvertFrom-Json
+    if ([string]$runManifest.runId -cne $runId -or
+        [string]$runManifest.sourceCommit -cne $sourceBaseline.SourceCommit -or
+        [string]$runManifest.sourceFingerprint -cne $sourceBaseline.Fingerprint -or
+        [string]$runManifest.backendSourceFingerprint -cne $backendSourceFingerprint) {
+        throw 'The parent QA run source baseline changed; resume under a new parent run ID.'
+    }
+} else {
+    New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
+    $runManifest = [ordered]@{
+        runId = $runId
+        sourceCommit = $sourceBaseline.SourceCommit
+        sourceFingerprint = $sourceBaseline.Fingerprint
+        backendSourceFingerprint = $backendSourceFingerprint
+        gatewaySourceFingerprint = $gatewaySourceFingerprint
+        createdAt = (Get-Date).ToString('o')
+    }
+    [System.IO.File]::WriteAllText(
+        $runManifestPath,
+        ($runManifest | ConvertTo-Json -Depth 4) + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+}
+if ([string]::IsNullOrWhiteSpace($AttemptId)) {
+    if (Test-Path -LiteralPath (Join-Path $runDirectory 'readiness.json')) {
+        $AttemptId = '{0}-{1}' -f $RequestedScope, (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
+    } else {
+        $AttemptId = 'initial'
+    }
+}
+if ($AttemptId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') {
+    throw 'Readiness attempt ID contains unsupported characters.'
+}
+if ([string]::IsNullOrWhiteSpace($ReportPath)) {
+    if ($AttemptId -ceq 'initial') {
+        $ReportPath = Join-Path $runDirectory 'readiness.json'
+    } else {
+        $ReportPath = Join-Path $runDirectory "attempts\$AttemptId\readiness.json"
+    }
+}
+$reportParent = Split-Path -Parent $ReportPath
+if ([string]::IsNullOrWhiteSpace($reportParent)) {
+    $reportParent = $runDirectory
+    $ReportPath = Join-Path $runDirectory $ReportPath
+} elseif (-not [System.IO.Path]::IsPathRooted($ReportPath)) {
+    $ReportPath = Join-Path $runDirectory $ReportPath
+    $reportParent = Split-Path -Parent $ReportPath
+}
+$remediationReportPath = Join-Path $reportParent 'remediation-report.md'
+if ($null -eq $env:BINGO_QA_READONLY_MYSQL_PASSWORD -or
+    $null -eq $env:BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD) {
+    $credentialImportStatus = 'BLOCKED'
+    $credentialImportDetail = 'Protected QA verifier credentials were not loaded in this PowerShell process.'
+    try {
+        Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+        $null = Import-LocalQaReadOnlyCredentials
+        $credentialImportStatus = 'PASS'
+        $credentialImportDetail = 'DPAPI-protected verifier credentials were loaded into this preflight process under the current Windows user.'
+    } catch {
+        $credentialImportDetail = 'DPAPI-protected verifier credentials could not be loaded under the current Windows user; read-only database checks will remain blocked.'
+    }
+} else {
+    Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $null = Import-LocalQaReadOnlyCredentials
+    $credentialImportStatus = 'PASS'
+    $credentialImportDetail = 'DPAPI-protected verifier credentials were refreshed in this preflight process under the current Windows user.'
+}
+$results.Add([pscustomobject]@{
+    Component = 'Protected QA credential loading'
+    Status = $credentialImportStatus
+    Detail = $credentialImportDetail
+})
 
 function Add-Result {
     param(
@@ -1040,7 +1120,8 @@ if ($backendListeners.Count -eq 0) {
 } else {
     try {
         Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
-        $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+        $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
+            -RepositoryRoot $repoRoot -ExpectedRunId $runId
         $backendIdentity = $backendVerification.Identity
         $verifiedBackendIdentity = $backendIdentity
         if ($backendIdentity.mysqlUsername -notmatch '^[A-Za-z0-9_]+$' -or
@@ -1318,11 +1399,15 @@ $approvalsRequired = @(Get-LocalQaApprovalRequirements -Results $results.ToArray
 $readinessReport = [ordered]@{
     generatedAt = [DateTimeOffset]::UtcNow.ToString('o')
     runId = $runId
+    parentRunId = $runId
+    attemptId = $AttemptId
     requestedScope = $RequestedScope
     requestedScopeStatus = $requestedReadiness.Status
     sourceCommit = $currentSourceCommit
+    sourceFingerprint = $sourceBaseline.Fingerprint
+    backendSourceFingerprint = $backendSourceFingerprint
     gatewaySourceFingerprint = $gatewaySourceFingerprint
-    remediationReportPath = Join-Path $runDirectory 'remediation-report.md'
+    remediationReportPath = $remediationReportPath
     deviceAllocation = [ordered]@{
         playerSerial = $selectedPlayerSerial
         gatewaySerial = $selectedGatewaySerial
@@ -1333,11 +1418,6 @@ $readinessReport = [ordered]@{
     approvalsRequired = $approvalsRequired
 }
 
-$reportParent = Split-Path -Parent $ReportPath
-if ([string]::IsNullOrWhiteSpace($reportParent)) {
-    $reportParent = $runDirectory
-    $ReportPath = Join-Path $runDirectory $ReportPath
-}
 if (Test-Path -LiteralPath $ReportPath) {
     throw "Refusing to overwrite existing readiness evidence: $ReportPath"
 }
@@ -1347,12 +1427,17 @@ if (Test-Path -LiteralPath $readinessReport.remediationReportPath) {
 if (-not (Test-Path -LiteralPath $reportParent -PathType Container)) {
     New-Item -ItemType Directory -Path $reportParent -Force | Out-Null
 }
+if (-not (Test-Path -LiteralPath $rawRunDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $rawRunDirectory -Force | Out-Null
+}
 $jsonReport = $readinessReport | ConvertTo-Json -Depth 10
 $remediationLines = [System.Collections.Generic.List[string]]::new()
 $remediationLines.Add('# Local QA Readiness and Remediation Report')
 $remediationLines.Add('')
 $remediationLines.Add("- Generated: $($readinessReport.generatedAt)")
 $remediationLines.Add("- Run: $runId")
+$remediationLines.Add("- Attempt: $AttemptId")
+$remediationLines.Add("- Source fingerprint: $($sourceBaseline.Fingerprint)")
 $remediationLines.Add("- Requested scope: $RequestedScope — $($requestedReadiness.Status)")
 $remediationLines.Add('')
 $remediationLines.Add('## Scope outcomes')

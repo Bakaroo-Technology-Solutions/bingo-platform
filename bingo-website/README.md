@@ -51,7 +51,7 @@ Public configuration lives in `src/config/site.ts` and is driven by environment 
 - `PUBLIC_SUPPORT_TELEGRAM_URL` - optional Telegram link
 - `PUBLIC_SUPPORT_WHATSAPP_URL` - optional WhatsApp link
 
-Platform links are shown only when the corresponding availability is `released` and a valid destination is configured. Missing support contacts produce the same explicit unavailable state on Help and account deletion. The site does not provide APK version, size, release-date, or checksum metadata.
+Platform links are shown only when the corresponding availability is `released` and a valid destination is configured. Missing support contacts produce the same explicit unavailable state on Help and account deletion. The site does not provide APK version, size, release-date, or checksum metadata, and no configuration variables for those fields are supported.
 
 ## Indexing
 

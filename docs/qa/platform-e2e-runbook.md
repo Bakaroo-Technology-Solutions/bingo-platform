@@ -94,16 +94,31 @@ any runner:
    Get-AndroidTestBackendSourceFingerprint -RepositoryRoot (Get-Location).Path
    ```
 
-2. Use the existing guarded launcher; do not start a backend manually:
+2. Use one parent QA run ID for the entire coordinated session. The
+   `Test-LocalQAEnvironment.ps1` run creates the source-bound run manifest and
+   readiness evidence. Start/reuse the backend only from a fresh report whose
+   `FunctionalInfrastructure` scope is `READY` and whose source baseline
+   matches that manifest:
 
    ```powershell
-   .\scripts\qa\Start-AndroidTestBackend.ps1
+   .\scripts\qa\Start-AndroidTestBackend.ps1 -RunId $ParentRunId
    ```
 
    It validates the fixed `127.0.0.1:3306/bingo_qa_test` target, authenticated
    identity/grants, Flyway version, source fingerprint, and `android-test`
-   settings. It must refuse startup on a source/database migration mismatch.
-   Do not migrate, clean, weaken guards, or change schemas to get past it.
+   settings. It serializes lifecycle operations, reuses only a fully verified
+   backend for the same parent run, and refuses startup on a source/database
+   migration mismatch. A different run's listener may be stopped only by
+   passing its exact run ID as `-RestartOwnedRunId` after verifying the live
+   PID, owner, executable, listener, profile, schema, artifact, logs, health,
+   and current functional database readiness. Never use a historical PID or
+   restart a listener whose identity cannot be verified.
+
+   Specialist attempts use separate attempt IDs under the parent run and must
+   verify that same backend identity. They must not start, stop, or replace the
+   shared backend. Preserve run manifests, readiness reports, and backend
+   identity evidence; resume with a new attempt ID rather than overwriting
+   prior evidence.
 
 3. Proceed only when fresh evidence confirms the exact runtime identity,
    expected local account scope, current Flyway version, and isolated backend
@@ -245,9 +260,9 @@ in the same PowerShell process that will run the preflight and backend:
 .\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope FunctionalInfrastructure -OutputFormat Both
 ```
 
-Proceed to the normal guarded startup only when the infrastructure scope is
-`READY`; then use
-`.\scripts\qa\Start-AndroidTestBackend.ps1 -ProvisionAndroidTestFixtures`
+Proceed to guarded startup only when the infrastructure scope is `READY`;
+pass the parent run ID from the readiness report, then use
+`.\scripts\qa\Start-AndroidTestBackend.ps1 -RunId $ParentRunId -ProvisionAndroidTestFixtures`
 only if the ignored Player and Admin fixture files are present and the
 create-only synthetic fixture operation is authorized. Run a fresh readiness
 preflight after startup to establish current backend identity and health.

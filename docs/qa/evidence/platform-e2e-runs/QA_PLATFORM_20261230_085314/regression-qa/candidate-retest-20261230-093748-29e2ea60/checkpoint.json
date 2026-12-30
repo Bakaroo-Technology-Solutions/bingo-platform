@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "attempt_id": "candidate-retest-20261230-093748-29e2ea60",
+  "generated_at": "2026-12-30T09:38:29.0625044-05:00",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "backend_source_fingerprint": "2E509856E4E03B8864D435C871D9A045B7B91BE073FC69846B457EB63F5A933C",
+  "artifact_ids": [],
+  "scenario_results": [
+    {
+      "scenario_id": "D36",
+      "status": "BLOCKED",
+      "attempt": "candidate-retest-20261230-093748-29e2ea60",
+      "module": "backend-regression",
+      "evidence_level": "UNIT",
+      "detail": "Policy/readiness/identity regression scripts passed; actual shared backend process identity and readiness were not rechecked.",
+      "evidence_paths": [
+        "regression-qa/candidate-retest-20261230-093748-29e2ea60/REGRESSION_REPORT.md#executed-regression-evidence",
+        "backend-identity.json"
+      ]
+    },
+    {
+      "scenario_id": "D34",
+      "status": "NOT_EXECUTED",
+      "attempt": "candidate-retest-20261230-093748-29e2ea60",
+      "module": "website-regression",
+      "evidence_level": "UNIT/STATIC/BUILD",
+      "detail": "Website unit, link/config validation, Astro diagnostics and static build passed; current-candidate rendered browser UI was not repeated.",
+      "evidence_paths": [
+        "regression-qa/candidate-retest-20261230-093748-29e2ea60/REGRESSION_REPORT.md#executed-regression-evidence",
+        "website-qa/WEBSITE_QA_REPORT.md"
+      ]
+    }
+  ],
+  "regression_command_summary": {
+    "commands": 13,
+    "passed": 13,
+    "failed": 0,
+    "skipped": 0,
+    "website_unit_tests": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0
+    },
+    "astro_check_files": 20,
+    "astro_diagnostics": 0,
+    "website_static_pages_built": 7,
+    "powerShell_modified_files_parsed": 8,
+    "powerShell_parse_errors": 0,
+    "provisioning_regression_cases": 20,
+    "initialization_entrypoint_checks": 9
+  },
+  "blockers": [
+    {
+      "id": "LIVE-BACKEND-IDENTITY-NOT-RECHECKED",
+      "status": "NOT_EXECUTED",
+      "detail": "Connected preflight/API checks were outside this bounded batch; shared backend lifecycle and app state were left untouched."
+    },
+    {
+      "id": "ENV-MAVEN-001",
+      "status": "BLOCKED",
+      "detail": "Parent run reports the Maven schema below the source Flyway baseline; DB-backed/destructive tests were not run."
+    },
+    {
+      "id": "ADMIN-ENV-001",
+      "status": "BLOCKED",
+      "detail": "Parent Admin session runner refused its DB grant assertion; no retry or bypass was attempted."
+    },
+    {
+      "id": "PLAYER-SESSION-001",
+      "status": "BLOCKED",
+      "detail": "Parent run recorded a local Player session conflict; no retry, session invalidation, or emulator change was attempted."
+    },
+    {
+      "id": "FINANCIAL-APPROVAL",
+      "status": "BLOCKED",
+      "detail": "No financial postings or lifecycle scenarios were authorized or executed."
+    }
+  ],
+  "evidence_paths": [
+    "regression-qa/candidate-retest-20261230-093748-29e2ea60/REGRESSION_REPORT.md",
+    "backend-identity.json",
+    "regression-qa/candidate-retest-20261230-093748-29e2ea60/checkpoint.json",
+    "website-qa/WEBSITE_QA_REPORT.md"
+  ],
+  "last_completed_test": "PowerShell AST parse: 8 modified backend QA scripts parsed, 0 errors (exit code 0).",
+  "next_action": "Await explicit approval and prerequisite isolated lanes before any connected or DB-backed regression test; do not mutate the shared backend, database, app state, or emulator."
+}
