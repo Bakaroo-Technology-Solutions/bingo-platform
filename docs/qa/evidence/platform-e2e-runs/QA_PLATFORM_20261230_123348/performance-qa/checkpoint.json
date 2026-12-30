@@ -1,0 +1,74 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69"
+  ],
+  "module": "performance-qa",
+  "attempt": "performance-readiness-20261230-01",
+  "scenarios": [
+    {
+      "scenario_id": "PERF-PRE-01",
+      "status": "BLOCKED",
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "evidence_paths": [
+        "performance-qa/PERFORMANCE_QA_REPORT.md",
+        "performance-qa/PERFORMANCE_TEST_CASES.csv",
+        "performance-qa/PERFORMANCE_DEFECTS.md"
+      ]
+    },
+    {
+      "scenario_id": "PERF-LOAD-100",
+      "status": "BLOCKED",
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "evidence_paths": [
+        "performance-qa/PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "scenario_id": "PERF-LOAD-250",
+      "status": "BLOCKED",
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "evidence_paths": [
+        "performance-qa/PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "scenario_id": "PERF-LOAD-500",
+      "status": "BLOCKED",
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "evidence_paths": [
+        "performance-qa/PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "scenario_id": "PERF-LOAD-1000",
+      "status": "BLOCKED",
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "evidence_paths": [
+        "performance-qa/PERFORMANCE_TEST_CASES.csv"
+      ]
+    }
+  ],
+  "evidence_paths": [
+    "performance-qa/PERFORMANCE_QA_REPORT.md",
+    "performance-qa/PERFORMANCE_TEST_CASES.csv",
+    "performance-qa/CAPACITY_AND_RESILIENCE_REPORT.md",
+    "performance-qa/PERFORMANCE_DEFECTS.md"
+  ],
+  "blockers": [
+    "No separately approved disposable local performance stack or run-specific target identity is evidenced; bingo_qa_test is functional QA only.",
+    "Harness files exist but this run lacks approved limits/ramp/abort thresholds, monitoring, fixture, and cleanup evidence.",
+    "Available financial counters/SQL are partial and no separate financial approval or trusted verification/posting fixture is evidenced.",
+    "bingo_qa_maven_test is V18 versus source V172; no migration, reset, or Maven test authorized or performed."
+  ],
+  "last_completed_test": "Static local source and parent-run evidence review; no target or load stage executed.",
+  "next_action": "Performance environment owner with Operations/DBA provisions and approves a separate local disposable stack and run plan; Finance/Accounting, Product, and Security approve trusted financial fixtures and reconciliation before any positive financial workload.",
+  "updated_at": "2026-12-30T12:42:48-05:00"
+}

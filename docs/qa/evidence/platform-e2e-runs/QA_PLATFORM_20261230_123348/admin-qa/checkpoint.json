@@ -1,0 +1,292 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": {
+    "backend_sha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+    "admin_preview": "http://127.0.0.1:5174 (guarded local Vite preview; source-bound to run commit)"
+  },
+  "module": "admin-qa",
+  "scenarios": [
+    {
+      "scenario_id": "PRE-001",
+      "status": "NOT_EXECUTED",
+      "attempt": "admin-poststart-preflight-01"
+    },
+    {
+      "scenario_id": "PRE-002",
+      "status": "PASS",
+      "attempt": "admin-poststart-preflight-01"
+    },
+    {
+      "scenario_id": "PRE-003",
+      "status": "PASS",
+      "attempt": "admin-poststart-preflight-01"
+    },
+    {
+      "scenario_id": "PRE-004",
+      "status": "PASS",
+      "attempt": "admin-poststart-preflight-01"
+    },
+    {
+      "scenario_id": "STATIC-001",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-01; admin-ui-02"
+    },
+    {
+      "scenario_id": "AUTH-04",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "AUTH-NEG-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "AUTHZ-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "DASH-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-PLAYER-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-PLAYER-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-GAME-01",
+      "status": "BLOCKED",
+      "attempt": "admin-scheduling-01"
+    },
+    {
+      "scenario_id": "GAME-02",
+      "status": "BLOCKED",
+      "attempt": "admin-scheduling-01"
+    },
+    {
+      "scenario_id": "ADMIN-GAME-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "GAME-06",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "FIN-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-FIN-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-FIN-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-GAME-03",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-GW-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-GW-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-CAMPAIGN-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-LEDGER-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-REPORT-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-NOTIFY-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-OPS-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-USERS-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "OPS-05",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-SETTINGS-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "L10N-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "OPS-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "RES-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "CONC-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-UX-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-SUPPORT-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-APP-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-REFUND-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-EXTERNAL-01",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-DEF-001",
+      "status": "PASS",
+      "attempt": "admin-ui-02"
+    },
+    {
+      "scenario_id": "ADMIN-RUNNER-RAW-001",
+      "status": "PASS",
+      "attempt": "admin-scheduling-01"
+    },
+    {
+      "scenario_id": "ADMIN-UI-RUNNER-02",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-01; admin-ui-02; admin-scheduling-01"
+    },
+    {
+      "scenario_id": "GATEWAY-ENROLL-001",
+      "status": "BLOCKED",
+      "attempt": "admin-ui-02; preflight-gateway-01"
+    }
+  ],
+  "evidence_paths": [
+    "admin-qa/ADMIN_QA_REPORT.md",
+    "admin-qa/ADMIN_TEST_CASES.csv",
+    "admin-qa/ADMIN_DEFECTS.md",
+    "admin-qa/redacted-evidence/admin-login-blank.png",
+    "admin-qa/redacted-evidence/admin-password-form-blank.png",
+    "admin-qa/redacted-evidence/admin-audit-action-delta.json",
+    "admin-qa/admin-poststart-preflight-01/readiness.json",
+    "test-results/qa-runs/",
+    "QA_PLATFORM_20261230_123348",
+    "/admin-qa/admin-ui-01/admin-ui-01-summary.json",
+    "test-results/qa-runs/",
+    "QA_PLATFORM_20261230_123348",
+    "/admin-qa/admin-ui-02/admin-ui-02-summary.json",
+    "test-results/qa-runs/",
+    "QA_PLATFORM_20261230_123348",
+    "/admin-qa/admin-scheduling-01/checkpoint.json",
+    "test-results/qa-runs/",
+    "QA_PLATFORM_20261230_123348",
+    "/admin-qa/admin-scheduling-01/QA_M06A5_20261230_124149_442-database-before.json",
+    "payment-gateway-qa/preflight-gateway-01/readiness.json"
+  ],
+  "blockers": [
+    {
+      "id": "ADMIN-BLOCKER-JOBS-01",
+      "owner": "Backend/QA",
+      "status": "OPEN",
+      "detail": "Read-only audit delta contains repeated scheduled-operation actions; verify effective settings for all job loops and explain attribution before stateful QA."
+    },
+    {
+      "id": "ADMIN-BLOCKER-ROOM-01",
+      "owner": "Backend/QA",
+      "status": "OPEN",
+      "detail": "No approved active room fixture; guarded runner stopped with ADMIN_NO_ACTIVE_ROOM_FIXTURE."
+    },
+    {
+      "id": "ADMIN-BLOCKER-RBAC-01",
+      "owner": "Admin",
+      "status": "OPEN",
+      "detail": "Current synthetic identity lacks access to several finance/gateway routes; role matrix not supplied."
+    },
+    {
+      "id": "ADMIN-BLOCKER-GATEWAY-01",
+      "owner": "Admin/Gateway",
+      "status": "OPEN",
+      "detail": "No verified enrollment-capable identity, eligible receiving account/SIM mode, secure handoff, or Gateway readiness; invitation not created."
+    },
+    {
+      "id": "ADMIN-BLOCKER-FINANCE-01",
+      "owner": "Finance/QA",
+      "status": "OPEN",
+      "detail": "No scenario-specific approval or fixtures for financial posting, payout, settlement, or refund workflows."
+    },
+    {
+      "id": "ADMIN-BLOCKER-AUTH-01",
+      "owner": "Admin",
+      "status": "OPEN",
+      "detail": "Session expiry, account restrictions, and accessible invalid-login feedback remain unverified."
+    }
+  ],
+  "last_completed_test": "Completed safe local auth/navigation/search/password checks, guarded scheduling preflight, read-only audit-delta review, redacted evidence/report generation, and Admin UI cleanup.",
+  "next_action": "Backend/QA owner must verify all scheduled job loops and audit-delta attribution; Admin/Gateway/Finance owners must supply approved roles, fixtures, handoff and approvals before affected scenarios resume. Stop after Admin module; no release recommendation.",
+  "created_at": "2026-12-30T12:55:30.2185893-05:00",
+  "admin_server_cleanup": {
+    "stopped_pid": 32992,
+    "port": 5174,
+    "listener_remaining": false,
+    "backend_pid": 41432,
+    "backend_remained_present": true
+  }
+}

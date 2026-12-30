@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "runId": "QA_PLATFORM_20261230_123348",
+  "decision": "NO-GO",
+  "updatedAt": "2026-12-30T13:02:44-05:00",
+  "source": {
+    "branch": "functional-review",
+    "commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+    "fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+    "backendSourceFingerprint": "82ECAA2B3139627E13CD0090F2083DCFA582A61C9693EDC8A19DFE4A05B40F3D",
+    "backendArtifactSha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+    "finalBaselineRecheck": {
+      "status": "PASS",
+      "matchesParent": true,
+      "trackedChangeCount": 0,
+      "evidence": "attempts/Orchestrator-final-baseline-recheck-01/source-baseline-recheck.json"
+    }
+  },
+  "localOnly": true,
+  "runtime": {
+    "functionalInfrastructure": {
+      "status": "READY",
+      "mysql": "127.0.0.1:3306",
+      "schema": "bingo_qa_test",
+      "flywayVersion": "172",
+      "verifier": "read-only, exact-schema SELECT-only, no active roles"
+    },
+    "backend": {
+      "status": "READY_LIMITED",
+      "origin": "http://127.0.0.1:8080",
+      "profile": "android-test",
+      "pid": 41432,
+      "sourceAndArtifactBound": true
+    },
+    "admin": {
+      "status": "PARTIAL_TESTED_THEN_STOPPED",
+      "origin": "http://127.0.0.1:5174"
+    },
+    "website": {
+      "status": "LOCAL_TESTS_COMPLETE_WITH_DEFECT",
+      "origin": "http://127.0.0.1:4321"
+    },
+    "player": {
+      "status": "BLOCKED",
+      "device": "emulator-5554",
+      "installedPackageObserved": "com.bakaroo.bingo_app 0.1.2+24",
+      "currentSourceArtifactBound": false,
+      "restAndWebSocketDestinationsVerified": false,
+      "interruptedAttemptAfterStateKnown": false
+    },
+    "gateway": {
+      "status": "BLOCKED",
+      "device": "emulator-5556",
+      "installedPackage": "com.bakaroo.bingogateway.local 0.1.0-local",
+      "localDebugArtifactHashMatched": true,
+      "authenticatedConnectivityVerified": false,
+      "formalRuntimeEvidenceHandoff": false
+    },
+    "scheduledJobSafety": {
+      "status": "BLOCKED_STOP_GATE",
+      "auditRowsObserved": 1358,
+      "attributionResolved": false,
+      "effectiveAllJobLoopIsolationVerified": false,
+      "evidence": "admin-qa/redacted-evidence/admin-audit-action-delta.json"
+    }
+  },
+  "mavenIntegrationLane": {
+    "status": "BLOCKED_SEPARATE",
+    "schema": "bingo_qa_maven_test",
+    "observedFlywayVersion": "18",
+    "expectedFlywayVersion": "172",
+    "mutatedOrTested": false,
+    "requiredAction": "Use the documented preservation procedure and obtain explicit approval before any schema change."
+  },
+  "inventory": {
+    "baselinePlannedUnique": 125,
+    "baselineStatusCounts": {
+      "PASS": 37,
+      "FAIL": 1,
+      "BLOCKED": 84,
+      "NOT_EXECUTED": 3
+    },
+    "baselinePassRate": "97.37%",
+    "baselinePlannedCoverage": "30.40%",
+    "supplementalRows": 24,
+    "supplementalStatusCounts": {
+      "PASS": 14,
+      "FAIL": 0,
+      "BLOCKED": 10,
+      "NOT_EXECUTED": 0
+    },
+    "totalInventoryRows": 149,
+    "specialistMatrixRecords": {
+      "total": 141,
+      "PASS": 49,
+      "FAIL": 0,
+      "BLOCKED": 90,
+      "NOT_EXECUTED": 2,
+      "note": "Raw component case records include retries/non-executed cases; use the canonical baseline inventory for unique planned-case metrics."
+    },
+    "metricsNote": "Pass rate and coverage are for the 125-case baseline only. Evidence levels vary; this is not an E2E pass rate."
+  },
+  "openDefects": [
+    {
+      "id": "SBQA-API-20261230-001",
+      "severity": "Medium",
+      "status": "Open",
+      "summary": "Live OpenAPI differs from the checked-in contract snapshot."
+    },
+    {
+      "id": "WEB-DEF-06",
+      "severity": "Low",
+      "status": "Open",
+      "summary": "Download page heading outline skips from H1 to H3."
+    }
+  ],
+  "criticalBlockers": [
+    "Unexplained scheduled-operation audit delta; all stateful QA remains stopped.",
+    "Player UI attempt was interrupted; authentication/session after-state and actual REST/WS destinations are unknown.",
+    "Gateway remains unprovisioned; authenticated app connectivity and accepted evidence handoff are absent.",
+    "Authenticated RBAC, financial posting, and provider settlement have not been accepted.",
+    "Maven integration schema V18 does not match source V172; its lane remains untouched.",
+    "No approved disposable performance environment or workload gates.",
+    "Production release provenance, protection, recovery, device, SLO, and public-content gates remain open."
+  ],
+  "nextAction": "Do not resume stateful testing until the Backend/QA owner attributes the audit delta and verifies effective isolation of all relevant scheduled jobs."
+}

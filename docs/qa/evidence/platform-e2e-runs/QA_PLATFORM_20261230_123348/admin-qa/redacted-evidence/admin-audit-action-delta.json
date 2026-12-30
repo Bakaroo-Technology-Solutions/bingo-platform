@@ -1,0 +1,24 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "generated_at": "2026-12-30T12:52:54.6859187-05:00",
+  "source": "Read-only aggregation of audit_log_entries IDs 77342 through 78700; no actor or record payload retained.",
+  "audit_count_before": 77333,
+  "audit_count_after": 78691,
+  "audit_count_delta": 1358,
+  "max_id_before": 77341,
+  "max_id_after": 78700,
+  "max_id_delta": 1359,
+  "action_counts": {
+    "ACTIVATE_DUE_POLICIES": 419,
+    "LOGIN": 5,
+    "LOGOUT": 1,
+    "RECORD_ATTEMPT": 2,
+    "RECORD_AUTOMATIC_CLAIM_SWEEP": 424,
+    "RECORD_NETWORK_FAILURE": 1,
+    "RECORD_OVERDUE_WINS": 1,
+    "START": 86,
+    "START_DUE_SCHEDULED_SESSIONS": 419
+  },
+  "attribution": "Unresolved; scheduled-operation actions appear in the delta, but actor/process attribution was not captured.",
+  "note": "Core game/session/ticket/draw/claim/wallet-transaction before/after counts and hashes from the guarded scheduling attempt matched. No Admin fixture or financial action was performed."
+}

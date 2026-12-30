@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "module": "mobile-qa",
+  "status": "BLOCKED",
+  "release_recommendation": "NO-GO",
+  "source": {
+    "commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+    "fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+    "player_worktree_tracked_and_nonignored_status": "clean",
+    "temporary_ignored_harness": "bingo-player/integration_test/.tmp/qa_current_parent_mobile_test.dart",
+    "original_temporary_path": "bingo-player/integration_test/qa_current_parent_mobile_test.dart",
+    "original_temporary_path_present": false,
+    "ignored_harness_present_and_preserved": true
+  },
+  "environment": {
+    "scope": "local only",
+    "backend_profile": "android-test",
+    "backend_url": "http://127.0.0.1:8080",
+    "database": "bingo_qa_test",
+    "schema_version": "V172",
+    "backend_pid_at_prelaunch": 41432,
+    "scheduler_and_financial_posting_disabled_at_prelaunch": true,
+    "player_emulator_serial": "emulator-5554",
+    "device": "Pixel 10 Pro",
+    "android_version": "17",
+    "android_api_level": 37,
+    "explicit_adb_reverse": "emulator-5554 tcp:8080 -> host tcp:8080",
+    "reverse_mapping_status": "verified before pause; left unchanged after pause"
+  },
+  "app_identity": {
+    "package": "com.bakaroo.bingo_app",
+    "version_observed_before_integration_attempt": "0.1.2+24",
+    "version_code_observed_before_integration_attempt": 24,
+    "debuggable_observed_before_integration_attempt": true,
+    "artifact_sha256": null,
+    "post_attempt_installed_identity": "unknown; not inspected after pause",
+    "rest_destination_verified": false,
+    "websocket_destination_verified": false
+  },
+  "case_summary": {
+    "total": 28,
+    "pass": 3,
+    "blocked": 24,
+    "not_executed": 1,
+    "fail": 0,
+    "completed_player_workflow_passes": 0
+  },
+  "last_completed_test": {
+    "test_id": "MOB-SESSION-01",
+    "result": "PASS",
+    "scope": "read-only observation of session-expired sign-in screen; phone value redacted; no submission"
+  },
+  "attempts": [
+    {
+      "attempt_id": "player-ui-01",
+      "status": "FAILED_BEFORE_TEST_BODY",
+      "details": "Flutter compilation failed in temporary test harness; no Player workflow ran."
+    },
+    {
+      "attempt_id": "player-ui-02",
+      "status": "FAILED_BEFORE_TEST_BODY",
+      "details": "MissingPluginException before pumpWidget; integration_test plugin not detected; no Player workflow ran."
+    },
+    {
+      "attempt_id": "player-ui-03",
+      "status": "INTERRUPTED_OUTCOME_UNKNOWN",
+      "details": "Flutter integration invocation was stopped after the user halt instruction; no final output or runtime markers were captured. It is unknown whether the test body or any auth/session action was reached."
+    }
+  ],
+  "state_change_assessment": {
+    "login_submission": "unknown for player-ui-03",
+    "session_replacement": "unknown for player-ui-03",
+    "logout": "unknown for player-ui-03",
+    "registration": "not included in the test body",
+    "purchase_deposit_withdrawal_claim_draw_or_reward_posting": "not included in the test body",
+    "scheduled_operation_action": "not included in the test body",
+    "database_after_snapshot_obtained": false,
+    "no_state_change_claim_permitted": false
+  },
+  "reported_parent_anomaly": {
+    "description": "Admin QA reported 1,358 new audit rows containing repeated scheduled-operation actions.",
+    "independently_verified_by_player_specialist": false,
+    "attribution": "unresolved",
+    "action": "Remain paused; do not query or mutate app/backend/database until independently verified and explicitly cleared."
+  },
+  "evidence": {
+    "prelaunch": [
+      "mobile-qa/prelaunch-01/readiness.json",
+      "mobile-qa/prelaunch-01/remediation-report.md"
+    ],
+    "reports": [
+      "mobile-qa/MOBILE_QA_REPORT.md",
+      "mobile-qa/MOBILE_TEST_CASES.csv",
+      "mobile-qa/MOBILE_DEFECTS.md"
+    ],
+    "redacted": [
+      "mobile-qa/redacted-evidence/player-ui-hierarchy.txt"
+    ],
+    "screenshot": "Viewed during initial observation; not saved as redacted file because a prefilled account identifier was visible; no recapture after pause.",
+    "raw_attempts": [
+      "test-results/qa-runs/QA_PLATFORM_20261230_123348/mobile-qa/raw/player-ui-01/flutter-integration.log",
+      "test-results/qa-runs/QA_PLATFORM_20261230_123348/mobile-qa/raw/player-ui-02/flutter-integration.log",
+      "test-results/qa-runs/QA_PLATFORM_20261230_123348/mobile-qa/raw/player-ui-03/ (empty)"
+    ]
+  },
+  "blockers": [
+    "The 1,358-row parent audit anomaly and scheduled-operation attribution are unresolved.",
+    "PLAYER-SESSION-001 remains unresolved; interrupted attempt may or may not have submitted login, replacement, or logout.",
+    "Actual Player REST and WebSocket destinations are unverified; no completed instrumentation marker.",
+    "Post-attempt installed artifact identity and database/auth after-state were not inspected.",
+    "No eligible OPEN, STARTED, or DRAWING session existed in the pre-run read-only query.",
+    "Screenshot was not retained as a redacted file; Appium/standalone UiAutomator2 availability was not established."
+  ],
+  "next_action": "Keep all Player/backend/device interactions paused. Await independent audit-row attribution and explicit authorization to resume. If cleared, determine interrupted auth/session outcome from already-retained evidence before any new login, logout, replacement, registration, purchase, or backend mutation."
+}

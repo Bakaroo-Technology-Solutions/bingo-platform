@@ -1,0 +1,38 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "local-backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+    "github-actions-run:52803249069",
+    "github-actions-run:52803248568",
+    "github-actions-run:52803249212",
+    "github-pull-request:291"
+  ],
+  "scenario_id": "RELEASE-OPS-01",
+  "status": "BLOCKED",
+  "attempt": "read-only-review-01",
+  "module": "release-operations-qa",
+  "evidence_paths": [
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/run-manifest.json",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/remediation-report.md",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/remediation-report.md",
+    "docs/qa/platform-release-readiness-2026-12-26.md",
+    "docs/qa/payment-gateway-physical-device-checklist-2026-12-26.md",
+    "docs/qa/local-bingo-qa-schema-upgrade-runbook.md",
+    "docs/qa/qa-blockers-and-approvals.md",
+    "docs/qa/financial-reconciliation.md",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/release-ops-qa/RELEASE_OPERATIONS_QA_REPORT.md"
+  ],
+  "blockers": [
+    "Candidate is an open feature-branch PR, not an immutable promoted release candidate.",
+    "Exact-candidate Backend CI remains in progress; no exact signed production binary set or common release manifest is evidenced.",
+    "Branch ruleset does not require independent approval, stale-review dismissal, latest-push approval, or component/dependency checks.",
+    "prod/test Environments have no deployment branch policy or protection rules; production reviewer/self-review controls are not enforced.",
+    "Physical device acceptance, representative data-bearing restore, approved and measured RTO/RPO, production SLO/alert evidence, and prior security/financial/public-release approvals remain unverified.",
+    "Maven V18/V172 mismatch is a separate Maven integration-lane failure and does not invalidate Backend READY or ready component tests."
+  ],
+  "last_completed_test": "Read-only release/operations evidence review completed; no application, device, deployment, database, restore, migration, or production test was executed.",
+  "next_action": "Owners complete the actions in RELEASE_OPERATIONS_QA_REPORT.md, attach current-candidate evidence and approvals, then request a new read-only gate review."
+}

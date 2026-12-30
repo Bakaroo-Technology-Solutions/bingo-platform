@@ -1,0 +1,111 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "gateway-apk-sha256:87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F",
+    "backend-jar-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69"
+  ],
+  "module": "payment-gateway-qa",
+  "attempt_id": "Gateway-nonenrollment-01",
+  "scenarios": [
+    {
+      "scenario_id": "GW-LOCAL-STARTUP-01",
+      "status": "PASS",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md"
+      ]
+    },
+    {
+      "scenario_id": "GW-LOCAL-RUNTIME-DEST-01",
+      "status": "PASS",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/payment-gateway-qa/runtime-artifact/installed-base.apk"
+      ]
+    },
+    {
+      "scenario_id": "GW-SMS-PERM-01",
+      "status": "PASS",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md"
+      ]
+    },
+    {
+      "scenario_id": "GW-LOCAL-PREFLIGHT-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/preflight-gateway-01/readiness.json",
+        "payment-gateway-qa/preflight-gateway-01/remediation-report.md"
+      ]
+    },
+    {
+      "scenario_id": "GW-LOCAL-HTTP-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/preflight-gateway-01/readiness.json"
+      ]
+    },
+    {
+      "scenario_id": "GW-APP-CONNECTIVITY-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md"
+      ]
+    },
+    {
+      "scenario_id": "REMED-GATEWAY-ENROLL-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md"
+      ]
+    },
+    {
+      "scenario_id": "GW-SMS-SIM-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "evidence_paths": [
+        "payment-gateway-qa/preflight-gateway-01/readiness.json",
+        "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md"
+      ]
+    },
+    {
+      "scenario_id": "GW-RUNTIME-HANDOFF-01",
+      "status": "BLOCKED",
+      "attempt": 1,
+      "attempt_id": "Gateway-handoff-recheck-01",
+      "evidence_paths": [
+        "payment-gateway-qa/GATEWAY_DEFECTS.md",
+        "payment-gateway-qa/GATEWAY_QA_REPORT.md"
+      ]
+    }
+  ],
+  "evidence_paths": [
+    "payment-gateway-qa/GATEWAY_QA_REPORT.md",
+    "payment-gateway-qa/GATEWAY_TEST_CASES.csv",
+    "payment-gateway-qa/GATEWAY_DEFECTS.md",
+    "payment-gateway-qa/preflight-gateway-01/readiness.json",
+    "payment-gateway-qa/preflight-gateway-01/remediation-report.md",
+    "payment-gateway-qa/redacted-evidence/gateway-startup-observation.md",
+    "payment-gateway-qa/GATEWAY_DEFECTS.md",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/payment-gateway-qa/runtime-artifact/installed-base.apk"
+  ],
+  "blockers": [
+    "Gateway preflight remains BLOCKED because toybox wget is unavailable and no supported run-specific Mobile MCP/instrumentation evidence handoff was supplied.",
+    "Gateway is NOT PROVISIONED; no safe already-enrolled synthetic device identity or Admin invitation readiness is available, so app-authenticated connectivity and heartbeat were not attempted.",
+    "No approved local SMS simulator was available; no SMS or provider traffic was generated.",
+    "Fresh Mobile MCP screenshot/runtime handoff was not performed: no safe authorized file-export route was available in the established UI observation session; the requested preflight recheck was not run.",
+    "Appium CLI is absent from PATH; no Appium-dependent follow-up scenario ran (Computer MCP covered only this bounded startup observation).",
+    "External provider certification and all financial posting/settlement scenarios remain out of scope and BLOCKED."
+  ],
+  "last_completed_test": "GW-LOCAL-STARTUP-01 and GW-LOCAL-RUNTIME-DEST-01: actual localDebug startup observed; runtime host displayed and installed APK hash matched local build. Gateway-handoff-recheck-01 stopped before preflight because no safe authorized screenshot export route was available.",
+  "next_action": "Obtain an authorized screenshot-export route for the current UI session; only then save a fresh screenshot and create the verified runtime handoff before preflight recheck. Separately await Admin QA's supported invitation-workflow readiness for any later authenticated connectivity test.",
+  "updated_at": "2026-12-30T17:58:24.755Z"
+}

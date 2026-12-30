@@ -1,0 +1,15 @@
+Redacted Player UI hierarchy captured on emulator-5554 (Pixel 10 Pro; Android 17/API 37)
+Foreground: Sunset Bingo — com.bakaroo.bingo_app.MainActivity
+Viewport: 1280 x 2856
+
+Visible hierarchy:
+- Text: "Sign in"
+- Text: "Use your phone number and six-digit PIN."
+- Text: "Your session expired. Please sign in again."
+- TextField: "Phone number" — value [REDACTED]
+- TextField: "PIN" — empty
+- Button: "Sign in"
+- Button: "Need an account? Register"
+- Version footer: "v0.1.2+24"
+
+The screenshot was viewed during the same observation but not retained as a redacted file because the phone field was prefilled. No credential was submitted during this observation. No post-halt screenshot or hierarchy capture was performed.
