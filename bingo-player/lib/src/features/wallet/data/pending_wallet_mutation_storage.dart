@@ -27,7 +27,7 @@ class PendingDeposit {
       request: DepositRequest(
         receivingBankAccountId: (request['receivingBankAccountId'] as num?)
             ?.toInt(),
-        submittedCashAmount: request['submittedCashAmount'] as num,
+        submittedCashAmount: request['submittedCashAmount'].toString(),
         currency: request['currency'] as String,
         telebirrReference: request['telebirrReference'] as String,
         payerPhoneNumber: request['payerPhoneNumber'] as String?,

@@ -1,5 +1,6 @@
 import 'package:bingo_player/src/core/date_time/api_instant.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
@@ -1139,8 +1140,12 @@ class _PrivateGameInvitationScreenState
                       const Divider(height: 36),
                       _InvitationDetailRow(
                         label: l.roomPriceLabel,
-                        value:
-                            '${invitation.ticketPrice.toStringAsFixed(2)} ${invitation.currency}',
+                        value: formatCurrencyAmount(
+                          invitation.ticketPrice,
+                          invitation.currency,
+                          Localizations.localeOf(context).toLanguageTag(),
+                          minimumFractionDigits: 2,
+                        ),
                         prominent: true,
                       ),
                       const SizedBox(height: PlayerSpacing.md),

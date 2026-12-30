@@ -42,7 +42,7 @@ public class GameRefundService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void refund(GameSession session) {
+    public void refund(GameSession session, Long actorUserId) {
         java.util.Map<Long, BigDecimal> refundedByPlayer = new java.util.LinkedHashMap<>();
         List<Ticket> sessionTickets = tickets.findBySessionIdOrderByIdAsc(session.getId());
         Map<Long, Ticket> ticketByOwner = new HashMap<>();
@@ -98,7 +98,7 @@ public class GameRefundService {
                     null, Instant.now()));
             financialLedgerService.reverseSource("BINGO_TICKET", ticket.getId().toString(), "TICKET_SALE",
                     "Cancelled session #" + session.getId() + " ticket #" + ticket.getId() + " refund",
-                    null, Instant.now());
+                    actorUserId, Instant.now());
             refundedByPlayer.merge(ticket.getOwner().getId(), cash.add(promotional), BigDecimal::add);
         }
         for (var refund : refundedByPlayer.entrySet()) {

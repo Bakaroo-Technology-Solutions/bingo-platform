@@ -1,0 +1,35 @@
+{
+  "run_id": "QA_PLATFORM_20261229_150535",
+  "source_commit": "1c19914ab51cc8a2272e50a95940c31afad0dde0",
+  "source_fingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+  "artifact_ids": [
+    "gateway-local-debug-sha256:87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F"
+  ],
+  "scenario_id": "LOCAL-QA-READINESS",
+  "status": "BLOCKED",
+  "attempt": 1,
+  "module": "environment-readiness",
+  "evidence_paths": [
+    "readiness.json",
+    "supplemental-evidence.json",
+    "remediation-report.md",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/screenshots/website-home.png",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/screenshots/admin-login.png",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/website-network.txt",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/website-console.txt",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/admin-login-network.txt",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/admin-login-console.txt",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/mobile-inventory.txt",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/website-accessibility.yml",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_150535/logs/admin-login-accessibility.yml"
+  ],
+  "blockers": [
+    "Dedicated read-only verification credentials are absent; account existence, grants, roles, identities, schema identity, and Flyway compatibility are not verified.",
+    "The guarded backend was not started because both database isolation lanes have not passed.",
+    "Admin authentication and Player runtime/login checks were not attempted because backend/database safeguards did not pass.",
+    "The localDebug Gateway package is absent from emulator-5556; current Gateway runtime configuration and API communication are unverified.",
+    "Financial posting, settlement, wallet credit, and external provider scenarios remain blocked."
+  ],
+  "last_completed_test": "PowerShell policy and credential-store regressions, repository QA validator, full-scope preflight, and unauthenticated local Website/Admin Playwright MCP page smokes. Website is READY within its independent local-only scope.",
+  "next_action": "In an interactive local PowerShell session, run Initialize-LocalQaReadOnlyAccounts.ps1 and enter administrator and any existing verifier passwords only through its masked secure prompts. After both exact schema-scoped accounts authenticate, run Import-LocalQaReadOnlyCredentials.ps1 in the process used for preflight, validate both database lanes, then use the guarded backend and component launchers."
+}

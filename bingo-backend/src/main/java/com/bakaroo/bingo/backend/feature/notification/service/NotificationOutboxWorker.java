@@ -134,8 +134,8 @@ public class NotificationOutboxWorker {
         Long sessionId = "SESSION_TICKET_HOLDERS".equals(audience) ? longJson(notice.payloadJson(), "sessionId") : null;
         if (upper == null) {
             String maxSql = "ACTIVE_PLAYERS".equals(audience)
-                    ? "select coalesce(max(u.id),0) from users u join user_roles ur on ur.user_id=u.id where u.status='ACTIVE' and ur.role='PLAYER'"
-                    : "select coalesce(max(t.owner_id),0) from bingo_tickets t join users u on u.id=t.owner_id and u.status='ACTIVE' join user_roles ur on ur.user_id=t.owner_id and ur.role='PLAYER' where t.session_id=?";
+                    ? "select coalesce(max(u.id),0) from users u where u.status='ACTIVE' and u.identity_type='PLAYER'"
+                    : "select coalesce(max(t.owner_id),0) from bingo_tickets t join users u on u.id=t.owner_id and u.status='ACTIVE' and u.identity_type='PLAYER' where t.session_id=?";
             upper = "ACTIVE_PLAYERS".equals(audience) ? jdbc.queryForObject(maxSql, Long.class)
                     : jdbc.queryForObject(maxSql, Long.class, sessionId);
             jdbc.update("update notification_events set broadcast_upper_user_id=? where id=? and claim_token=?",
@@ -143,14 +143,14 @@ public class NotificationOutboxWorker {
         }
         List<Long> ids = "ACTIVE_PLAYERS".equals(audience)
                 ? jdbc.query("""
-                    select u.id from users u join user_roles ur on ur.user_id=u.id
-                    where ur.role='PLAYER' and u.status='ACTIVE' and u.id>? and u.id<=?
+                    select u.id from users u
+                    where u.identity_type='PLAYER' and u.status='ACTIVE' and u.id>? and u.id<=?
                     order by u.id limit ?
                     """, (rs, row) -> rs.getLong(1), notice.userCursor(), upper, pageSize)
                 : jdbc.query("""
                     select distinct t.owner_id from bingo_tickets t
                     join users u on u.id=t.owner_id and u.status='ACTIVE'
-                    join user_roles ur on ur.user_id=t.owner_id and ur.role='PLAYER'
+                    and u.identity_type='PLAYER'
                     where t.session_id=? and t.owner_id>? and t.owner_id<=?
                     order by t.owner_id limit ?
                     """, (rs, row) -> rs.getLong(1), sessionId, notice.userCursor(), upper, pageSize);

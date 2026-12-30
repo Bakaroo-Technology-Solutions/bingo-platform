@@ -28,7 +28,7 @@ GameSession _session({
     scheduledStartAt: DateTime.utc(2026, 1, 1, 12),
     startedAt: DateTime.utc(2026, 1, 1, 12),
     endedAt: endedAt,
-    ticketPrice: 100,
+    ticketPrice: '100',
     currency: 'ETB',
     sessionCapacity: 20,
     maxTicketsPerPlayer: maxTicketsPerPlayer,
@@ -302,14 +302,14 @@ void main() {
     'loads automatic claims across pages and refreshes approval outcomes',
     () async {
       final targetClaim = _claim(
-        id: 21,
+        id: 101,
         ticketId: 101,
         sessionId: 42,
         playerInitiated: false,
       );
       final repo = _FakeRepo()..ownedTickets.add(_ticket());
       repo.knownClaims.addAll([
-        for (var index = 0; index < 20; index++)
+        for (var index = 0; index < 100; index++)
           _claim(
             id: index + 1,
             ticketId: 1000 + index,
@@ -333,13 +333,13 @@ void main() {
       await controller.start();
 
       expect(repo.claimPages, contains(1));
-      expect(controller.state.claimPage?.content, hasLength(20));
-      expect(controller.state.claims, hasLength(21));
+      expect(controller.state.claimPage?.content, hasLength(100));
+      expect(controller.state.claims, hasLength(101));
       expect(controller.selectedClaimAlreadySubmitted, isFalse);
       expect(controller.selectedClaim?.status, 'PENDING_REVIEW');
 
-      repo.knownClaims[20] = _claim(
-        id: 21,
+      repo.knownClaims[100] = _claim(
+        id: 101,
         ticketId: 101,
         sessionId: 42,
         status: 'APPROVED',
@@ -350,8 +350,8 @@ void main() {
       expect(controller.selectedClaim?.status, 'APPROVED');
       expect(controller.selectedClaim?.prizeStatus, 'SETTLED');
 
-      repo.knownClaims[20] = _claim(
-        id: 21,
+      repo.knownClaims[100] = _claim(
+        id: 101,
         ticketId: 101,
         sessionId: 42,
         status: 'REJECTED',
@@ -440,7 +440,7 @@ void main() {
     expect(result.purchasedCount, 0);
     expect(result.ticketIds, isEmpty);
     expect(result.remainingCount, 3);
-    expect(result.chargedAmountMinor, 0);
+    expect(result.chargedAmountMinor, BigInt.zero);
     expect(result.error?.code, 'INSUFFICIENT_BALANCE');
     expect(repo.ownedTickets, isEmpty);
     expect(repo.purchaseKeys, hasLength(1));
@@ -484,7 +484,7 @@ void main() {
     () async {
       final repo = _FakeRepo()
         ..returnedTicketCount = 2
-        ..authoritativeChargeMinor = 375;
+        ..authoritativeChargeMinor = BigInt.from(375);
       final controller = LiveGameController(
         sessionId: 42,
         repository: repo,
@@ -510,7 +510,7 @@ void main() {
       expect(result.purchasedCount, 2);
       expect(result.ticketIds, hasLength(2));
       expect(result.remainingCount, 1);
-      expect(result.chargedAmountMinor, 375);
+      expect(result.chargedAmountMinor, BigInt.from(375));
       expect(result.currency, 'ETB');
     },
   );
@@ -621,7 +621,7 @@ void main() {
       expect(result.purchasedCount, 4);
       expect(result.ticketIds, [200, 201, 202, 203]);
       expect(result.remainingCount, 0);
-      expect(result.chargedAmountMinor, 40000);
+      expect(result.chargedAmountMinor, BigInt.from(40000));
       expect(repo.ownedTickets, hasLength(4));
       expect(controller.state.allTickets, hasLength(4));
       expect(repo.purchaseKeys, hasLength(1));
@@ -697,13 +697,13 @@ void main() {
 
       final result = await controller.purchaseTickets(
         2,
-        expectedTicketPrice: 12.5,
+        expectedTicketPrice: '12.50',
         expectedCurrency: 'ETB',
       );
       expect(result.purchasedCount, 0);
       expect(result.ticketIds, isEmpty);
       expect(result.remainingCount, 2);
-      expect(result.chargedAmountMinor, 0);
+      expect(result.chargedAmountMinor, BigInt.zero);
       expect(result.error?.outcomeUnknown, true);
       expect(controller.state.purchaseOutcomeUncertain, true);
       expect(repo.purchaseKeys, hasLength(1));
@@ -721,12 +721,12 @@ void main() {
       expect(resolved.error, isNull);
       expect(resolved.purchasedCount, 2);
       expect(resolved.ticketIds, [200, 201]);
-      expect(resolved.chargedAmountMinor, 20000);
+      expect(resolved.chargedAmountMinor, BigInt.from(20000));
       expect(repo.purchaseKeys, hasLength(2));
       expect(repo.purchaseKeys[1], repo.purchaseKeys.first);
       expect(repo.purchaseQuotes, [
-        (price: 12.5, currency: 'ETB'),
-        (price: 12.5, currency: 'ETB'),
+        (price: '12.50', currency: 'ETB'),
+        (price: '12.50', currency: 'ETB'),
       ]);
       expect(repo.ownedTickets, hasLength(2));
       expect(repo.bulkPurchaseResponses, hasLength(1));
@@ -836,10 +836,10 @@ class _FakeRepo implements LiveGameRepository {
   int? purchaseErrorOnCall;
   bool commitBeforeUncertainError = false;
   int? returnedTicketCount;
-  int? authoritativeChargeMinor;
+  BigInt? authoritativeChargeMinor;
   int _purchaseCalls = 0;
   final List<String> purchaseKeys = [];
-  final List<({num? price, String? currency})> purchaseQuotes = [];
+  final List<({String? price, String? currency})> purchaseQuotes = [];
   final List<TicketResponse> ownedTickets = [];
   final Map<String, TicketPurchaseResponse> purchaseResponses = {};
   final Map<String, TicketBulkPurchaseResponse> bulkPurchaseResponses = {};
@@ -925,7 +925,7 @@ class _FakeRepo implements LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async {
     purchaseQuotes.add((
@@ -962,7 +962,7 @@ class _FakeRepo implements LiveGameRepository {
     int sessionId,
     int count,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async {
     purchaseQuotes.add((
@@ -1013,7 +1013,7 @@ class _FakeRepo implements LiveGameRepository {
     int count,
     String idempotencyKey, {
     String strategy = 'auto',
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) => purchaseTickets(
     sessionId,

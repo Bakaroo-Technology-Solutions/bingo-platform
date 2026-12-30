@@ -37,7 +37,7 @@ class DashboardAnalyticsServiceTest {
         assertEquals("2026-12-16", seven.daily().getLast().date().toString());
         assertEquals(0L, seven.participatingPlayersToday());
         assertEquals(9L, seven.activePlayerAccounts());
-        assertTrue(sql.getValue().contains("user_roles"));
+        assertTrue(sql.getValue().contains("identity_type='PLAYER'"));
 
         assertEquals(90, service.at(90, Instant.parse("2026-12-15T21:30:00Z")).daily().size());
         assertEquals(30, service.at(30, Instant.parse("2026-12-15T21:30:00Z")).daily().size());

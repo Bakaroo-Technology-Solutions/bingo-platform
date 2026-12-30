@@ -44,11 +44,12 @@ class GatewayApiTest {
         normalizedReference = "SYNTHETIC123456",
         amount = "25.00",
         currency = "ETB",
-        providerTimestampUtc = null,
+        providerTimestampUtc = 1_700_000_000_000L,
         smsReceivedTimestampUtc = 1_700_000_000_000L,
         payerPhoneNumber = "+251911223344",
         assignmentVersion = 3,
         deviceSubscriptionId = 7L,
+        deviceCapturedAtUtc = 1_700_000_002_000L,
     )
 
     @Test
@@ -82,6 +83,9 @@ class GatewayApiTest {
         assertEquals("+251911223344", uploadedEvent.getString("payerPhoneNumber"))
         assertEquals(3, uploadedEvent.getInt("assignmentVersion"))
         assertEquals(7L, uploadedEvent.getLong("deviceSubscriptionId"))
+        assertEquals("2023-11-14T22:13:20Z", uploadedEvent.getString("providerTransactionTimestamp"))
+        assertEquals("2023-11-14T22:13:20Z", uploadedEvent.getString("smsReceivedTimestamp"))
+        assertEquals("2023-11-14T22:13:22Z", uploadedEvent.getString("deviceCapturedTimestamp"))
         val expectedBodyHash = MessageDigest.getInstance("SHA-256").digest(body.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         val canonical = String(signedPayload.get().second, StandardCharsets.UTF_8)

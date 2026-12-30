@@ -56,7 +56,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/payment-gateway")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminPaymentGatewayController {
     @Value("${app.business-timezone:Africa/Addis_Ababa}")
     private String businessTimezone = "Africa/Addis_Ababa";
@@ -94,31 +94,36 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/provider-settings")
+    @PreAuthorize("hasAuthority('GATEWAY_PROVIDER_VIEW')")
     public PaymentGatewayProviderSettingsResponse providerSettings() {
         return providerSettings.get();
     }
 
     @GetMapping("/providers")
+    @PreAuthorize("hasAuthority('GATEWAY_PROVIDER_VIEW')")
     public List<PaymentGatewayProviderCatalogEntry> providers() {
         return providerCatalog.list();
     }
 
     @GetMapping("/providers/{providerCode}")
+    @PreAuthorize("hasAuthority('GATEWAY_PROVIDER_VIEW')")
     public PaymentGatewayProviderCatalogEntry provider(@PathVariable String providerCode) {
         return providerCatalog.get(providerCode);
     }
 
     @PostMapping("/provider-settings")
+    @PreAuthorize("hasAuthority('GATEWAY_PROVIDER_MANAGE')")
     public PaymentGatewayProviderSettingsResponse updateProviderSettings(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PaymentGatewayProviderSettingsRequest request) {
         return providerSettings.update(principal, request);
     }
 
-    @GetMapping("/health-settings")
+    @GetMapping("/health-settings") @PreAuthorize("hasAuthority('GATEWAY_DEVICE_MANAGE')")
     public PaymentGatewayHealthSettingsResponse healthSettings() { return healthSettings.get(); }
 
     @PostMapping("/health-settings")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_MANAGE')")
     public PaymentGatewayHealthSettingsResponse updateHealthSettings(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PaymentGatewayHealthSettingsRequest request) {
@@ -126,6 +131,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/enrollments")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_ENROLL')")
     public PaymentGatewayInvitationResponse createInvitation(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 200) String idempotencyKey,
@@ -134,6 +140,7 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/enrollments/recovery")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_ENROLL')")
     public PaymentGatewayInvitationRecoveryResponse recoverInvitation(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 200) String idempotencyKey) {
@@ -141,6 +148,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/enrollments/{invitationIdentifier}/replace")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_ENROLL')")
     public PaymentGatewayInvitationResponse replaceInvitation(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String invitationIdentifier,
@@ -149,11 +157,13 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/devices")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_VIEW')")
     public List<PaymentGatewayDeviceResponse> devices() {
         return service.listDevices();
     }
 
     @GetMapping("/devices/{deviceIdentifier}")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_VIEW')")
     public PaymentGatewayDeviceDetailsResponse deviceDetails(@PathVariable String deviceIdentifier) {
         PaymentGatewayDeviceResponse device = service.getDevice(deviceIdentifier);
         return new PaymentGatewayDeviceDetailsResponse(
@@ -163,16 +173,19 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/exceptions")
+    @PreAuthorize("hasAuthority('GATEWAY_EXCEPTION_REVIEW')")
     public List<PaymentGatewayReviewCaseResponse> openExceptions() {
         return exceptionReviewService.listOpenCases();
     }
 
     @GetMapping("/overview")
+    @PreAuthorize("hasAuthority('GATEWAY_PAYMENT_VIEW')")
     public PaymentGatewayOverviewResponse overview() {
         return queryService.overview();
     }
 
     @GetMapping("/events")
+    @PreAuthorize("hasAuthority('GATEWAY_PAYMENT_VIEW')")
     public PageResponse<PaymentGatewayEventResponse> events(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String provider,
@@ -196,11 +209,13 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/devices/{deviceIdentifier}/audit")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_VIEW')")
     public List<PaymentGatewayDeviceAuditResponse> deviceAudit(@PathVariable String deviceIdentifier) {
         return queryService.deviceAudit(deviceIdentifier);
     }
 
     @PostMapping("/exceptions/{caseType}/{caseId}/resolve")
+    @PreAuthorize("hasAuthority('GATEWAY_EXCEPTION_REVIEW')")
     public void resolveException(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String caseType, @PathVariable long caseId,
             @Valid @RequestBody PaymentGatewayExceptionActionRequest request) {
@@ -208,12 +223,14 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/events/{paymentEventId}/retry-matching")
+    @PreAuthorize("hasAuthority('GATEWAY_EXCEPTION_REVIEW')")
     public void retryMatching(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable long paymentEventId) {
         queryService.retryMatching(principal, paymentEventId);
     }
 
     @GetMapping("/reconciliation/runs")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_VIEW')")
     public List<PaymentGatewayProcessingRunResponse> reconciliationRuns(
             @RequestParam(required = false) String processKey,
             @RequestParam(defaultValue = "20") int limit) {
@@ -221,12 +238,14 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/reconciliation/run")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_MANAGE')")
     public PaymentGatewayProcessingRunResponse runMatchingReconciliation(
             @AuthenticationPrincipal BingoUserPrincipal principal) {
         return reconciliation.runManualMatching(principal.getUser());
     }
 
     @GetMapping("/reconciliation/daily-report")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_VIEW')")
     public PaymentGatewayDailyReconciliationResponse dailyReconciliation(
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) String reportTimezone) {
@@ -237,6 +256,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/reconciliation/daily-report/run")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_MANAGE')")
     public PaymentGatewayProcessingRunResponse runDailyReconciliation(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestParam(required = false) LocalDate date) {
@@ -245,6 +265,7 @@ public class AdminPaymentGatewayController {
     }
 
     @GetMapping("/reconciliation/alerts")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_VIEW')")
     public List<PaymentGatewayOperationalAlertResponse> reconciliationAlerts(
             @RequestParam(defaultValue = "OPEN") String status,
             @RequestParam(defaultValue = "100") int limit) {
@@ -252,6 +273,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/provider-reports/import")
+    @PreAuthorize("hasAuthority('GATEWAY_RECONCILIATION_MANAGE')")
     public ResponseEntity<PaymentGatewayProviderReportImportResponse> importProviderReport(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -262,6 +284,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/devices/{deviceIdentifier}/suspend")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_MANAGE')")
     public void suspend(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String deviceIdentifier,
             @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {
@@ -269,6 +292,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/devices/{deviceIdentifier}/activate")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_MANAGE')")
     public void activate(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String deviceIdentifier,
             @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {
@@ -276,6 +300,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/devices/{deviceIdentifier}/assignment")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_MANAGE')")
     public void updateAssignment(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String deviceIdentifier,
             @Valid @RequestBody PaymentGatewayAssignmentRequest request) {
@@ -283,6 +308,7 @@ public class AdminPaymentGatewayController {
     }
 
     @PostMapping("/devices/{deviceIdentifier}/revoke")
+    @PreAuthorize("hasAuthority('GATEWAY_DEVICE_REVOKE')")
     public void revoke(@AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable String deviceIdentifier,
             @Valid @RequestBody PaymentGatewayDeviceStatusRequest request) {

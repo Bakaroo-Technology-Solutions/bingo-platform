@@ -31,17 +31,20 @@ import java.util.concurrent.TimeUnit;
 class A00FlywayUpgradeRecoveryIntegrationTest extends MySqlIntegrationTest {
 
     @AfterAll
-    static void leaveOnlyTheGuardedDisposableSchemaClean() {
+    static void restoreTheGuardedDisposableSchemaForTheRemainingTests() {
         TestDatabase testDatabase = requireIsolatedTestDatabase();
-        Flyway.configure()
+        Flyway flyway = Flyway.configure()
+                .callbacks(new V59MigrationSafetyCallback())
                 .dataSource(new DriverManagerDataSource(
                         testDatabase.url(), testDatabase.username(), testDatabase.password()))
                 .locations("classpath:db/migration/common", "classpath:db/migration/test")
                 .defaultSchema(DATABASE)
                 .schemas(DATABASE)
                 .cleanDisabled(false)
-                .load()
-                .clean();
+                .load();
+        flyway.clean();
+        flyway.migrate();
+        flyway.validate();
     }
 
     @Test

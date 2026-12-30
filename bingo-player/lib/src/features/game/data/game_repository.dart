@@ -31,14 +31,14 @@ abstract class LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   });
   Future<TicketBulkPurchaseResponse> purchaseTickets(
     int sessionId,
     int count,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   });
 
@@ -47,7 +47,7 @@ abstract class LiveGameRepository {
     int count,
     String idempotencyKey, {
     String strategy = 'auto',
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async => purchaseTickets(
     sessionId,
@@ -88,7 +88,7 @@ class GameRepository implements LiveGameRepository {
   Future<TicketPurchaseResponse> purchaseTicket(
     int sessionId,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) {
     return _api.purchaseTicket(
@@ -104,7 +104,7 @@ class GameRepository implements LiveGameRepository {
     int sessionId,
     int count,
     String idempotencyKey, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) {
     return _api.purchaseTickets(
@@ -122,7 +122,7 @@ class GameRepository implements LiveGameRepository {
     int count,
     String idempotencyKey, {
     String strategy = 'auto',
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) => _api.purchaseTickets(
     sessionId,

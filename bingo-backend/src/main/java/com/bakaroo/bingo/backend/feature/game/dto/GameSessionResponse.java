@@ -30,6 +30,7 @@ public record GameSessionResponse(
         long drawCount,
         Instant createdAt,
         Instant updatedAt,
+        List<BingoPrizeConfig> actualPrizePools,
         Integer minimumHouseMarginBps,
         Long claimWindowSeconds,
         boolean payoutsEnabled,

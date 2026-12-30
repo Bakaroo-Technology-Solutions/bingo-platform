@@ -3,26 +3,32 @@ import 'package:bingo_player/src/features/wallet/domain/wallet_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('round-trips the original request and idempotency key per player', () async {
-    final storage = _MemoryPendingWithdrawalStorage();
-    const request = WithdrawalRequest(
-      amount: 25.50,
-      currency: 'ETB',
-      destinationType: 'BANK',
-      accountName: 'Player Name',
-      bankName: 'Fixture Bank',
-      accountNumber: '00123456',
-    );
-    const pending = PendingWithdrawal(request: request, idempotencyKey: 'withdraw-key');
+  test(
+    'round-trips the original request and idempotency key per player',
+    () async {
+      final storage = _MemoryPendingWithdrawalStorage();
+      const request = WithdrawalRequest(
+        amount: '25.50',
+        currency: 'ETB',
+        destinationType: 'BANK',
+        accountName: 'Player Name',
+        bankName: 'Fixture Bank',
+        accountNumber: '00123456',
+      );
+      const pending = PendingWithdrawal(
+        request: request,
+        idempotencyKey: 'withdraw-key',
+      );
 
-    await storage.write(7, pending);
+      await storage.write(7, pending);
 
-    expect((await storage.read(7))?.idempotencyKey, 'withdraw-key');
-    expect((await storage.read(7))?.request.toJson(), request.toJson());
-    expect(await storage.read(8), isNull);
-    await storage.clear(7);
-    expect(await storage.read(7), isNull);
-  });
+      expect((await storage.read(7))?.idempotencyKey, 'withdraw-key');
+      expect((await storage.read(7))?.request.toJson(), request.toJson());
+      expect(await storage.read(8), isNull);
+      await storage.clear(7);
+      expect(await storage.read(7), isNull);
+    },
+  );
 }
 
 class _MemoryPendingWithdrawalStorage implements PendingWithdrawalStorage {

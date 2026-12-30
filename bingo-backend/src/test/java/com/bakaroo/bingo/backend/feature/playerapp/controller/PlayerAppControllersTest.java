@@ -67,6 +67,7 @@ class PlayerAppControllersTest {
         var sessionDurationRequest = new PlayerSessionDurationRequest(72);
         var announcementRequest = new PlayerAnnouncementRequest(
                 "Title", null, "Body", null, null, true, true, 3);
+        when(principal.hasPermission("ADMIN_PLAYER_APP_MANAGE")).thenReturn(true);
         when(service.getSettings()).thenReturn(settings);
         when(sessionDurationService.get()).thenReturn(sessionDuration);
         when(sessionDurationService.update(sessionDurationRequest, principal)).thenReturn(sessionDuration);
@@ -82,15 +83,15 @@ class PlayerAppControllersTest {
         assertEquals(settings, adminController.updateContent(settingsRequest, principal));
         assertEquals(sessionDuration, adminController.sessionDuration());
         assertEquals(sessionDuration, adminController.updateSessionDuration(sessionDurationRequest, principal));
-        assertEquals(List.of(announcement), adminController.messages());
+        assertEquals(List.of(announcement), adminController.messages(principal));
         assertEquals(List.of(announcement), adminController.banners());
         var file = new MockMultipartFile("file", "banner.png", "image/png", new byte[] {1, 2, 3});
         assertEquals(announcement, adminController.uploadBannerImage(4L, file, principal));
         assertEquals(announcement, adminController.createMessage(announcementRequest, principal));
         assertEquals(announcement, adminController.updateMessage(4L, announcementRequest, principal));
-        adminController.deleteMessage(4L);
+        adminController.deleteMessage(4L, principal);
 
-        verify(service).deleteAnnouncement(4L);
+        verify(service).deleteAnnouncement(4L, principal);
     }
 
     private static PlayerAppSettingsResponse settings() {

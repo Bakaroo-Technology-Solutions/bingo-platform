@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type PropsWithChildren } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,12 @@ import {
 import { ApiError } from "../../api/types";
 import { PlayerDetailPage } from "./PlayerDetailPage";
 
+const sessionState = vi.hoisted(() => ({
+  user: {
+    effectivePermissions: [] as string[],
+  },
+}));
+
 vi.mock("../../api/admin", () => ({
   submitWalletAdjustmentRequest: vi.fn(),
   reviewWalletAdjustmentRequest: vi.fn(),
@@ -26,6 +32,12 @@ vi.mock("../../api/admin", () => ({
   playerTickets: vi.fn(),
   playerWalletTransactions: vi.fn(),
   playerWinClaims: vi.fn(),
+}));
+
+vi.mock("../../api/session", () => ({
+  hasPermission: (user: { effectivePermissions?: string[] } | null | undefined, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+  useSession: () => sessionState,
 }));
 
 const submitWalletAdjustmentRequestMock = vi.mocked(submitWalletAdjustmentRequest);
@@ -40,7 +52,7 @@ const player = {
   displayName: "Player Six",
   normalizedPhone: "251911000006",
   email: "player6@example.test",
-  roles: ["PLAYER"],
+  roles: ["PLAYER"] as "PLAYER"[],
   status: "ACTIVE",
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-10-20T00:00:00Z",
@@ -72,6 +84,17 @@ describe("PlayerDetailPage", () => {
   afterEach(cleanup);
 
   beforeEach(() => {
+    sessionState.user.effectivePermissions = [
+      "FINANCE_WALLET_ADJUSTMENT_VIEW",
+      "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+      "FINANCE_WALLET_ADJUSTMENT_APPROVE",
+      "FINANCE_WALLET_ADJUSTMENT_REJECT",
+      "FINANCE_LEDGER_VIEW",
+      "FINANCE_DEPOSIT_VIEW",
+      "SUPPORT_TICKET_VIEW",
+      "GAME_TICKET_VIEW",
+      "GAME_CLAIM_REVIEW",
+    ];
     playerDetailMock.mockReset();
     submitWalletAdjustmentRequestMock.mockReset();
     reviewWalletAdjustmentRequestMock.mockReset();
@@ -107,12 +130,23 @@ describe("PlayerDetailPage", () => {
   });
 
   it("shows player contact, status, wallet balances, and activity totals", async () => {
+    const user = userEvent.setup();
     render(<PlayerDetailPage />, { wrapper: createWrapper });
 
-    expect(await screen.findByText("player6@example.test")).toBeInTheDocument();
-    expect(screen.getByText("125.00 ETB")).toBeInTheDocument();
-    expect(screen.getByText("20.00 ETB")).toBeInTheDocument();
-    expect(screen.getByText("19")).toBeInTheDocument();
+    expect(await screen.findByText("Player Six")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Account details" }));
+    const accountPanel = screen.getByRole("tabpanel", { name: "Account details" });
+    expect(within(accountPanel).getByText("player6@example.test")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Wallet & adjustments" }));
+    const walletPanel = screen.getByRole("tabpanel", { name: "Wallet & adjustments" });
+    expect(within(walletPanel).getByText("125.00 ETB")).toBeVisible();
+    expect(within(walletPanel).getByText("20.00 ETB")).toBeVisible();
+
+    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    const activityPanel = screen.getByRole("tabpanel", { name: "Activity" });
+    expect(within(activityPanel).getByText("19")).toBeVisible();
     expect(screen.getByText("Player Six")).toBeInTheDocument();
   });
 
@@ -244,7 +278,7 @@ describe("PlayerDetailPage", () => {
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
     await user.click(screen.getByRole("combobox", { name: "Direction" }));
     await user.click(await screen.findByRole("option", { name: "Debit" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "12.50");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "12.50");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Support correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-18");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -252,7 +286,7 @@ describe("PlayerDetailPage", () => {
 
     await waitFor(() =>
       expect(submitWalletAdjustmentRequestMock).toHaveBeenCalledWith(6, expect.objectContaining({
-        amount: -12.5,
+        amount: "-12.50",
         currency: "ETB",
         reason: "Support correction",
         supportingReference: "CASE-18",
@@ -261,12 +295,24 @@ describe("PlayerDetailPage", () => {
     expect(await screen.findByText(/wallet balance has not changed/i)).toBeInTheDocument();
   });
 
+  it("does not fetch or display wallet adjustment history without view permission", async () => {
+    sessionState.user.effectivePermissions = [
+      "FINANCE_WALLET_ADJUSTMENT_REQUEST",
+    ];
+    render(<PlayerDetailPage />, { wrapper: createWrapper });
+
+    expect(await screen.findByText("Player Six")).toBeInTheDocument();
+    expect(screen.queryByText("Wallet adjustment requests")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adjust wallet" })).toBeEnabled();
+    expect(walletAdjustmentHistoryMock).not.toHaveBeenCalled();
+  });
+
   it("submits a wallet credit request as a positive amount", async () => {
     const user = userEvent.setup();
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "25.75");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "25.75");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Approved correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-25");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -274,7 +320,7 @@ describe("PlayerDetailPage", () => {
 
     await waitFor(() =>
       expect(submitWalletAdjustmentRequestMock).toHaveBeenCalledWith(6, expect.objectContaining({
-        amount: 25.75,
+        amount: "25.75",
         currency: "ETB",
         reason: "Approved correction",
         supportingReference: "CASE-25",
@@ -311,6 +357,8 @@ describe("PlayerDetailPage", () => {
     >);
     render(<PlayerDetailPage />, { wrapper: createWrapper });
 
+    await screen.findByText("Player Six");
+    await user.click(screen.getByRole("tab", { name: "Wallet & adjustments" }));
     expect(await screen.findByText("Reason: Correction")).toBeInTheDocument();
     expect(screen.getByText("Supporting reference: CASE-71")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Approve request" }));
@@ -330,12 +378,12 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "0");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "0");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Invalid adjustment");
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
 
-    await user.clear(screen.getByRole("spinbutton", { name: "Amount" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "4");
+    await user.clear(screen.getByRole("textbox", { name: "Amount" }));
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "4");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-4");
     await user.click(screen.getByRole("button", { name: "Review" }));
     await user.click(await screen.findByRole("button", { name: "Submit request" }));
@@ -351,7 +399,7 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "5");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "5");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Pending adjustment");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-5");
     await user.click(screen.getByRole("button", { name: "Review" }));
@@ -372,7 +420,7 @@ describe("PlayerDetailPage", () => {
     render(<PlayerDetailPage />, { wrapper: createWrapper });
     await screen.findByText("Player Six");
     await user.click(screen.getByRole("button", { name: "Adjust wallet" }));
-    await user.type(screen.getByRole("spinbutton", { name: "Amount" }), "5");
+    await user.type(screen.getByRole("textbox", { name: "Amount" }), "5");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Retry correction");
     await user.type(screen.getByRole("textbox", { name: "Reference" }), "CASE-90");
     await user.click(screen.getByRole("button", { name: "Review" }));

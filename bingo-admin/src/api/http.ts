@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { clearSession, readSession } from './session';
+import { preferExactMoneyFields } from './exactMoney';
+import { clearSession, readSession, requestPermissionRefresh } from './session';
 import { parseApiError } from './types';
 
 function getApiBaseUrl(): string {
@@ -38,7 +39,10 @@ http.interceptors.request.use((config) => {
 });
 
 http.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = preferExactMoneyFields(response.data);
+    return response;
+  },
   (error) => {
     const requestUrl = String(error?.config?.url ?? "");
     const isPasswordVerificationFailure = requestUrl.endsWith('/api/v1/admin/me/password');
@@ -56,12 +60,21 @@ http.interceptors.response.use(
       isCurrentSessionRequest
     ) {
       clearSession({ expired: true });
+    } else if (
+      error?.response?.status === 403 &&
+      isCurrentSessionRequest &&
+      !requestUrl.endsWith('/api/v1/auth/me')
+    ) {
+      requestPermissionRefresh();
     }
     return Promise.reject(parseApiError(error));
   },
 );
 
 publicHttp.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = preferExactMoneyFields(response.data);
+    return response;
+  },
   (error) => Promise.reject(parseApiError(error)),
 );

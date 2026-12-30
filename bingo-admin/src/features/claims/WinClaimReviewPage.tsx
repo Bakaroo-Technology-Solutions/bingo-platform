@@ -46,7 +46,7 @@ import { StatusState } from "../../components/StatusState";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import {
   EntitlementReferenceDialog,
   type EntitlementReference,
@@ -96,7 +96,6 @@ function formatDate(value: string | null | undefined, unavailable: string) {
 export function WinClaimReviewPage() {
   const { t } = useTranslation();
   const authSession = useSession();
-  const isAdmin = authSession?.user.roles.includes("ADMIN") ?? false;
   const formatCurrency = useAdminCurrencyFormatter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -138,11 +137,12 @@ export function WinClaimReviewPage() {
     sessionQuery.isSuccess && ticketQuery.isSuccess && drawsQuery.isSuccess;
   const canApprove =
     detailsReady &&
+    hasPermission(authSession?.user, "GAME_CLAIM_APPROVE") &&
     claim?.status === "PENDING_REVIEW" &&
     claim.serverValidationPassed &&
     claim.prizeCreditEnabled;
   const canReject =
-    isAdmin &&
+    hasPermission(authSession?.user, "GAME_CLAIM_REJECT") &&
     detailsReady &&
     (claim?.status === "PENDING_REVIEW" ||
       claim?.status === "FAILED_SERVER_VALIDATION");
@@ -302,6 +302,11 @@ export function WinClaimReviewPage() {
                 <ReviewField label={t("Player")}>
                   {claim.claimantDisplayName ?? unavailable} (#{claim.claimantId})
                 </ReviewField>
+                <ReviewField label={t("Claim source")}>
+                  {claim.playerInitiated
+                    ? t("Player initiated")
+                    : t("Automatically submitted by the system")}
+                </ReviewField>
                 <ReviewField label={t("Phone")}>
                   {claim.claimantPhoneNumber ?? unavailable}
                 </ReviewField>
@@ -311,8 +316,16 @@ export function WinClaimReviewPage() {
                 <ReviewField label={t("Claimed pattern")}>
                   {translateAdminValue(claim.claimedPattern, t)}
                 </ReviewField>
+                {claim.prizeAmount != null ? (
+                  <ReviewField label={t("Claim payout")}>
+                    {formatCurrency(claim.prizeAmount, claim.prizeCurrency ?? session?.currency ?? "ETB")}
+                  </ReviewField>
+                ) : null}
                 <ReviewField label={t("Draw sequence at claim")}>
                   {claim.drawSequenceSnapshot}
+                </ReviewField>
+                <ReviewField label={t("Winning draw sequence")}>
+                  {claim.winningDrawSequence ?? unavailable}
                 </ReviewField>
                 <ReviewField label={t("Server validation")}>
                   <Chip
@@ -383,6 +396,19 @@ export function WinClaimReviewPage() {
                     ))}
                     {session.configuredPrizes.length === 0 ? (
                       <Typography variant="body2" color="text.secondary">{t("No prizes configured.")}</Typography>
+                    ) : null}
+                  </Stack>
+                  <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
+                    {t("Calculated prize pools")}
+                  </Typography>
+                  <Stack spacing={0.5}>
+                    {(session.actualPrizePools ?? []).map((prize, index) => (
+                      <Typography key={`${prize.prizeType}-${index}`} variant="body2">
+                        {translateAdminValue(prize.prizeType, t)} — {formatCurrency(prize.amount, session.currency)}
+                      </Typography>
+                    ))}
+                    {(session.actualPrizePools ?? []).length === 0 ? (
+                      <Typography variant="body2" color="text.secondary">{t("Not available")}</Typography>
                     ) : null}
                   </Stack>
                   {session.funding ? (
@@ -516,7 +542,7 @@ export function WinClaimReviewPage() {
         ) : null}
 
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="flex-end">
-          {isAdmin ? (
+          {hasPermission(authSession?.user, "GAME_CLAIM_REJECT") ? (
             <Button
               color="error"
               variant="outlined"

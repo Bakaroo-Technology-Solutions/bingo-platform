@@ -33,9 +33,24 @@ import {
 } from "../../api/admin";
 import type { ReceivingAccountCreateRequest, ReceivingAccountManagementResponse } from "../../api/admin";
 import { getUserFacingErrorMessage } from "../../api/types";
+import { hasPermission, useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 
 const accountsPath = "/payment-gateways/receiving-accounts";
+const accountTypeOptions = ["Merchant", "Business", "Personal"] as const;
+const otherAuditReason = "OTHER";
+const createAuditReasonOptions = [
+  "Initial account setup",
+  "Add backup receiving account",
+  "Replace existing receiving account",
+  "Compliance or security requirement",
+] as const;
+const updateAuditReasonOptions = [
+  "Routine account maintenance",
+  "Operational change",
+  "Correct account information",
+  "Compliance or security requirement",
+] as const;
 
 function formatDate(value: string | null, unavailable: string): string {
   if (!value) return unavailable;
@@ -74,6 +89,8 @@ function AccountSummary({ account }: { account: ReceivingAccountManagementRespon
 
 export function ReceivingAccountsPage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageAccounts = hasPermission(session?.user, "GATEWAY_RECEIVING_ACCOUNT_MANAGE");
   const accounts = useQuery({ queryKey: ["managed-receiving-accounts"], queryFn: managedReceivingAccounts });
 
   return (
@@ -81,7 +98,9 @@ export function ReceivingAccountsPage() {
       <AdminPageHeader
         title={t("Receiving Accounts")}
         description={t("Manage provider accounts used for player deposits and authorized gateway devices. Account identifiers are encrypted and shown masked.")}
-        actions={<Button component={RouterLink} to={`${accountsPath}/new`} variant="contained">{t("Add receiving account")}</Button>}
+        actions={canManageAccounts
+          ? <Button component={RouterLink} to={`${accountsPath}/new`} variant="contained">{t("Add receiving account")}</Button>
+          : undefined}
         refresh={{ isFetching: accounts.isFetching, onRefresh: () => accounts.refetch(), error: accounts.error, failed: accounts.isError }}
       />
       {accounts.isPending ? <Stack direction="row" spacing={1} alignItems="center" role="status">
@@ -132,6 +151,8 @@ export function ReceivingAccountsPage() {
 
 export function ReceivingAccountCreatePage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canActivateAccount = hasPermission(session?.user, "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const providers = useQuery({ queryKey: ["payment-gateway-providers"], queryFn: paymentGatewayProviders });
@@ -140,19 +161,24 @@ export function ReceivingAccountCreatePage() {
   );
   const [providerCode, setProviderCode] = useState("");
   const selectedProvider = operationalProviders.find((provider) => provider.providerCode === providerCode);
-  const [accountType, setAccountType] = useState("");
+  const [accountTypeOption, setAccountTypeOption] = useState("");
+  const [customAccountType, setCustomAccountType] = useState("");
+  const accountType = accountTypeOption === "OTHER" ? customAccountType : accountTypeOption;
   const [accountHolderName, setAccountHolderName] = useState("");
   const [accountIdentifier, setAccountIdentifier] = useState("");
   const [currency, setCurrency] = useState("");
   const [internalDescription, setInternalDescription] = useState("");
-  const [playerDepositsEnabled, setPlayerDepositsEnabled] = useState(true);
+  const [playerDepositsEnabled, setPlayerDepositsEnabled] = useState(canActivateAccount);
   const [gatewayAssignmentEnabled, setGatewayAssignmentEnabled] = useState(false);
-  const [reason, setReason] = useState("");
+  const [reasonOption, setReasonOption] = useState("");
+  const [customReason, setCustomReason] = useState("");
+  const reason = reasonOption === otherAuditReason ? customReason : reasonOption;
   const normalizedIdentifier = accountIdentifier.trim().replace(/[ -]/g, "");
   const accountIdentifierIsValid = providerCode === "TELEBIRR"
     ? /^\+?\d{9,15}$/.test(normalizedIdentifier)
     : /^[A-Za-z0-9+()./]{4,120}$/.test(normalizedIdentifier);
-  const accountTypeIsValid = !accountType.trim() || /^[A-Za-z0-9_-]{1,32}$/.test(accountType.trim());
+  const accountTypeIsValid = accountTypeOption !== "OTHER"
+    || /^[A-Za-z0-9_-]{1,32}$/.test(customAccountType.trim());
   const reasonIsValid = reason.trim().length >= 3;
   const create = useMutation({
     mutationFn: createReceivingAccount,
@@ -166,7 +192,7 @@ export function ReceivingAccountCreatePage() {
     setProviderCode(value);
     const provider = operationalProviders.find((entry) => entry.providerCode === value);
     setCurrency(provider?.supportedCurrencies[0] ?? "");
-    setGatewayAssignmentEnabled(Boolean(provider?.gatewayEnrollmentSupported));
+    setGatewayAssignmentEnabled(canActivateAccount && Boolean(provider?.gatewayEnrollmentSupported));
   };
 
   const submit = () => {
@@ -179,9 +205,9 @@ export function ReceivingAccountCreatePage() {
       accountIdentifier: accountIdentifier.trim(),
       currency,
       ...(internalDescription.trim() ? { internalDescription: internalDescription.trim() } : {}),
-      active: true,
-      playerDepositsEnabled,
-      gatewayAssignmentEnabled,
+      active: canActivateAccount,
+      playerDepositsEnabled: canActivateAccount && playerDepositsEnabled,
+      gatewayAssignmentEnabled: canActivateAccount && gatewayAssignmentEnabled,
       reason: reason.trim(),
     };
     create.mutate(request);
@@ -195,6 +221,9 @@ export function ReceivingAccountCreatePage() {
         actions={<Button component={RouterLink} to={accountsPath} variant="outlined">{t("Back to receiving accounts")}</Button>}
       />
       {providers.isError ? <Alert severity="error">{getUserFacingErrorMessage(providers.error) ?? t("Unable to load payment providers.")}</Alert> : null}
+      {!canActivateAccount ? <Alert severity="info">
+        {t("This account will be created inactive. A separately authorized staff member must enable deposits or gateway assignment.")}
+      </Alert> : null}
       {providers.data && operationalProviders.length === 0 ? <Alert severity="warning">
         {t("No provider currently has an operational deposit integration. Accounts for unverified providers cannot be created or enabled.")}
       </Alert> : null}
@@ -211,10 +240,22 @@ export function ReceivingAccountCreatePage() {
             {selectedProvider ? <Alert severity="info">
               {t("Enabled capabilities")}: {selectedProvider.supportedCurrencies.join(", ")}
             </Alert> : null}
-            <TextField label={t("Account type")} value={accountType} onChange={(event) => setAccountType(event.target.value)}
-              inputProps={{ maxLength: 32, pattern: "[A-Za-z0-9_-]*" }}
+            <TextField select label={t("Account type")} value={accountTypeOption}
+              onChange={(event) => {
+                setAccountTypeOption(event.target.value);
+                if (event.target.value !== "OTHER") setCustomAccountType("");
+              }}>
+              <MenuItem value="">{t("Select an account type (optional)")}</MenuItem>
+              {accountTypeOptions.map((option) => <MenuItem key={option} value={option}>{t(option)}</MenuItem>)}
+              <MenuItem value="OTHER">{t("Other (enter manually)")}</MenuItem>
+            </TextField>
+            {accountTypeOption === "OTHER" ? <TextField required label={t("Custom account type")}
+              value={customAccountType} onChange={(event) => setCustomAccountType(event.target.value)}
+              inputProps={{ maxLength: 32, pattern: "[A-Za-z0-9_-]+" }}
               error={!accountTypeIsValid}
-              helperText={!accountTypeIsValid ? t("Use up to 32 letters, numbers, underscores or hyphens.") : undefined} />
+              helperText={!accountTypeIsValid
+                ? t("Use up to 32 letters, numbers, underscores or hyphens.")
+                : undefined} /> : null}
             <TextField required label={t("Account holder name")} value={accountHolderName}
               onChange={(event) => setAccountHolderName(event.target.value)} inputProps={{ maxLength: 120 }} />
             <TextField required label={t("Account identifier")} value={accountIdentifier}
@@ -230,13 +271,24 @@ export function ReceivingAccountCreatePage() {
             <TextField label={t("Internal description")} value={internalDescription}
               onChange={(event) => setInternalDescription(event.target.value)} multiline minRows={2} inputProps={{ maxLength: 500 }} />
             <FormControlLabel control={<Switch checked={playerDepositsEnabled}
-              onChange={(event) => setPlayerDepositsEnabled(event.target.checked)} />} label={t("Enable player deposits")} />
+              onChange={(event) => setPlayerDepositsEnabled(event.target.checked)}
+              disabled={!canActivateAccount} />} label={t("Enable player deposits")} />
             <FormControlLabel control={<Switch checked={gatewayAssignmentEnabled}
               onChange={(event) => setGatewayAssignmentEnabled(event.target.checked)}
-              disabled={!selectedProvider?.gatewayEnrollmentSupported} />} label={t("Allow gateway assignment")} />
-            <TextField required label={t("Audit reason")} value={reason} onChange={(event) => setReason(event.target.value)}
-              multiline minRows={2} inputProps={{ maxLength: 500 }}
-              error={Boolean(reason) && !reasonIsValid} />
+              disabled={!canActivateAccount || !selectedProvider?.gatewayEnrollmentSupported} />} label={t("Allow gateway assignment")} />
+            <TextField select required label={t("Audit reason")} value={reasonOption}
+              onChange={(event) => {
+                setReasonOption(event.target.value);
+                if (event.target.value !== otherAuditReason) setCustomReason("");
+              }}>
+              <MenuItem value="">{t("Select an audit reason")}</MenuItem>
+              {createAuditReasonOptions.map((option) => <MenuItem key={option} value={option}>{t(option)}</MenuItem>)}
+              <MenuItem value={otherAuditReason}>{t("Other (enter manually)")}</MenuItem>
+            </TextField>
+            {reasonOption === otherAuditReason ? <TextField required label={t("Custom audit reason")} value={customReason}
+              onChange={(event) => setCustomReason(event.target.value)} multiline minRows={2}
+              inputProps={{ maxLength: 500 }} error={!reasonIsValid}
+              helperText={!reasonIsValid ? t("Please enter at least 3 characters.") : undefined} /> : null}
             <Stack direction="row" spacing={1}>
               <Button variant="contained" onClick={submit} disabled={!selectedProvider || !accountHolderName.trim()
                 || accountHolderName.trim().length > 120 || !accountIdentifierIsValid || !accountTypeIsValid
@@ -254,6 +306,9 @@ export function ReceivingAccountCreatePage() {
 
 export function ReceivingAccountDetailsPage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canManageAccount = hasPermission(session?.user, "GATEWAY_RECEIVING_ACCOUNT_MANAGE");
+  const canActivateAccount = hasPermission(session?.user, "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE");
   const { accountId: accountIdParam } = useParams();
   const accountId = Number(accountIdParam);
   const queryClient = useQueryClient();
@@ -272,7 +327,9 @@ export function ReceivingAccountDetailsPage() {
   const [active, setActive] = useState<boolean | null>(null);
   const [playerDepositsEnabled, setPlayerDepositsEnabled] = useState<boolean | null>(null);
   const [gatewayAssignmentEnabled, setGatewayAssignmentEnabled] = useState<boolean | null>(null);
-  const [reason, setReason] = useState("");
+  const [reasonOption, setReasonOption] = useState("");
+  const [customReason, setCustomReason] = useState("");
+  const reason = reasonOption === otherAuditReason ? customReason : reasonOption;
   const update = useMutation({
     mutationFn: () => {
       if (!account.data) throw new Error("Receiving account has not loaded.");
@@ -290,7 +347,8 @@ export function ReceivingAccountDetailsPage() {
       setActive(updatedAccount.active);
       setPlayerDepositsEnabled(updatedAccount.playerDepositsEnabled);
       setGatewayAssignmentEnabled(updatedAccount.gatewayAssignmentEnabled);
-      setReason("");
+      setReasonOption("");
+      setCustomReason("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["managed-receiving-accounts"] }),
         queryClient.invalidateQueries({ queryKey: ["managed-receiving-account", accountId] }),
@@ -344,7 +402,8 @@ export function ReceivingAccountDetailsPage() {
           <Stack spacing={1.5}>
             <Typography variant="h6">{t("Account configuration")}</Typography>
             <TextField label={t("Internal description")} value={internalDescription ?? current.internalDescription ?? ""}
-              onChange={(event) => setInternalDescription(event.target.value)} multiline minRows={2} inputProps={{ maxLength: 500 }} />
+              onChange={(event) => setInternalDescription(event.target.value)} multiline minRows={2}
+              disabled={!canManageAccount} inputProps={{ maxLength: 500 }} />
             <FormControlLabel control={<Switch checked={active ?? current.active}
               onChange={(event) => {
                 setActive(event.target.checked);
@@ -352,17 +411,33 @@ export function ReceivingAccountDetailsPage() {
                   setPlayerDepositsEnabled(false);
                   setGatewayAssignmentEnabled(false);
                 }
-              }} />} label={t("Account active")} />
+              }} disabled={!canManageAccount || (!canActivateAccount && !(active ?? current.active))} />}
+              label={t("Account active")} />
             <FormControlLabel control={<Switch checked={playerDepositsEnabled ?? current.playerDepositsEnabled}
-              onChange={(event) => setPlayerDepositsEnabled(event.target.checked)} />} label={t("Enable player deposits")} />
+              onChange={(event) => setPlayerDepositsEnabled(event.target.checked)}
+              disabled={!canManageAccount || (!canActivateAccount && !(playerDepositsEnabled ?? current.playerDepositsEnabled))} />}
+              label={t("Enable player deposits")} />
             <FormControlLabel control={<Switch checked={gatewayAssignmentEnabled ?? current.gatewayAssignmentEnabled}
               onChange={(event) => setGatewayAssignmentEnabled(event.target.checked)
-              } disabled={!current.providerGatewayEnrollmentSupported} />} label={t("Allow gateway assignment")} />
-            <TextField required label={t("Audit reason")} value={reason} onChange={(event) => setReason(event.target.value)}
-              multiline minRows={2} inputProps={{ maxLength: 500 }}
-              error={Boolean(reason) && !reasonIsValid} />
+              } disabled={!canManageAccount || !current.providerGatewayEnrollmentSupported
+                || (!canActivateAccount && !(gatewayAssignmentEnabled ?? current.gatewayAssignmentEnabled))} />}
+              label={t("Allow gateway assignment")} />
+            <TextField select required label={t("Audit reason")} value={reasonOption}
+              onChange={(event) => {
+                setReasonOption(event.target.value);
+                if (event.target.value !== otherAuditReason) setCustomReason("");
+              }}>
+              <MenuItem value="">{t("Select an audit reason")}</MenuItem>
+              {updateAuditReasonOptions.map((option) => <MenuItem key={option} value={option}>{t(option)}</MenuItem>)}
+              <MenuItem value={otherAuditReason}>{t("Other (enter manually)")}</MenuItem>
+            </TextField>
+            {reasonOption === otherAuditReason ? <TextField required label={t("Custom audit reason")} value={customReason}
+              onChange={(event) => setCustomReason(event.target.value)} multiline minRows={2}
+              inputProps={{ maxLength: 500 }} error={!reasonIsValid}
+              helperText={!reasonIsValid ? t("Please enter at least 3 characters.") : undefined} /> : null}
             {update.isError ? <Alert severity="error">{getUserFacingErrorMessage(update.error) ?? t("Unable to update receiving account.")}</Alert> : null}
-            <Button variant="contained" onClick={save} disabled={!dirty || !reasonIsValid || update.isPending} sx={{ alignSelf: "flex-start" }}>
+            <Button variant="contained" onClick={save}
+              disabled={!canManageAccount || !dirty || !reasonIsValid || update.isPending} sx={{ alignSelf: "flex-start" }}>
               {update.isPending ? t("Saving...") : t("Save changes")}
             </Button>
           </Stack>

@@ -1,5 +1,7 @@
 package com.bakaroo.bingo.backend.feature.game.websocket;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
@@ -32,8 +34,8 @@ class GameWebSocketRevocationChannelInterceptorTest {
         userDetailsService = org.mockito.Mockito.mock(BingoUserDetailsService.class);
         jwtChannelInterceptor = org.mockito.Mockito.mock(GameWebSocketJwtChannelInterceptor.class);
         interceptor = new GameWebSocketRevocationChannelInterceptor(userDetailsService, jwtChannelInterceptor);
-        player = User.create("251911000001", "Player One", "hash", AccountStatus.ACTIVE,
-                Set.of(UserRole.PLAYER), Instant.now());
+        player = User.create("251911000001", "Player One", "hash", AccountStatus.ACTIVE, UserIdentityType.PLAYER,
+        Set.of(UserRole.PLAYER), Instant.now());
         org.springframework.test.util.ReflectionTestUtils.setField(player, "id", 1L);
         player.startPlayerSession("active-session", Instant.now().plusSeconds(3600));
         when(userDetailsService.loadById(1L)).thenReturn(new BingoUserPrincipal(player));

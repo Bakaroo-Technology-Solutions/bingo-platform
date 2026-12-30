@@ -7,18 +7,17 @@ import com.bakaroo.bingo.backend.common.idempotency.*;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.*;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.community.repository.CommunityRepository;
 import com.bakaroo.bingo.backend.feature.game.dto.*;
 import com.bakaroo.bingo.backend.feature.game.entity.*;
 import com.bakaroo.bingo.backend.feature.game.repository.*;
-import com.bakaroo.bingo.backend.feature.game.config.GamePolicyProperties;
 import com.bakaroo.bingo.backend.feature.game.model.BingoPrizeConfig;
 import com.bakaroo.bingo.backend.feature.game.service.BingoGameService;
 import com.bakaroo.bingo.backend.feature.game.service.GameSnapshotMapper;
 import com.bakaroo.bingo.backend.feature.user.entity.*;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.*;
@@ -38,7 +37,6 @@ public class PrivateGameService {
   private final PrivateGamePolicyService payoutPolicy;
   private final EthiopianPhoneNormalizer phoneNormalizer;
   private final UserRepository users;
-  private final GamePolicyProperties gamePolicy;
   private final CommunityClock time;
   private final IdempotencyService idempotency;
   private final RequestHashService hashes;
@@ -54,7 +52,6 @@ public class PrivateGameService {
       PrivateGamePolicyService payoutPolicy,
       EthiopianPhoneNormalizer phoneNormalizer,
       UserRepository users,
-      GamePolicyProperties gamePolicy,
       CommunityClock time,
       IdempotencyService idempotency,
       RequestHashService hashes,
@@ -68,7 +65,6 @@ public class PrivateGameService {
     this.payoutPolicy = payoutPolicy;
     this.phoneNormalizer = phoneNormalizer;
     this.users = users;
-    this.gamePolicy = gamePolicy;
     this.time = time;
     this.idempotency = idempotency;
     this.hashes = hashes;
@@ -77,7 +73,7 @@ public class PrivateGameService {
   }
 
   static User player(BingoUserPrincipal p) {
-    if (p == null || !p.isEnabled() || !p.getUser().getRoles().contains(UserRole.PLAYER))
+    if (p == null || !p.isEnabled() || !p.getUser().isPlayerIdentity())
       throw new AccessDeniedException("An active player account is required");
     return p.getUser();
   }
@@ -225,7 +221,7 @@ public class PrivateGameService {
     for (Map.Entry<String, String> phone : normalizedPhones.entrySet()) {
       User invitee =
           users
-              .findByNormalizedPhoneAndRole(phone.getKey(), UserRole.PLAYER)
+              .findByNormalizedPhoneAndIdentityType(phone.getKey(), UserIdentityType.PLAYER)
               .filter(User::isActive)
               .orElse(null);
       if (invitee == null) {
@@ -270,7 +266,7 @@ public class PrivateGameService {
       users
           .findById(playerId)
           .filter(User::isActive)
-          .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+          .filter(User::isPlayerIdentity)
           .orElseThrow(
               () ->
                   new BadRequestException(
@@ -293,7 +289,8 @@ public class PrivateGameService {
         games.getPlayerRoom(room),
         games.getPlayerSession(row.sessionId(), p),
         invitees,
-        repo.ticketedPlayers(row.sessionId()));
+        repo.ticketedPlayers(row.sessionId()),
+        repo.playerTicketCount(row.sessionId(), id));
   }
 
   @Transactional(readOnly = true)
@@ -381,7 +378,7 @@ public class PrivateGameService {
           users
               .findById(playerId)
               .filter(User::isActive)
-              .filter(candidate -> candidate.getRoles().contains(UserRole.PLAYER))
+              .filter(User::isPlayerIdentity)
               .orElseThrow(
                   () ->
                       new BadRequestException(
@@ -615,7 +612,7 @@ public class PrivateGameService {
     for (String phone : phones) {
       User player =
           users
-              .findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+              .findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.PLAYER)
               .filter(User::isActive)
               .orElseThrow(
                   () ->
@@ -633,32 +630,12 @@ public class PrivateGameService {
 
   private void validatePayoutFeasibility(
       CreatePrivateGame request, PrivateGamePolicyResponse policy) {
-    BigDecimal minimumSales = request.ticketPrice().multiply(BigDecimal.valueOf(2));
-    BigDecimal percentagePrize =
-        minimumSales
-            .multiply(policy.winnerPayoutPercentage())
-            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
-    BigDecimal percentageRetention =
-        minimumSales
-            .multiply(BigDecimal.valueOf(gamePolicy.minimumHouseMarginBps()))
-            .divide(BigDecimal.valueOf(10000), 2, RoundingMode.CEILING);
-    BigDecimal retained = percentageRetention.max(policy.minimumPlatformFee());
-    BigDecimal available =
-        minimumSales
-            .subtract(retained)
-            .subtract(gamePolicy.sessionCostReserve())
-            .max(BigDecimal.ZERO);
-    BigDecimal minimumPrize = percentagePrize.min(available);
-    BigDecimal perTicketPrize =
-        request
-            .ticketPrice()
-            .multiply(policy.winnerPayoutPercentage())
-            .divide(BigDecimal.valueOf(100), 2, RoundingMode.FLOOR);
-    if (minimumPrize.compareTo(new BigDecimal("0.02")) < 0
-        || perTicketPrize.compareTo(new BigDecimal("0.01")) < 0) {
+    if (request.ticketPrice().compareTo(policy.minimumTicketPrice()) < 0) {
       throw new BadRequestException(
           "PRIVATE_GAME_TICKET_PRICE_TOO_LOW",
-          "Ticket price is too low for the current payout and minimum platform fee");
+          "Set the ticket price to at least "
+              + policy.minimumTicketPrice().toPlainString()
+              + " ETB");
     }
   }
 
@@ -670,7 +647,7 @@ public class PrivateGameService {
   @Transactional
   public void disable(Long id, BingoUserPrincipal principal, Moderation request) {
     if (principal == null
-        || !(principal.getUser().hasRole(UserRole.ADMIN) || principal.getUser().hasRole(UserRole.SUPPORT)))
+    || !principal.getUser().hasStaffPermission(StaffPermission.PLAYER_COMMUNITY_MODERATE))
       throw new AccessDeniedException("Administrator required");
     repo.privateGame(id, true).orElseThrow(PrivateGameService::missing);
     var room = rooms.findById(id).orElseThrow(PrivateGameService::missing);

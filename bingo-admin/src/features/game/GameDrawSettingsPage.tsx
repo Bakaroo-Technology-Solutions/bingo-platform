@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -33,7 +33,7 @@ import type {
 } from "../../api/admin";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
 
@@ -65,6 +65,7 @@ function policySettings(policy: GameDrawPolicyVersionResponse, t: (key: string) 
     `${t("Periodic pause")}: ${policy.periodicPauseEnabled ? t("Enabled") : t("Disabled")}`,
     `${t("Calls between pauses")}: ${policy.callsBetweenPauses}`,
     `${t("Pause interval")}: ${policy.periodicPauseIntervalSeconds}s`,
+    `${t("Final BINGO claim window")}: ${policy.claimWindowSeconds}s`,
   ];
 }
 
@@ -127,7 +128,7 @@ export function GameDrawSettingsPage() {
   const { t } = useTranslation();
   const session = useSession();
   const client = useQueryClient();
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const canManagePolicy = hasPermission(session?.user, "GAME_POLICY_MANAGE");
   const draftKey = useIdempotencyKey(`game-draw-policy-create-${session?.user.id ?? "unknown"}`);
   const policyQuery = useQuery({
     queryKey: ["game-policies", "draw"],
@@ -141,6 +142,7 @@ export function GameDrawSettingsPage() {
   const [periodicPauseEnabled, setPeriodicPauseEnabled] = useState(true);
   const [callsBetweenPauses, setCallsBetweenPauses] = useState("10");
   const [periodicPauseIntervalSeconds, setPeriodicPauseIntervalSeconds] = useState("20");
+  const [claimWindowSeconds, setClaimWindowSeconds] = useState("30");
   const [effectiveAt, setEffectiveAt] = useState(() =>
     toLocalDateTimeInput(new Date(Date.now() + 5 * 60_000)),
   );
@@ -155,6 +157,7 @@ export function GameDrawSettingsPage() {
       periodicPauseEnabled,
       callsBetweenPauses: Number(callsBetweenPauses),
       periodicPauseIntervalSeconds: Number(periodicPauseIntervalSeconds),
+      claimWindowSeconds: Number(claimWindowSeconds),
       effectiveAt: Number.isNaN(effectiveDate.getTime()) ? "" : effectiveDate.toISOString(),
       reason: reason.trim(),
     };
@@ -163,6 +166,7 @@ export function GameDrawSettingsPage() {
     periodicPauseEnabled,
     callsBetweenPauses,
     periodicPauseIntervalSeconds,
+    claimWindowSeconds,
     effectiveAt,
     reason,
   ]);
@@ -173,6 +177,9 @@ export function GameDrawSettingsPage() {
     && request.callsBetweenPauses > 0
     && Number.isInteger(request.periodicPauseIntervalSeconds)
     && request.periodicPauseIntervalSeconds > 0
+    && Number.isInteger(request.claimWindowSeconds)
+    && request.claimWindowSeconds > 0
+    && request.claimWindowSeconds <= 86400
     && !Number.isNaN(new Date(effectiveAt).getTime())
     && reason.trim().length > 0;
 
@@ -203,6 +210,10 @@ export function GameDrawSettingsPage() {
   const scheduled = policyQuery.data?.scheduled;
   const history = historyQuery.data ?? [];
   const validationMatches = validatedFingerprint === requestFingerprint;
+
+  useEffect(() => {
+    if (policy) setClaimWindowSeconds(String(policy.claimWindowSeconds));
+  }, [policy]);
 
   const submitValidation = () => {
     if (canValidate) validation.mutate(request);
@@ -292,6 +303,14 @@ export function GameDrawSettingsPage() {
                   disabled={!periodicPauseEnabled}
                 />
                 <TextField
+                  type="number"
+                  label={t("Final BINGO claim window (seconds)")}
+                  value={claimWindowSeconds}
+                  onChange={event => setClaimWindowSeconds(event.target.value)}
+                  inputProps={{ min: 1, max: 86400, step: 1 }}
+                  helperText={t("How long players can call BINGO after the 75th ball. Applies to games starting after this policy takes effect.")}
+                />
+                <TextField
                   type="datetime-local"
                   label={t("Effective time")}
                   value={effectiveAt}
@@ -310,14 +329,14 @@ export function GameDrawSettingsPage() {
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                   <Button
                     variant="outlined"
-                    disabled={!isAdmin || !canValidate || validation.isPending}
+                    disabled={!canManagePolicy || !canValidate || validation.isPending}
                     onClick={submitValidation}
                   >
                     {validation.isPending ? t("Validating...") : t("Validate policy")}
                   </Button>
                   <Button
                     variant="contained"
-                    disabled={!isAdmin || !validationMatches || !validation.data?.valid || create.isPending}
+                    disabled={!canManagePolicy || !validationMatches || !validation.data?.valid || create.isPending}
                     onClick={() => create.mutate(request)}
                   >
                     {create.isPending ? t("Creating...") : t("Create draft")}
@@ -392,7 +411,7 @@ export function GameDrawSettingsPage() {
                           <ActivatePolicyButton
                             version={version.version}
                             userId={session?.user.id ?? "unknown"}
-                            disabled={!isAdmin
+                            disabled={!canManagePolicy
                               || (activationVersion !== null && activationVersion !== version.version)}
                             onStarted={setActivationVersion}
                             onFinished={versionToFinish => {

@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/scheduled-processes")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class ScheduledProcessController {
     private final ScheduledProcessMonitoringService monitoring;
     private final ScheduledProcessControlService controls;
@@ -30,11 +30,13 @@ public class ScheduledProcessController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('ADMIN_SCHEDULER_MANAGE')")
     public ScheduledProcessesResponse get() {
         return monitoring.get();
     }
 
     @PatchMapping("/{processId}")
+    @PreAuthorize("hasAuthority('ADMIN_SCHEDULER_MANAGE')")
     public ScheduledProcessControlResponse update(@PathVariable String processId,
             @Valid @RequestBody ScheduledProcessControlRequest request,
             @AuthenticationPrincipal BingoUserPrincipal principal) {

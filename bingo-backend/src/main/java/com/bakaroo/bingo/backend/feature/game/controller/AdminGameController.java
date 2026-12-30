@@ -75,7 +75,7 @@ import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 @Tag(name = "Game Admin")
 public class AdminGameController {
 
@@ -120,7 +120,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/historical-win-claim-recovery/assessments")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     @Operation(summary = "Create read-only historical win-claim assessments in a bounded batch")
     public List<HistoricalClaimRecoveryAssessmentSummary> assessHistoricalWinClaims(
             @AuthenticationPrincipal BingoUserPrincipal principal,
@@ -130,7 +130,7 @@ public class AdminGameController {
     }
 
     @GetMapping("/historical-win-claim-recovery/assessments/{assessmentId}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     @Operation(summary = "Read an audited historical win-claim assessment")
     public HistoricalClaimRecoveryAssessmentResponse historicalWinClaimAssessment(
             @PathVariable Long assessmentId) {
@@ -138,7 +138,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/historical-win-claim-recovery/assessments/{assessmentId}/process")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_RECOVERY')")
     @Operation(summary = "Recover missing claims from a reviewed assessment without crediting wallets")
     public HistoricalClaimRecoveryAssessmentResponse processHistoricalWinClaimAssessment(
             @PathVariable Long assessmentId,
@@ -148,19 +148,19 @@ public class AdminGameController {
     }
 
     @GetMapping("/game-policy/scheduled-start")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ScheduledSessionStartPolicyResponse scheduledSessionStartPolicy() {
         return scheduledSessionStartPolicy.current();
     }
 
     @GetMapping("/game-policy/prize-credit-control")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_PRIZE_CREDIT_CONTROL')")
     public PrizeCreditControlResponse prizeCreditControl() {
         return prizeCreditControl.current();
     }
 
     @PutMapping("/game-policy/prize-credit-control")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_PRIZE_CREDIT_CONTROL')")
     public PrizeCreditControlResponse updatePrizeCreditControl(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PrizeCreditControlRequest request) {
@@ -168,7 +168,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/prize-entitlements/{id}/recover-credit")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_PRIZE_CREDIT_CONTROL')")
     public ResponseEntity<PrizeEntitlementResponse> recoverHistoricalPrizeCredit(
             @PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
@@ -180,7 +180,7 @@ public class AdminGameController {
     }
 
     @GetMapping("/sessions/{sessionId}/settlement-reconciliation")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('FINANCE_LEDGER_VIEW')")
     public GameSettlementReconciliationResponse settlementReconciliation(@PathVariable Long sessionId) {
         bingoGameService.getSession(sessionId);
         GameSettlementReconciliationService.Result result = settlementReconciliation.inspect(sessionId);
@@ -188,7 +188,7 @@ public class AdminGameController {
     }
 
     @PutMapping("/game-policy/scheduled-start")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<ScheduledSessionStartPolicyResponse> updateScheduledSessionStartPolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody ScheduledSessionStartPolicyRequest request,
@@ -199,26 +199,26 @@ public class AdminGameController {
     }
 
     @GetMapping("/game-policy/draw")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public GameDrawPolicyOverviewResponse gameDrawPolicy() {
         return gameDrawPolicyService.current();
     }
 
     @GetMapping("/game-policy/draw/history")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public List<GameDrawPolicyVersionResponse> gameDrawPolicyHistory() {
         return gameDrawPolicyService.history();
     }
 
     @PostMapping("/game-policy/draw/validate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public GameDrawPolicyValidationResponse validateGameDrawPolicy(
             @Valid @RequestBody GameDrawPolicyRequest request) {
         return gameDrawPolicyService.validate(request);
     }
 
     @PostMapping("/game-policy/draw/versions")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<GameDrawPolicyVersionResponse> createGameDrawPolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody GameDrawPolicyRequest request,
@@ -229,7 +229,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/game-policy/draw/versions/{version}/activate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<GameDrawPolicyVersionResponse> activateGameDrawPolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable long version,
@@ -240,20 +240,20 @@ public class AdminGameController {
     }
 
     @GetMapping("/game-policy/private-games")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public PrivateGamePolicyResponse privateGamePolicy() {
         return privateGamePolicy.current();
     }
 
     @GetMapping("/game-policy/private-games/history")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public PageResponse<PrivateGamePolicyItemResponse> privateGamePolicyHistory(
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(privateGamePolicy.history(pageable));
     }
 
     @PostMapping("/game-policy/private-games/policies")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<PrivateGamePolicyItemResponse> createPrivateGamePolicyDraft(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PrivateGamePolicyDraftRequest request,
@@ -264,7 +264,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/game-policy/private-games/policies/{policyId}/activate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<PrivateGamePolicyItemResponse> activatePrivateGamePolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable long policyId,
@@ -276,7 +276,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/game-policy/private-games/policies/{policyId}/deactivate")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_POLICY_MANAGE')")
     public ResponseEntity<PrivateGamePolicyItemResponse> deactivatePrivateGamePolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @PathVariable long policyId,
@@ -288,51 +288,52 @@ public class AdminGameController {
     }
 
     @GetMapping("/rooms")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_ROOM_MANAGE')")
     public PageResponse<BingoRoomResponse> rooms(@RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean active, @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(bingoGameService.listAdminRooms(query, active, pageable));
     }
 
     @GetMapping("/rooms/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_ROOM_MANAGE')")
     public BingoRoomResponse room(@PathVariable Long id) {
         return bingoGameService.getRoom(id);
     }
 
     @PostMapping("/rooms")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_ROOM_MANAGE')")
     public BingoRoomResponse createRoom(@AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody BingoRoomRequest request) {
         return bingoGameService.createRoomForAdmin(principal, request);
     }
 
     @PutMapping("/rooms/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_ROOM_MANAGE')")
     public BingoRoomResponse updateRoom(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody BingoRoomRequest request) {
         return bingoGameService.updateRoomForAdmin(principal, id, request);
     }
 
     @GetMapping("/sessions/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public GameSessionResponse session(@PathVariable Long id) {
         return bingoGameService.getSession(id);
     }
 
     @GetMapping("/sessions/{id}/winners")
+    @PreAuthorize("hasAuthority('GAME_SESSION_VIEW')")
     public List<SessionWinnerResponse> sessionWinners(@PathVariable Long id) {
         return bingoGameService.getSessionWinners(id);
     }
 
     @GetMapping("/tickets/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_TICKET_VIEW')")
     public TicketResponse ticket(@PathVariable Long id) {
         return bingoGameService.getAdminTicket(id);
     }
 
     @PostMapping("/rooms/{id}/sessions")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_CREATE')")
     public ResponseEntity<GameSessionResponse> createSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody GameSessionRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<GameSessionResponse> result = bingoGameService.createSessionForAdmin(principal, id, request, idempotencyKey);
@@ -340,7 +341,7 @@ public class AdminGameController {
     }
 
     @PutMapping("/sessions/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_UPDATE')")
     public ResponseEntity<GameSessionResponse> updateSession(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody GameSessionUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionForAdmin(principal, id, request, idempotencyKey);
@@ -348,7 +349,7 @@ public class AdminGameController {
     }
 
     @PutMapping("/sessions/{id}/state")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('GAME_SESSION_UPDATE','GAME_SESSION_START','GAME_SESSION_CANCEL')")
     public ResponseEntity<GameSessionResponse> updateState(@PathVariable Long id, @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody GameSessionStateUpdateRequest request, @RequestHeader("Idempotency-Key") String idempotencyKey) {
         IdempotentResult<GameSessionResponse> result = bingoGameService.updateSessionStateForAdmin(principal, id, request, idempotencyKey);
@@ -356,7 +357,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/sessions/{id}/draws")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_SESSION_START')")
     public ResponseEntity<DrawEventResponse> draw(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -370,7 +371,7 @@ public class AdminGameController {
     }
 
     @GetMapping("/win-claims")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public PageResponse<WinClaimResponse> winClaims(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) WinClaimStatus status,
@@ -382,13 +383,13 @@ public class AdminGameController {
     }
 
     @GetMapping("/win-claims/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public WinClaimResponse winClaim(@PathVariable Long id) {
         return bingoGameService.getAdminWinClaim(id);
     }
 
     @PostMapping("/win-claims/{id}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_APPROVE')")
     public ResponseEntity<WinClaimResponse> approveWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,
@@ -399,7 +400,7 @@ public class AdminGameController {
     }
 
     @PostMapping("/win-claims/{id}/reject")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REJECT')")
     public ResponseEntity<WinClaimResponse> rejectWinClaim(@PathVariable Long id,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,
@@ -410,13 +411,13 @@ public class AdminGameController {
     }
 
     @GetMapping("/unclaimed-wins")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public List<UnclaimedWinResponse> unclaimedWins() {
         return bingoGameService.getAdminUnclaimedWins();
     }
 
     @PostMapping("/unclaimed-wins/{ticketId}/{pattern}/expire")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REJECT')")
     public ResponseEntity<PrizeEntitlementResponse> expireUnclaimedWin(@PathVariable Long ticketId,
             @PathVariable BingoPatternType pattern, @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WinClaimReviewRequest request,
@@ -427,13 +428,13 @@ public class AdminGameController {
     }
 
     @GetMapping("/prize-entitlements/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public PrizeEntitlementResponse prizeEntitlement(@PathVariable Long id) {
         return bingoGameService.getPrizeEntitlement(id);
     }
 
     @GetMapping("/prize-entitlements/report")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('GAME_CLAIM_REVIEW')")
     public PageResponse<PrizeEntitlementResponse> prizeEntitlementReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,

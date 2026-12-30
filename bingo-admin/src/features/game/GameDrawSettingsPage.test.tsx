@@ -17,7 +17,11 @@ vi.mock("../../api/admin", () => ({
   gameDrawPolicyHistory: vi.fn(),
   validateGameDrawPolicy: vi.fn(),
 }));
-vi.mock("../../api/session", () => ({ useSession: () => ({ user: { id: 7, roles: ["ADMIN"] } }) }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({ user: { id: 7, roles: [], effectivePermissions: ["GAME_POLICY_MANAGE"] } }),
+  hasPermission: (user: { effectivePermissions?: string[] }, permission: string) =>
+    user.effectivePermissions?.includes(permission) === true,
+}));
 
 const activePolicy = {
   version: 1,
@@ -25,6 +29,7 @@ const activePolicy = {
   periodicPauseEnabled: true,
   callsBetweenPauses: 10,
   periodicPauseIntervalSeconds: 20,
+  claimWindowSeconds: 30,
   effectiveAt: "1970-01-01T00:00:00Z",
   status: "ACTIVE" as const,
   reason: "Migration default",
@@ -94,6 +99,7 @@ describe("GameDrawSettingsPage", () => {
         periodicPauseEnabled: true,
         callsBetweenPauses: 10,
         periodicPauseIntervalSeconds: 20,
+        claimWindowSeconds: 30,
         reason: "Improve game pacing",
       }),
     ));

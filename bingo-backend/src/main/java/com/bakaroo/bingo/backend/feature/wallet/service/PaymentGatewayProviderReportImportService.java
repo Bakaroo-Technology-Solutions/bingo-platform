@@ -6,8 +6,8 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffPermission;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportRequest;
 import com.bakaroo.bingo.backend.feature.wallet.dto.PaymentGatewayProviderReportImportResponse;
 import java.sql.Timestamp;
@@ -48,7 +48,8 @@ public class PaymentGatewayProviderReportImportService {
     @Transactional
     public IdempotentResult<PaymentGatewayProviderReportImportResponse> importReport(
             User actor, PaymentGatewayProviderReportImportRequest request, String idempotencyKey) {
-        if (actor == null || !actor.isActive() || !actor.hasRole(UserRole.ADMIN)) {
+        if (actor == null || !actor.isActive()
+                || !actor.hasStaffPermission(StaffPermission.GATEWAY_RECONCILIATION_MANAGE)) {
             throw new ConflictException("PAYMENT_GATEWAY_REPORT_IMPORT_AUTHORIZATION_REQUIRED",
                     "An active administrator is required to import provider evidence");
         }

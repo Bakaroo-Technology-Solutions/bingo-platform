@@ -22,6 +22,26 @@ const { eventsMock, devicesMock, overviewMock, dailyReportMock, runDailyReportMo
   scheduledProcessesMock: vi.fn(),
 }));
 
+const sessionState = vi.hoisted(() => ({
+  user: {
+    effectivePermissions: [
+      "GATEWAY_PAYMENT_VIEW",
+      "GATEWAY_PROVIDER_VIEW",
+      "GATEWAY_PROVIDER_MANAGE",
+      "GATEWAY_DEVICE_VIEW",
+      "GATEWAY_DEVICE_ENROLL",
+      "GATEWAY_DEVICE_MANAGE",
+      "GATEWAY_EXCEPTION_REVIEW",
+      "GATEWAY_RECONCILIATION_VIEW",
+      "GATEWAY_RECONCILIATION_MANAGE",
+      "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+      "FINANCE_DEPOSIT_VIEW",
+      "FINANCE_DEPOSIT_POLICY_MANAGE",
+      "ADMIN_SCHEDULER_MANAGE",
+    ],
+  },
+}));
+
 vi.mock("../../api/admin", () => ({
   createPaymentGatewayInvitation: vi.fn(),
   depositAutomationControl: depositControlMock,
@@ -46,6 +66,12 @@ vi.mock("../../api/admin", () => ({
   updatePaymentGatewayDevice: vi.fn(),
   updatePaymentGatewayAssignment: vi.fn(),
   updatePaymentGatewayProviderSettings: providerSettingsUpdateMock,
+}));
+
+vi.mock("../../api/session", () => ({
+  hasPermission: (user: { effectivePermissions?: string[] } | null | undefined, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+  useSession: () => sessionState,
 }));
 
 function renderPage(path = "/payment-gateways/payments") {
@@ -240,6 +266,21 @@ describe("PaymentGatewayManagementPage", () => {
     expect(screen.getByText("MISSING_PROVIDER_COVERAGE")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Run daily reconciliation" }));
     await waitFor(() => expect(runDailyReportMock).toHaveBeenCalledWith(undefined));
+  });
+
+  it("shows a drill-down metric for deposits awaiting processing", async () => {
+    overviewMock.mockResolvedValue({
+      processingDeposits: 3,
+      generatedAt: "2026-04-15T12:30:00Z",
+      healthIndicators: [],
+      openOperationalAlerts: [],
+    });
+    renderPage("/payment-gateways/overview");
+
+    expect(await screen.findByText("Processing deposits")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Processing deposits/ }))
+      .toHaveAttribute("href", "/deposits?status=PENDING");
   });
 
   it("renders a contextual heading for every existing gateway route without horizontal tabs", () => {

@@ -11,12 +11,29 @@ spring:
     enabled: true
     clean-disabled: true
     validate-on-migrate: true
+  mail:
+    host: 127.0.0.1
+    port: 1025
+    username: ""
+    password: ""
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+            required: false
 
 app:
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: false
     android-test-fixtures-bootstrap-enabled: false
+  notifications:
+    scheduled-dispatch-enabled: false
+    external-delivery-enabled: false
+    fcm:
+      enabled: false
   wallet:
     deposit-simulation-enabled: false
     adjustment-simulation-enabled: false
@@ -25,3 +42,9 @@ app:
     jwt:
       secret: test-secret-key-test-secret-key-test-secret-key
       access-token-ttl-seconds: 3600
+
+management:
+  endpoint:
+    health:
+      show-components: always
+      show-details: never

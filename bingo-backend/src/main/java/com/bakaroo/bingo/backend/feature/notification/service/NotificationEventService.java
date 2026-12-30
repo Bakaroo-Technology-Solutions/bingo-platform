@@ -99,7 +99,8 @@ public class NotificationEventService {
         validate(request, deferredAudience);
         List<Long> recipients = new LinkedHashSet<>(request.recipientUserIds()).stream().toList();
         int players = deferredAudience ? 0 : jdbc.queryForObject("""
-                select count(distinct user_id) from user_roles where role = 'PLAYER' and user_id in (%s)
+                select count(distinct id) from users
+                where identity_type = 'PLAYER' and id in (%s)
                 """.formatted(recipients.stream().map(_ -> "?").collect(java.util.stream.Collectors.joining(","))),
                 Integer.class, recipients.toArray());
         if (players != recipients.size()) {

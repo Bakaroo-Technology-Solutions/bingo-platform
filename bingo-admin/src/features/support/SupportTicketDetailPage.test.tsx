@@ -9,6 +9,15 @@ vi.mock("../../api/admin", () => ({
   assignSupportTicket: vi.fn(), noteSupportTicket: vi.fn(), replySupportTicket: vi.fn(),
   supportAssignees: vi.fn(), supportTicketDetail: vi.fn(), updateSupportTicketStatus: vi.fn(),
 }));
+vi.mock("../../api/session", () => ({
+  useSession: () => ({
+    user: {
+      effectivePermissions: ["SUPPORT_TICKET_VIEW", "SUPPORT_TICKET_RESPOND"],
+    },
+  }),
+  hasPermission: (user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true,
+}));
 
 const ticket = {
   id: 12, ticketNumber: "SUP-12", requesterUserId: 7, requesterDisplayName: "Player",

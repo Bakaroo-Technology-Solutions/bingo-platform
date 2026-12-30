@@ -58,7 +58,8 @@ function Get-ManagedMailpitProcess {
             $actualExecutable,
             $expectedExecutable,
             [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "The Mailpit PID file refers to a different process; refusing to manage PID $mailpitProcessId."
+        Remove-Item -LiteralPath $ProcessIdFile -Force -ErrorAction SilentlyContinue
+        return $null
     }
 
     return $process
@@ -138,6 +139,7 @@ function Start-Mailpit {
             $databaseArgument
         ) `
         -WorkingDirectory $InstallDirectory `
+        -WindowStyle Hidden `
         -RedirectStandardOutput $stdoutLog `
         -RedirectStandardError $stderrLog `
         -PassThru

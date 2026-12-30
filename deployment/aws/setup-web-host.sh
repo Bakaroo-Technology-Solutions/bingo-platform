@@ -41,6 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 install -d -m 755 /var/www/letsencrypt/.well-known/acme-challenge
+install -d -o root -g www-data -m 755 /opt/bakaroo/payment-gateway
 # Install only Bingo's HTTP challenge vhost until its certificate is available.
 cat > "$work/http.conf" <<EOFHTTP
 server {

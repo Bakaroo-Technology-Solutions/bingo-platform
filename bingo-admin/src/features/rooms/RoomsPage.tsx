@@ -52,6 +52,10 @@ import { translateAdminValue } from "../../i18n";
 import { usePrivateListSearch } from "../../components/usePrivateListSearch";
 import { BingoPatternPreviewDialog } from "./BingoPatternPreviewDialog";
 import {
+  compareDecimalAmounts,
+  isValidMoneyInput,
+} from "../../utils/moneyFormatting";
+import {
   isBingoPatternValue,
   type BingoPatternValue,
 } from "./bingoPatternPreview";
@@ -233,19 +237,22 @@ function roomDraftsEqual(left: RoomDraft, right: RoomDraft) {
 }
 
 function validateRoomDraft(draft: RoomDraft): string | null {
-  const ticketPrice = Number(draft.ticketPrice);
+  const ticketPriceComparison = compareDecimalAmounts(draft.ticketPrice, "0.01");
   if (
-    !Number.isFinite(ticketPrice) ||
-    ticketPrice < 0.01 ||
-    !/^\d+(\.\d{1,2})?$/.test(draft.ticketPrice)
+    !isValidMoneyInput(draft.ticketPrice) ||
+    ticketPriceComparison === null ||
+    ticketPriceComparison < 0
   ) {
     return "Ticket price must be at least 0.01 and have no more than two decimal places.";
   }
+  const prizePercentageLowerComparison = compareDecimalAmounts(draft.prizePercentage, "0");
+  const prizePercentageUpperComparison = compareDecimalAmounts(draft.prizePercentage, "100");
   if (
-    !/^\d+(\.\d{1,2})?$/.test(draft.prizePercentage) ||
-    !Number.isFinite(Number(draft.prizePercentage)) ||
-    Number(draft.prizePercentage) < 0 ||
-    Number(draft.prizePercentage) > 100
+    !isValidMoneyInput(draft.prizePercentage) ||
+    prizePercentageLowerComparison === null ||
+    prizePercentageUpperComparison === null ||
+    prizePercentageLowerComparison < 0 ||
+    prizePercentageUpperComparison > 0
   ) {
     return "Prize percentage must be between 0 and 100.";
   }
@@ -267,12 +274,10 @@ function validateRoomDraft(draft: RoomDraft): string | null {
     return "Each pattern can only have one prize configuration.";
   }
   if (
-    draft.configuredPrizes.some(
-      (prize) =>
-        !/^\d+(\.\d{1,2})?$/.test(prize.amount) ||
-        !Number.isFinite(Number(prize.amount)) ||
-        Number(prize.amount) < 0.01,
-    )
+    draft.configuredPrizes.some((prize) => {
+      const comparison = compareDecimalAmounts(prize.amount, "0.01");
+      return !isValidMoneyInput(prize.amount) || comparison === null || comparison < 0;
+    })
   ) {
     return "Each prize needs an amount of at least 0.01.";
   }
@@ -407,7 +412,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
-        prizePercentage: Number(body.prizePercentage),
+        prizePercentage: body.prizePercentage,
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -421,7 +426,7 @@ export function RoomsPage() {
         ),
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
-          amount: Number(prize.amount),
+          amount: prize.amount,
           settlementPath: "PLAYER_WALLET",
         })),
       }),
@@ -448,7 +453,7 @@ export function RoomsPage() {
         name: body.name,
         description: body.description || null,
         ticketPrice: body.ticketPrice,
-        prizePercentage: Number(body.prizePercentage),
+        prizePercentage: body.prizePercentage,
         currency: body.currency,
         timezone: body.timezone,
         scheduleRule: body.scheduleRule,
@@ -462,7 +467,7 @@ export function RoomsPage() {
         ),
         configuredPrizes: body.configuredPrizes.map((prize) => ({
           prizeType: prize.prizeType,
-          amount: Number(prize.amount),
+          amount: prize.amount,
           settlementPath: "PLAYER_WALLET",
         })),
       }),
@@ -597,12 +602,12 @@ export function RoomsPage() {
                       <TextField
                         size="small"
                         label={t("Prize amount")}
-                        type="number"
+                        type="text"
                         value={prize.amount}
                         onChange={(event) =>
                           updatePrize(index, { amount: event.target.value })
                         }
-                        inputProps={{ min: 0.01, step: 0.01 }}
+                        inputProps={{ inputMode: "decimal" }}
                         fullWidth
                       />
                     </Grid>
@@ -943,6 +948,7 @@ export function RoomsPage() {
                                       size="small"
                                       label={t("Ticket price")}
                                       value={draft?.ticketPrice ?? ""}
+                                      inputProps={{ inputMode: "decimal" }}
                                       onChange={(event) =>
                                         draft &&
                                         setDraft({
@@ -962,7 +968,7 @@ export function RoomsPage() {
                                     <TextField
                                       size="small"
                                       label={t("Prize percentage (%)")}
-                                      type="number"
+                                      type="text"
                                       value={draft?.prizePercentage ?? ""}
                                       onChange={(event) =>
                                         draft &&
@@ -971,7 +977,7 @@ export function RoomsPage() {
                                           prizePercentage: event.target.value,
                                         })
                                       }
-                                      inputProps={{ min: 0, max: 100, step: 0.01 }}
+                                      inputProps={{ inputMode: "decimal" }}
                                       fullWidth
                                     />
                                   </Grid>
@@ -1000,7 +1006,7 @@ export function RoomsPage() {
                                       <TextField
                                         size="small"
                                         label={t("Prize amount")}
-                                        type="number"
+                                        type="text"
                                         value={
                                           draft ? calculatePrizeAmount(draft) : ""
                                         }

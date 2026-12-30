@@ -4,7 +4,7 @@ Private, company-managed Android application for collecting *candidate* Telebirr
 
 ## Build
 
-This standalone Android project compiles and targets stable Android 16 (API 36), with minimum Android 8.0 (API 26), Java 17, Kotlin 2.4.0, Gradle 9.3.1, and Android Gradle Plugin 9.1.1. It uses Compose BOM 2026.06.01, Activity Compose 1.13.1, Core KTX 1.18.0, Lifecycle 2.10.0, Room 2.8.5, WorkManager 2.12.0, OkHttp 5.3.0, and coroutines 1.11.0. Android 17 (API 37) is currently preview; newer Compose/Core/Lifecycle/OkHttp artifacts require API 37, so the app intentionally stays on stable API 36-compatible dependencies. AGP 9.1.1 supports Gradle 9.3.1 and SDK Build Tools 36.0.0. Install Android SDK Platform 36, Build Tools 36.0.0, and JDK 17. See the [Android 16 SDK setup](https://developer.android.com/about/versions/16/setup-sdk) and [AGP 9.1 release compatibility notes](https://developer.android.com/build/releases/agp-9-1-0-release-notes).
+This standalone Android project compiles and targets stable Android 16 (API 36), with minimum Android 8.0 (API 26), Java and Kotlin bytecode targets 17, Kotlin 2.4.0, Gradle 9.3.1, and Android Gradle Plugin 9.1.1. It uses Compose BOM 2026.06.01, Activity Compose 1.13.1, Core KTX 1.18.0, Lifecycle 2.10.0, Room 2.8.5, WorkManager 2.12.0, OkHttp 5.3.0, and coroutines 1.11.0. Android 17 (API 37) is currently preview; newer Compose/Core/Lifecycle/OkHttp artifacts require API 37, so the app intentionally stays on stable API 36-compatible dependencies. AGP 9.1.1 supports Gradle 9.3.1 and SDK Build Tools 36.0.0. Install Android SDK Platform 36 and Build Tools 36.0.0. The Gradle runtime is validated with JDK 17 and JDK 25; the local Windows `localDebug` unit tests, lint, and APK build pass on JDK 25. CI currently uses Temurin JDK 17 for its broader flavor and emulator matrix. Neither runtime choice changes Java source/target compatibility or the Kotlin JVM target from 17. See the [Android 16 SDK setup](https://developer.android.com/about/versions/16/setup-sdk) and [AGP 9.1 release compatibility notes](https://developer.android.com/build/releases/agp-9-1-0-release-notes).
 
 Installable development/QA debug builds are signed only with the local Android debug key. Production distribution must use organization-approved private device management and company-controlled release signing; Google Play distribution must separately satisfy its SMS permission policy. Do not publish this as a public consumer app.
 
@@ -23,7 +23,7 @@ Development and QA currently share the configured test API origin; distinct flav
 
 On upgrade, an older saved backend URL is used only to verify that the existing device configuration belongs to this flavor. A matching legacy configuration is migrated to the profile marker and the saved URL is discarded. A mismatch or unverifiable saved configuration pauses synchronization and prevents re-enrollment from the screen. Credentials and queued events are retained for authorized recovery; do not clear app data or install another environment build over an active installation to resolve a conflict. Newly generated signing-key aliases include the environment ID; existing aliases are retained so upgrades do not invalidate enrolled keys.
 
-Use Java 17, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 9.3.1). From this directory:
+Use JDK 17 or JDK 25 for the Gradle runtime, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 9.3.1). JDK 25 was validated locally for `localDebug`; CI remains on JDK 17. From this directory:
 
 ```powershell
 .\gradlew.bat :app:testLocalDebugUnitTest :app:testDevDebugUnitTest :app:testQaDebugUnitTest :app:testProdDebugUnitTest
@@ -31,17 +31,13 @@ Use Java 17, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 
 .\gradlew.bat :app:assembleLocalDebug :app:assembleDevDebug :app:assembleQaDebug :app:assembleProdDebug
 ```
 
-Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. To create a company-signed production APK locally, first obtain the authorized company keystore through the approved secret-management process, store it outside the checkout, and set these process-scoped environment variables in the same terminal:
+Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. Production gateway APKs reuse the established Player release signing configuration at `../bingo-player/android/key.properties`, including its existing keystore, alias, and credentials. The production Gradle task fails closed if that configuration or keystore is missing. Do not create or substitute a gateway signing key. From the repository root, build and publish through:
 
-```powershell
-$env:GATEWAY_ANDROID_KEYSTORE_PATH = 'D:\SecureBuild\sunset-gateway-release.jks'
-$env:GATEWAY_ANDROID_KEYSTORE_PASSWORD = '<retrieve from the approved secret store>'
-$env:GATEWAY_ANDROID_KEY_ALIAS = '<company release alias>'
-$env:GATEWAY_ANDROID_KEY_PASSWORD = '<retrieve from the approved secret store>'
-.\gradlew.bat :app:assembleProdRelease
+```bash
+./deployment/mobile/build-production-payment-gateway-apk.sh
 ```
 
-The `ProdRelease` packaging task fails closed if the keystore path or any credential is missing. Never put these values in Gradle files, `gradle.properties`, shell history, CI logs, or source control. Verify the APK signature and SHA-256 through the approved release process before transferring it privately. This checkout does not contain authorized gateway release signing material, so no production-signed APK is available here.
+The release script verifies that the APK certificate matches the Player production release certificate, uploads it to the production download directory, and confirms the public HTTPS download checksum. Never print or copy signing credentials into logs or source control.
 
 The `Bingo Payment Gateway Android CI` workflow runs all flavor debug unit tests and lint, builds only development/QA debug variants, and runs Local startup, Keystore, and Room instrumentation tests on an API 36 emulator. It does not upload APKs. OSV scans the gateway dependency tree. GitHub Actions test reports are retained for 14 days and are not an APK distribution channel.
 

@@ -63,7 +63,7 @@ class CommunityRepository {
   });
   Future<Map<String, dynamic>> create({
     required String name,
-    required double ticketPrice,
+    required String ticketPrice,
     required int sessionCapacity,
     required int maxTicketsPerPlayer,
     required String winningPattern,

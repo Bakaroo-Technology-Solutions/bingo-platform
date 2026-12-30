@@ -28,12 +28,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
-final walletBalanceProvider = FutureProvider.autoDispose<WalletBalance>((
-  ref,
-) async {
-  return ref.read(walletRepositoryProvider).getBalance();
-});
-
 final walletDepositPaymentInstructionsProvider =
     FutureProvider.autoDispose<PaymentInstructions>(
       (ref) =>
@@ -49,7 +43,7 @@ final walletTransactionsProvider = FutureProvider.autoDispose
     .family<PageResult<WalletTransaction>, int>((ref, page) async {
       return ref
           .read(walletRepositoryProvider)
-          .getTransactions(page: page, size: 10);
+          .getTransactions(page: page, size: 50);
     });
 
 final walletDepositsProvider = FutureProvider.autoDispose
@@ -621,7 +615,7 @@ class _DepositSubmissionScreenState
     if (!_depositFormKey.currentState!.validate()) return;
     _pendingDeposit = DepositRequest(
       receivingBankAccountId: receivingBankAccountId,
-      submittedCashAmount: num.parse(_depositAmountController.text.trim()),
+      submittedCashAmount: _depositAmountController.text.trim(),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
       recipientAccountSuffix:
@@ -1763,7 +1757,7 @@ class _WithdrawalSubmissionScreenState
     if (session == null) return;
     setState(() {
       _pendingRequest = WithdrawalRequest(
-        amount: num.parse(_amount.text.trim()),
+        amount: _amount.text.trim(),
         currency: widget.currency,
         destinationType: _type,
         accountName: _name.text.trim(),
@@ -1976,8 +1970,9 @@ class _WithdrawalSubmissionScreenState
                           labelText: 'Amount (${widget.currency})',
                         ),
                         validator: (v) {
-                          final n = num.tryParse(v ?? '');
-                          return n == null || n <= 0
+                          final amountMinor = parseAmountMinorUnits(v);
+                          return amountMinor == null ||
+                                  amountMinor <= BigInt.zero
                               ? 'Enter an amount greater than zero'
                               : null;
                         },
@@ -2286,7 +2281,8 @@ class _TransferSubmissionScreenState
       return;
     }
     if (_pendingTransfer == null) {
-      final amount = num.tryParse(_amountController.text.trim());
+      final amount = _amountController.text.trim();
+      final amountMinor = parseAmountMinorUnits(amount);
       if (_recipient == null) {
         setState(
           () => _errorMessage = AppLocalizations.of(
@@ -2295,7 +2291,7 @@ class _TransferSubmissionScreenState
         );
         return;
       }
-      if (amount == null || amount <= 0) {
+      if (amountMinor == null || amountMinor <= BigInt.zero) {
         setState(
           () => _errorMessage = AppLocalizations.of(
             context,
@@ -2800,9 +2796,12 @@ class _TransactionsPane extends StatelessWidget {
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 8),
-                        for (final entry in result.content)
+                        for (final displayGroup in groupWalletTransactions(
+                          result.content,
+                        ))
                           Builder(
                             builder: (context) {
+                              final entry = displayGroup.transaction;
                               final campaignReward = isWalletCampaignReward(
                                 entry.transactionType,
                               );
@@ -2851,11 +2850,12 @@ class _TransactionsPane extends StatelessWidget {
                                       : walletTransactionDisplayLabel(
                                           localizations,
                                           entry,
+                                          ticketCount: displayGroup.ticketCount,
                                         ),
                                   style: Theme.of(context).textTheme.titleSmall,
                                 ),
                                 subtitle: Text(
-                                  '${formatCurrencyAmount(entry.amount, entry.currency, localizations.localeName)} · $transactionDate',
+                                  '${formatCurrencyAmount(displayGroup.amount, entry.currency, localizations.localeName)} · $transactionDate',
                                 ),
                                 trailing: Text(
                                   formatCurrencyAmount(
@@ -3221,7 +3221,7 @@ class _BalanceFigure extends StatelessWidget {
   });
 
   final String label;
-  final num value;
+  final String value;
   final String currency;
   final bool hideBalance;
 

@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerBackfillService;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerQueryService;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerBackfillApprovalRequest;
+import com.bakaroo.bingo.backend.feature.accounting.dto.FinancialLedgerBackfillApplyRequest;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -40,9 +42,30 @@ class AdminFinancialLedgerControllerAuditTest {
     }
 
     @Test
-    void ledgerControllerRequiresAdminRole() {
+    void ledgerControllerDefaultsToDenyAllAndRequiresExplicitPermission() throws NoSuchMethodException {
         var annotation = AdminFinancialLedgerController.class
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
-        assertEquals("hasRole('ADMIN')", annotation.value());
+        assertEquals("denyAll()", annotation.value());
+        var journals = AdminFinancialLedgerController.class.getMethod("journals",
+                String.class, String.class, String.class, BingoUserPrincipal.class,
+                org.springframework.data.domain.Pageable.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertEquals("hasAuthority('FINANCE_LEDGER_VIEW')", journals.value());
+
+        assertPermission("backfillReport", "hasAuthority('FINANCE_LEDGER_BACKFILL_PREVIEW')",
+                BingoUserPrincipal.class);
+        assertPermission("createBackfillPlan", "hasAuthority('FINANCE_LEDGER_BACKFILL_PREPARE')",
+                BingoUserPrincipal.class);
+        assertPermission("approveBackfillPlan", "hasAuthority('FINANCE_LEDGER_BACKFILL_APPROVE')",
+                String.class, BingoUserPrincipal.class, FinancialLedgerBackfillApprovalRequest.class);
+        assertPermission("applyBackfill", "hasAuthority('FINANCE_LEDGER_BACKFILL_EXECUTE')",
+                BingoUserPrincipal.class, FinancialLedgerBackfillApplyRequest.class);
+    }
+
+    private static void assertPermission(String methodName, String expected, Class<?>... parameterTypes)
+            throws NoSuchMethodException {
+        var permission = AdminFinancialLedgerController.class.getMethod(methodName, parameterTypes)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertEquals(expected, permission.value());
     }
 }

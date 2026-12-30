@@ -28,6 +28,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
+import { hasPermission, useSession } from "../../api/session";
 import {
   financialLedgerJournal,
   financialLedgerJournals,
@@ -39,6 +40,7 @@ import {
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { AdminTablePage } from "../../components/AdminTablePage";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
+import { compareDecimalAmounts } from "../../utils/moneyFormatting";
 
 type LedgerTab = "journals" | "trial-balance" | "wallet-reconciliation" | "journal-integrity";
 
@@ -58,6 +60,8 @@ function money(value: number | string, currency: string) {
 
 export function FinancialLedgerPage() {
   const { t } = useTranslation();
+  const session = useSession();
+  const canPreviewBackfill = hasPermission(session?.user, "FINANCE_LEDGER_BACKFILL_PREVIEW");
   const [searchParams, setSearchParams] = useSearchParams();
   const sourceCheckRequested = searchParams.get("source-check") === "run";
   const [tab, setTab] = useState<LedgerTab>(() => {
@@ -106,7 +110,7 @@ export function FinancialLedgerPage() {
   const backfillQuery = useQuery({
     queryKey: ["financial-ledger-backfill-report"],
     queryFn: financialLedgerBackfillReport,
-    enabled: sourceCheckRequested,
+    enabled: sourceCheckRequested && canPreviewBackfill,
   });
 
   const activeQuery = tab === "journals"
@@ -118,7 +122,9 @@ export function FinancialLedgerPage() {
   const reconciliationPage = reconciliationQuery.data;
   const integrityPage = integrityQuery.data;
   const mismatches = reconciliationPage?.content.filter((row) =>
-    !row.walletExists || Number(row.transferableDifference) !== 0 || Number(row.promotionalDifference) !== 0,
+    !row.walletExists ||
+    compareDecimalAmounts(row.transferableDifference, "0") !== 0 ||
+    compareDecimalAmounts(row.promotionalDifference, "0") !== 0,
   ).length ?? 0;
   const unresolvedJournalAssessments = backfillQuery.data?.journalAssessments
     .filter((assessment) => assessment.status !== "MATCHED") ?? [];
@@ -129,7 +135,7 @@ export function FinancialLedgerPage() {
         <AdminPageHeader
           title={t("Finance ledger")}
           description={t("Review immutable journals, account balances, and wallet-to-ledger differences.")}
-          actions={
+          actions={canPreviewBackfill ? (
             <Button
               variant="outlined"
               onClick={() => void backfillQuery.refetch()}
@@ -137,7 +143,7 @@ export function FinancialLedgerPage() {
             >
               {backfillQuery.isFetching ? t("Previewing backfill…") : t("Preview historical backfill")}
             </Button>
-          }
+          ) : undefined}
           refresh={{ isFetching: activeQuery.isFetching, failed: activeQuery.isRefetchError, error: activeQuery.error, onRefresh: () => activeQuery.refetch() }}
         />
         <Alert severity="warning">
@@ -419,19 +425,20 @@ export function FinancialLedgerPage() {
                           {row.playerName} · #{row.playerId}
                           {!row.walletExists ? <Chip label={t("Wallet missing")} color="error" size="small" sx={{ ml: 1 }} /> : null}
                           {!row.ledgerEntriesExist
-                            && (Number(row.walletTransferableBalance) !== 0 || Number(row.walletPromotionalBalance) !== 0)
+                            && (compareDecimalAmounts(row.walletTransferableBalance, "0") !== 0 ||
+                              compareDecimalAmounts(row.walletPromotionalBalance, "0") !== 0)
                             ? <Chip label={t("No real journal lines")} color="warning" size="small" sx={{ ml: 1 }} />
                             : null}
                         </TableCell>
                         <TableCell>
                           {money(row.walletTransferableBalance, row.currency)} / {money(row.ledgerTransferableBalance, row.currency)} /{" "}
-                          <Typography component="span" color={Number(row.transferableDifference) === 0 ? "success.main" : "error.main"}>
+                          <Typography component="span" color={compareDecimalAmounts(row.transferableDifference, "0") === 0 ? "success.main" : "error.main"}>
                             {money(row.transferableDifference, row.currency)}
                           </Typography>
                         </TableCell>
                         <TableCell>
                           {money(row.walletPromotionalBalance, row.currency)} / {money(row.ledgerPromotionalBalance, row.currency)} /{" "}
-                          <Typography component="span" color={Number(row.promotionalDifference) === 0 ? "success.main" : "error.main"}>
+                          <Typography component="span" color={compareDecimalAmounts(row.promotionalDifference, "0") === 0 ? "success.main" : "error.main"}>
                             {money(row.promotionalDifference, row.currency)}
                           </Typography>
                         </TableCell>

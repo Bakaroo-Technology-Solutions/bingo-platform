@@ -23,7 +23,8 @@ public static class BingoQaProcessCommandLineProbe {
         bool jarMatch=command.Contains("-jar \""+jar+"\"") || command.Contains("-jar "+jar);
         bool profileMatch=command.Contains("--spring.profiles.active=android-test");
         bool configMatch=command.Contains("--spring.config.additional-location="+resourceUri);
-        return jarMatch && profileMatch && configMatch;
+        bool bindMatch=command.Contains("--server.address=127.0.0.1");
+        return jarMatch && profileMatch && configMatch && bindMatch;
       } finally { Marshal.FreeHGlobal(buffer); }
     } finally { CloseHandle(handle); }
   }
@@ -74,18 +75,222 @@ function Test-AndroidTestProcessCommandLine {
     }
 }
 
+function Get-VerifiedAndroidTestBackendIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$RepositoryRoot,
+        [AllowNull()][string]$EvidencePath
+    )
+
+    $listeners = @(
+        Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue |
+            Select-Object LocalAddress, OwningProcess -Unique
+    )
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -cne '127.0.0.1' -or
+        [int]$listeners[0].OwningProcess -le 0) {
+        throw 'Backend must have exactly one listener bound to 127.0.0.1:8080.'
+    }
+
+    $listenerPid = [int]$listeners[0].OwningProcess
+    $process = Get-Process -Id $listenerPid -ErrorAction Stop
+    if ($process.ProcessName -cne 'java' -or
+        [System.IO.Path]::GetFileName($process.Path) -cne 'java.exe') {
+        throw 'Loopback backend listener is not owned by the expected Java process.'
+    }
+    $processStartedAt = $process.StartTime.ToUniversalTime()
+
+    $evidenceRoot = Join-Path $RepositoryRoot 'docs\qa\evidence\platform-e2e-runs'
+    if ([string]::IsNullOrWhiteSpace($EvidencePath)) {
+        $evidenceFiles = @(
+            Get-ChildItem -LiteralPath $evidenceRoot -Filter 'backend-identity.json' -File -Recurse -ErrorAction SilentlyContinue
+        )
+    } else {
+        $evidenceFiles = @(Get-Item -LiteralPath $EvidencePath -ErrorAction Stop)
+    }
+    $matchingEvidence = @(
+        foreach ($file in $evidenceFiles) {
+            try {
+                $candidate = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+                if ([int]$candidate.processId -eq $listenerPid -and
+                    -not [string]::IsNullOrWhiteSpace([string]$candidate.processStartedAt)) {
+                    $candidateStartedAt = [DateTimeOffset]::Parse([string]$candidate.processStartedAt)
+                    if ([Math]::Abs(($candidateStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -le 2) {
+                        [pscustomobject]@{ File = $file; Identity = $candidate }
+                    }
+                }
+            } catch {
+                continue
+            }
+        }
+    )
+    if ($matchingEvidence.Count -ne 1) {
+        throw 'No unique run-specific backend identity evidence matches the current listener PID and process start time.'
+    }
+
+    $identity = $matchingEvidence[0].Identity
+    $identityFile = $matchingEvidence[0].File
+    foreach ($property in @(
+        'runId', 'profile', 'database', 'jdbcHost', 'jdbcPort', 'flyway', 'drawScheduler',
+        'financialPostingAndSimulation', 'processId', 'processStartedAt', 'backendUrl',
+        'emulatorBackendUrl', 'adminOrigin', 'bindAddress', 'sourceCommit', 'artifactPath',
+        'artifactSha256', 'sourceSha256', 'stdoutLogPath', 'stderrLogPath'
+    )) {
+        if ($null -eq $identity.PSObject.Properties[$property]) {
+            throw "Run-specific backend identity evidence is missing required field: $property."
+        }
+    }
+
+    $expectedRunDirectory = [System.IO.Path]::GetFullPath((Split-Path -Parent $identityFile.FullName))
+    $expectedRunRoot = [System.IO.Path]::GetFullPath((Join-Path $evidenceRoot ([string]$identity.runId)))
+    if ($identity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        -not $expectedRunDirectory.Equals($expectedRunRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        $identity.profile -cne 'android-test' -or $identity.database -cne 'bingo_qa_test' -or
+        $identity.jdbcHost -cne '127.0.0.1' -or [int]$identity.jdbcPort -ne 3306 -or
+        $identity.drawScheduler -cne 'disabled' -or
+        $identity.financialPostingAndSimulation -cne 'disabled' -or
+        $identity.backendUrl -cne 'http://127.0.0.1:8080' -or
+        $identity.emulatorBackendUrl -cne 'http://10.0.2.2:8080' -or
+        $identity.adminOrigin -cne 'http://127.0.0.1:5174' -or
+        $identity.bindAddress -cne '127.0.0.1' -or
+        [int]$identity.processId -ne $listenerPid) {
+        throw 'Current backend identity is outside the approved local android-test target.'
+    }
+
+    $evidenceStartedAt = [DateTimeOffset]::Parse([string]$identity.processStartedAt)
+    if ([Math]::Abs(($evidenceStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -gt 2) {
+        throw 'Saved process start time does not match the live backend process.'
+    }
+
+    $git = Get-Command git.exe -ErrorAction Stop
+    $currentCommit = & $git.Source -C $RepositoryRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or ([string]($currentCommit | Select-Object -First 1)).Trim() -cne [string]$identity.sourceCommit) {
+        throw 'Backend source commit does not match the current checkout.'
+    }
+    if ([string]$identity.sourceCommit -notmatch '^[0-9a-fA-F]{40}$' -or
+        [string]$identity.artifactSha256 -notmatch '^[0-9a-fA-F]{64}$' -or
+        [string]$identity.sourceSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        throw 'Backend source or artifact identity evidence is malformed.'
+    }
+
+    $artifactPath = [System.IO.Path]::GetFullPath([string]$identity.artifactPath)
+    $buildRoot = [System.IO.Path]::GetFullPath((Join-Path $env:TEMP "bingo-platform-$($identity.runId)\build") + '\')
+    if (-not $artifactPath.StartsWith($buildRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        -not (Test-Path -LiteralPath $artifactPath -PathType Leaf)) {
+        throw 'Backend artifact is not the exact run-specific build artifact.'
+    }
+    $artifactHash = (Get-FileHash -LiteralPath $artifactPath -Algorithm SHA256).Hash
+    if ($artifactHash -cne [string]$identity.artifactSha256) {
+        throw 'Backend artifact hash does not match run-specific identity evidence.'
+    }
+
+    $sourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $RepositoryRoot
+    if ($sourceFingerprint -cne [string]$identity.sourceSha256) {
+        throw 'Backend source fingerprint differs from the current source and QA runtime configuration.'
+    }
+
+    $resourcesPath = Join-Path $RepositoryRoot 'bingo-backend\src\test\resources'
+    $resourcesUri = ([Uri]::new(($resourcesPath.TrimEnd('\') + '\'))).AbsoluteUri
+    if (-not (Test-AndroidTestProcessCommandLine -ProcessId $listenerPid -JarPath $artifactPath -TestResourcesUri $resourcesUri)) {
+        throw 'Live backend command line does not match the run-specific artifact, android-test profile, resources, and loopback bind.'
+    }
+
+    $stdoutPath = [System.IO.Path]::GetFullPath([string]$identity.stdoutLogPath)
+    $stderrPath = [System.IO.Path]::GetFullPath([string]$identity.stderrLogPath)
+    $runtimeRoot = [System.IO.Path]::GetFullPath((Join-Path $env:TEMP "bingo-platform-$($identity.runId)"))
+    if ($stdoutPath -ceq $stderrPath -or
+        -not $stdoutPath.StartsWith($runtimeRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        -not $stderrPath.StartsWith($runtimeRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        -not (Test-Path -LiteralPath $stdoutPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $stderrPath -PathType Leaf)) {
+        throw 'Backend stdout/stderr logs are not unique, present, run-specific evidence.'
+    }
+    $logs = @(
+        Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue
+        Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue
+    )
+    $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $listenerPid +
+        ' profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
+        [regex]::Escape([string]$identity.flyway) + ' commit=' +
+        [regex]::Escape([string]$identity.sourceCommit) + ' artifactSha256=' +
+        [regex]::Escape([string]$identity.artifactSha256) + ' sourceSha256=' +
+        [regex]::Escape([string]$identity.sourceSha256)
+    $runtimeLine = [string]($logs | Where-Object { $_ -match $runtimePattern } | Select-Object -First 1)
+    $guardsLine = [string]($logs | Where-Object {
+        $_ -match 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174'
+    } | Select-Object -First 1)
+    $timestampMatch = [regex]::Match($runtimeLine, '^(?<time>\d{4}-\d{2}-\d{2}T[^\s]+)')
+    $runtimeTime = [DateTimeOffset]::MinValue
+    if (-not $timestampMatch.Success -or
+        -not [DateTimeOffset]::TryParse($timestampMatch.Groups['time'].Value, [ref]$runtimeTime) -or
+        $runtimeTime -lt $processStartedAt -or $runtimeTime -gt $processStartedAt.AddMinutes(5) -or
+        [string]::IsNullOrWhiteSpace($guardsLine)) {
+        throw 'Backend startup logs do not prove a current runtime identity and its disabled controls.'
+    }
+
+    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(5)
+    try {
+        $healthResponse = $client.GetAsync('http://127.0.0.1:8080/actuator/health').GetAwaiter().GetResult()
+        $healthText = $healthResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        if ([int]$healthResponse.StatusCode -ne 200) { throw 'Backend health endpoint did not return HTTP 200.' }
+        $health = $healthText | ConvertFrom-Json
+    } finally {
+        $client.Dispose()
+        $handler.Dispose()
+    }
+    if ($health.status -cne 'UP' -or $health.components.db.status -cne 'UP') {
+        throw 'Verified local backend or its database health component is not UP.'
+    }
+    $null = Assert-AndroidTestBackendIdentityFreshness `
+        -BackendIdentity $identity `
+        -ListenerProcessId $listenerPid `
+        -ListenerProcessStartedAt ([DateTimeOffset]$processStartedAt) `
+        -CurrentSourceCommit ([string]($currentCommit | Select-Object -First 1)).Trim() `
+        -CurrentSourceFingerprint $sourceFingerprint `
+        -ActualArtifactSha256 $artifactHash `
+        -RuntimeIdentityLine $runtimeLine `
+        -RuntimeGuardsLine $guardsLine `
+        -BackendHealth ([string]$health.status) `
+        -DatabaseHealth ([string]$health.components.db.status)
+
+    return [pscustomobject]@{
+        Identity = $identity
+        EvidencePath = $identityFile.FullName
+        BackendHealth = [string]$health.status
+        DatabaseHealth = [string]$health.components.db.status
+        RuntimeIdentityLine = $runtimeLine
+        RuntimeGuardsLine = $guardsLine
+        SourceFingerprint = $sourceFingerprint
+        ArtifactSha256 = $artifactHash
+        ProcessStartedAt = $processStartedAt.ToString('o')
+        ListenerProcessId = $listenerPid
+    }
+}
+
 function Get-AndroidTestBackendSourceFingerprint {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepositoryRoot)
 
     $backendRoot = Join-Path $RepositoryRoot 'bingo-backend'
-    $sourceRoot = Join-Path $backendRoot 'src\main'
+    $sourceRoots = @(
+        (Join-Path $backendRoot 'src\main'),
+        (Join-Path $backendRoot 'src\test\resources')
+    )
     $pomPath = Join-Path $backendRoot 'pom.xml'
-    if (-not (Test-Path -LiteralPath $sourceRoot) -or -not (Test-Path -LiteralPath $pomPath)) {
+    if (@($sourceRoots | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Container) }).Count -gt 0 -or
+        -not (Test-Path -LiteralPath $pomPath -PathType Leaf)) {
         throw 'Backend source fingerprint inputs are incomplete.'
     }
 
-    $files = @(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse) + @(Get-Item -LiteralPath $pomPath)
+    $files = @(
+        foreach ($sourceRoot in $sourceRoots) {
+            Get-ChildItem -LiteralPath $sourceRoot -File -Recurse
+        }
+    ) + @(Get-Item -LiteralPath $pomPath)
     $entries = foreach ($file in $files | Sort-Object FullName) {
         $relativePath = $file.FullName.Substring($backendRoot.Length).TrimStart('\').Replace('\', '/')
         $fileHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
@@ -170,6 +375,74 @@ function Assert-AndroidTestDatasource {
     return [pscustomobject]@{ Host = '127.0.0.1'; Port = 3306; Schema = 'bingo_qa_test' }
 }
 
+function Assert-AndroidTestLocalMysqlServiceIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ListenerAddress,
+        [Parameter(Mandatory)][int]$ListenerProcessId,
+        [Parameter(Mandatory)][string]$ListenerProcessName,
+        [Parameter(Mandatory)][int]$ListenerParentProcessId,
+        [Parameter(Mandatory)][string]$ServiceName,
+        [Parameter(Mandatory)][string]$ServiceState,
+        [Parameter(Mandatory)][int]$ServiceProcessId,
+        [Parameter(Mandatory)][string]$ServiceProcessName,
+        [Parameter(Mandatory)][string]$ServicePathName
+    )
+
+    if ($ListenerAddress -cne '127.0.0.1') {
+        throw 'Local MySQL must have exactly one IPv4 loopback listener.'
+    }
+    if ($ServiceName -cne 'MySQL80' -or $ServiceState -cne 'Running') {
+        throw 'The local MySQL80 service is not running.'
+    }
+    if ($ListenerProcessName -cne 'mysqld.exe' -or
+        $ServiceProcessName -cne 'mysqld.exe') {
+        throw 'The MySQL listener and service processes must be mysqld.exe.'
+    }
+    if ($ListenerProcessId -ne $ServiceProcessId -and
+        $ListenerParentProcessId -ne $ServiceProcessId) {
+        throw 'The MySQL listener process is not owned by or a direct child of the MySQL80 service.'
+    }
+
+    $executableMatch = [regex]::Match(
+        $ServicePathName,
+        '^\s*(?:"(?<quoted>[^"]+)"|(?<plain>\S+))'
+    )
+    $serviceExecutable = if ($executableMatch.Groups['quoted'].Success) {
+        $executableMatch.Groups['quoted'].Value
+    } elseif ($executableMatch.Groups['plain'].Success) {
+        $executableMatch.Groups['plain'].Value
+    } else {
+        ''
+    }
+    if ([System.IO.Path]::GetFileName($serviceExecutable) -cne 'mysqld.exe') {
+        throw 'The MySQL80 service executable is not mysqld.exe.'
+    }
+
+    $defaultsMatch = [regex]::Match(
+        $ServicePathName,
+        '--defaults-file=(?:"(?<quoted>[^"]+)"|(?<plain>\S+))'
+    )
+    $activeConfigPath = if ($defaultsMatch.Groups['quoted'].Success) {
+        $defaultsMatch.Groups['quoted'].Value
+    } elseif ($defaultsMatch.Groups['plain'].Success) {
+        $defaultsMatch.Groups['plain'].Value
+    } else {
+        ''
+    }
+    if ([string]::IsNullOrWhiteSpace($activeConfigPath) -or
+        -not (Test-Path -LiteralPath $activeConfigPath -PathType Leaf)) {
+        throw 'The active MySQL80 defaults file could not be verified.'
+    }
+
+    return [pscustomobject]@{
+        ServiceName = $ServiceName
+        ServiceProcessId = $ServiceProcessId
+        ListenerProcessId = $ListenerProcessId
+        ActiveConfigPath = $activeConfigPath
+    }
+}
+
 function Assert-AndroidTestMysqlIdentity {
     [CmdletBinding()]
     param(
@@ -195,6 +468,107 @@ function Assert-AndroidTestMysqlIdentity {
         ServerHost = $parts[2]
         Port = [int]$parts[3]
     }
+}
+
+function Assert-AndroidTestReadonlyGrants {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Grants,
+        [Parameter(Mandatory)][string]$Schema,
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)][ValidateSet('localhost', '127.0.0.1')][string]$AuthenticatedHost,
+        [Parameter(Mandatory)][string]$CurrentRole
+    )
+
+    if ($Schema -notin @('bingo_qa_test', 'bingo_qa_maven_test') -or
+        $Username -notmatch '^[A-Za-z0-9_]+$') {
+        throw 'Read-only database verification target is not an approved local QA identity.'
+    }
+    if ($CurrentRole.Trim() -cne 'NONE') {
+        throw 'Read-only database account has an active role; role-based privileges are not accepted.'
+    }
+
+    $quotedUser = "(?:'$([regex]::Escape($Username))'|$([regex]::Escape($Username)))"
+    $quotedHost = "(?:'$([regex]::Escape($AuthenticatedHost))'|$([regex]::Escape($AuthenticatedHost)))"
+    $usagePattern = '^GRANT USAGE ON \*\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
+    $selectPattern = '^GRANT SELECT ON ' + [regex]::Escape($Schema) + '\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
+    $hasScopedSelect = $false
+
+    foreach ($grant in $Grants) {
+        $normalized = ([string]$grant).Replace('`', '').Trim().ToUpperInvariant()
+        if ($normalized -match $usagePattern) { continue }
+        if ($normalized -match $selectPattern) {
+            $hasScopedSelect = $true
+            continue
+        }
+        throw 'Read-only database account has a global, cross-schema, writable, grant-option, or role privilege.'
+    }
+    if (-not $hasScopedSelect) {
+        throw 'Read-only database account lacks a schema-scoped SELECT grant.'
+    }
+
+    return [pscustomobject]@{
+        Schema = $Schema
+        Username = $Username
+        CurrentRole = 'NONE'
+        HasSchemaSelect = $true
+    }
+}
+
+function Assert-AndroidTestBackendIdentityFreshness {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][pscustomobject]$BackendIdentity,
+        [Parameter(Mandatory)][int]$ListenerProcessId,
+        [Parameter(Mandatory)][DateTimeOffset]$ListenerProcessStartedAt,
+        [Parameter(Mandatory)][string]$CurrentSourceCommit,
+        [Parameter(Mandatory)][string]$CurrentSourceFingerprint,
+        [Parameter(Mandatory)][string]$ActualArtifactSha256,
+        [Parameter(Mandatory)][string]$RuntimeIdentityLine,
+        [Parameter(Mandatory)][string]$RuntimeGuardsLine,
+        [Parameter(Mandatory)][string]$BackendHealth,
+        [Parameter(Mandatory)][string]$DatabaseHealth
+    )
+
+    foreach ($property in @(
+        'runId', 'processId', 'processStartedAt', 'sourceCommit', 'sourceSha256',
+        'artifactSha256', 'stdoutLogPath', 'stderrLogPath', 'flyway'
+    )) {
+        if ($null -eq $BackendIdentity.PSObject.Properties[$property]) {
+            throw "Run-specific backend identity evidence is missing required field: $property."
+        }
+    }
+    if ($BackendIdentity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        [int]$BackendIdentity.processId -ne $ListenerProcessId -or
+        [string]::IsNullOrWhiteSpace([string]$BackendIdentity.stdoutLogPath) -or
+        [string]::IsNullOrWhiteSpace([string]$BackendIdentity.stderrLogPath) -or
+        [string]$BackendIdentity.stdoutLogPath -ceq [string]$BackendIdentity.stderrLogPath) {
+        throw 'Backend identity evidence does not belong to the current run and listener.'
+    }
+    $evidenceStart = [DateTimeOffset]::Parse([string]$BackendIdentity.processStartedAt)
+    if ([Math]::Abs(($evidenceStart.UtcDateTime - $ListenerProcessStartedAt.UtcDateTime).TotalSeconds) -gt 2) {
+        throw 'Saved process start time does not match the live backend listener.'
+    }
+    if ($CurrentSourceCommit -notmatch '^[0-9a-fA-F]{40}$' -or
+        [string]$BackendIdentity.sourceCommit -cne $CurrentSourceCommit -or
+        [string]$BackendIdentity.sourceSha256 -cne $CurrentSourceFingerprint -or
+        [string]$BackendIdentity.artifactSha256 -cne $ActualArtifactSha256) {
+        throw 'Backend source commit, source fingerprint, or artifact hash differs from the current verified build.'
+    }
+    $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $ListenerProcessId +
+        ' profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
+        [regex]::Escape([string]$BackendIdentity.flyway) + ' commit=' +
+        [regex]::Escape($CurrentSourceCommit) + ' artifactSha256=' +
+        [regex]::Escape($ActualArtifactSha256) + ' sourceSha256=' +
+        [regex]::Escape($CurrentSourceFingerprint)
+    if ($RuntimeIdentityLine -notmatch $runtimePattern -or
+        $RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
+        throw 'Current startup logs do not prove the guarded runtime identity and controls.'
+    }
+    if ($BackendHealth -cne 'UP' -or $DatabaseHealth -cne 'UP') {
+        throw 'Current backend or database health is not UP.'
+    }
+    return $true
 }
 
 function Assert-AndroidTestE2EEnvironment {
@@ -308,4 +682,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Assert-AndroidTestDatasource, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useSession, type AdminAuthSession } from "../../api/session";
 import {
   createReceivingAccount,
   managedReceivingAccount,
@@ -35,6 +36,34 @@ vi.mock("../../api/admin", () => ({
   paymentGatewayProviders: vi.fn(),
   updateReceivingAccount: vi.fn(),
 }));
+
+vi.mock("../../api/session", () => ({
+  hasPermission: vi.fn((user: { effectivePermissions?: string[] } | null, permission: string) =>
+    user?.effectivePermissions?.includes(permission) === true),
+  useSession: vi.fn(),
+}));
+
+const sessionMock = vi.mocked(useSession);
+
+function sessionWithPermissions(effectivePermissions: string[]): AdminAuthSession {
+  return {
+    accessToken: "test-token",
+    tokenType: "Bearer",
+    user: {
+      id: 7,
+      displayName: "Gateway staff",
+      email: null,
+      phoneNumber: null,
+      roles: [],
+      identityType: "STAFF",
+      staffRoles: [],
+      effectivePermissions,
+      status: "ACTIVE",
+      createdAt: "",
+      updatedAt: "",
+    },
+  };
+}
 
 const account: ReceivingAccountManagementResponse = {
   id: 31,
@@ -113,7 +142,12 @@ function CurrentPath() {
   return <output data-testid="current-path">{location.pathname}</output>;
 }
 
-function renderPage(path: string, page: ReactNode) {
+function renderPage(path: string, page: ReactNode, permissions = [
+  "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+  "GATEWAY_RECEIVING_ACCOUNT_MANAGE",
+  "GATEWAY_RECEIVING_ACCOUNT_ACTIVATE",
+]) {
+  sessionMock.mockReturnValue(sessionWithPermissions(permissions));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -149,6 +183,18 @@ describe("ReceivingAccountsPage", () => {
     );
   });
 
+  it("does not offer account creation to view-only staff", async () => {
+    vi.mocked(managedReceivingAccounts).mockResolvedValue([account]);
+    renderPage("/payment-gateways/receiving-accounts", <ReceivingAccountsPage />, [
+      "GATEWAY_RECEIVING_ACCOUNT_VIEW",
+    ]);
+
+    expect(await screen.findByText((_content, element) =>
+      element?.tagName === "P" && element.textContent?.includes("****7890") === true,
+    )).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add receiving account" })).not.toBeInTheDocument();
+  });
+
   it("offers only operational providers and creates a provider-aware account", async () => {
     vi.mocked(paymentGatewayProviders).mockResolvedValue([
       provider("TELEBIRR", "Telebirr", true, true, true, ["ETB"]),
@@ -164,19 +210,85 @@ describe("ReceivingAccountsPage", () => {
     expect(screen.queryByRole("option", { name: /CBE Birr/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /M-PESA/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /Telebirr/ }));
+    await user.click(screen.getByRole("combobox", { name: "Account type" }));
+    await user.click(screen.getByRole("option", { name: "Merchant" }));
     await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
     await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
-    await user.type(screen.getByRole("textbox", { name: "Audit reason" }), "QA setup");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Initial account setup" }));
     await user.click(screen.getByRole("button", { name: "Create receiving account" }));
 
     await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       paymentProviderCode: "TELEBIRR",
+      accountType: "Merchant",
       accountHolderName: "Sunset Bingo",
       accountIdentifier: "1234567890",
       currency: "ETB",
       playerDepositsEnabled: true,
       gatewayAssignmentEnabled: true,
-      reason: "QA setup",
+      reason: "Initial account setup",
+    })));
+  });
+
+  it("allows custom account type and audit reason values when Other is selected", async () => {
+    vi.mocked(paymentGatewayProviders).mockResolvedValue([
+      provider("TELEBIRR", "Telebirr", true, true, true, ["ETB"]),
+    ]);
+    vi.mocked(createReceivingAccount).mockResolvedValue(account);
+    renderPage("/payment-gateways/receiving-accounts/new", <ReceivingAccountCreatePage />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Payment provider" }));
+    await user.click(screen.getByRole("option", { name: /Telebirr/ }));
+    await user.click(screen.getByRole("combobox", { name: "Account type" }));
+    await user.click(screen.getByRole("option", { name: "Other (enter manually)" }));
+    await user.type(screen.getByRole("textbox", { name: "Custom account type" }), "Agent");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Other (enter manually)" }));
+    await user.type(screen.getByRole("textbox", { name: "Custom audit reason" }), "Approved by treasury for pilot");
+    await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
+    await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
+    await user.click(screen.getByRole("button", { name: "Create receiving account" }));
+
+    await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      accountType: "Agent",
+      reason: "Approved by treasury for pilot",
+    })));
+  });
+
+  it("creates a disabled draft when the manager lacks activation permission", async () => {
+    vi.mocked(paymentGatewayProviders).mockResolvedValue([
+      provider("TELEBIRR", "Telebirr", true, true, true, ["ETB"]),
+    ]);
+    vi.mocked(createReceivingAccount).mockResolvedValue(account);
+    vi.mocked(managedReceivingAccount).mockResolvedValue(account);
+    vi.mocked(paymentGatewayDevices).mockResolvedValue([]);
+    vi.mocked(paymentGatewayEvents).mockResolvedValue({
+      content: [],
+      page: 0,
+      size: 25,
+      totalElements: 0,
+      totalPages: 0,
+      first: true,
+      last: true,
+    });
+    renderPage("/payment-gateways/receiving-accounts/new", <ReceivingAccountCreatePage />, [
+      "GATEWAY_RECEIVING_ACCOUNT_MANAGE",
+    ]);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("combobox", { name: "Payment provider" }));
+    await user.click(screen.getByRole("option", { name: /Telebirr/ }));
+    await user.type(screen.getByRole("textbox", { name: "Account holder name" }), "Sunset Bingo");
+    await user.type(screen.getByRole("textbox", { name: "Account identifier" }), "1234567890");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Initial account setup" }));
+    await user.click(screen.getByRole("button", { name: "Create receiving account" }));
+
+    await waitFor(() => expect(vi.mocked(createReceivingAccount).mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      active: false,
+      playerDepositsEnabled: false,
+      gatewayAssignmentEnabled: false,
     })));
   });
 
@@ -243,13 +355,14 @@ describe("ReceivingAccountsPage", () => {
     expect(await screen.findByText("****1234")).toBeInTheDocument();
     expect(screen.getByText("Initial setup")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Enable player deposits" }));
-    await user.type(screen.getByRole("textbox", { name: "Audit reason" }), "Pause while reviewing");
+    await user.click(screen.getByRole("combobox", { name: "Audit reason" }));
+    await user.click(screen.getByRole("option", { name: "Operational change" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(updateReceivingAccount).toHaveBeenCalledWith(31, expect.objectContaining({
       expectedConfigurationVersion: 4,
       playerDepositsEnabled: false,
-      reason: "Pause while reviewing",
+      reason: "Operational change",
     })));
     expect(paymentGatewayEvents).toHaveBeenCalledWith(expect.objectContaining({
       receivingAccountId: 31,

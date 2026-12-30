@@ -32,10 +32,12 @@ def require(condition, message):
 def main():
     workflows = {path.name: load(path) for path in sorted(WORKFLOWS.glob("*.yml"))}
     deploy = workflows["deploy.yml"]
-    require(set(deploy["on"]) == {"push", "workflow_dispatch"}, "web/backend deployment must support branch pushes and manual dispatch")
+    require(set(deploy["on"]) == {"push", "workflow_dispatch"},
+            "deployment workflow must support pushes and manual dispatch, but not run on PRs")
     require(deploy["on"]["push"].get("branches") == ["develop", "release"],
             "automatic test and production deployments must be limited to develop and release")
-    require(deploy.get("concurrency", {}).get("group") == "bingo-deploy-shared-host",
+    concurrency_group = deploy.get("concurrency", {}).get("group", "")
+    require(concurrency_group == "bingo-deploy-shared-host",
             "shared-host deployments must serialize across branches")
     detect_job = deploy["jobs"]["detect-changes"]
     require("environment" not in detect_job and "env" not in detect_job,
@@ -67,6 +69,9 @@ def main():
     require("osv-scanner-action" in dependency_scan.get("uses", "")
             and "--recursive" in dependency_scan.get("with", {}).get("scan-args", ""),
             "deployment must pass the repository dependency scan")
+    require("needs.detect-changes.result == 'success'" in dependency_scan.get("if", "")
+            and "needs.detect-changes.outputs.any == 'true'" in dependency_scan.get("if", ""),
+            "deployment dependency scanning must run only for detected application changes")
     require({"predeployment-validation", "dependency-scan"}.issubset(
         set(deploy["jobs"]["build-and-deploy"].get("needs", []))),
         "deployment must depend on acceptance tests and dependency scanning")
@@ -74,6 +79,9 @@ def main():
     for required in ("Bakaroo-Technology-Solutions/bingo-platform", "github.event_name == 'push'", "workflow_dispatch",
                      "refs/heads/develop", "refs/heads/release", "confirm_production"):
         require(required in deploy_gate, f"deploy job gate is missing {required}")
+    require("pull_request" not in deploy_gate
+            and "pull_request" not in detect_job.get("if", ""),
+            "deployment and change detection must never run for pull requests")
     require("refs/heads/main" not in deploy_gate,
             "application deployment must promote production from release, not main")
     require("needs.detect-changes.outputs.any == 'true'" in deploy_gate,
@@ -118,8 +126,10 @@ def main():
 
     ci = workflows["pr-validation-pipeline.yml"]
     require(set(ci["on"]["pull_request"]["branches"]) >= {"develop", "release", "main"}, "CI must validate PRs to all promotion branches")
-    require("osv-scanner-action" in workflows["pr-validation-pipeline.yml"]["jobs"]["dependency-scan"].get("uses", ""),
-            "PR validation must scan repository dependencies")
+    pr_dependency_scan = ci["jobs"]["dependency-scan"]
+    require("osv-scanner-action" in pr_dependency_scan.get("uses", "")
+            and "if" not in pr_dependency_scan,
+            "PR validation must scan dependencies for every pull request")
 
     player_ci = workflows["bingo-player-mobile-ci.yml"]
     require(set(player_ci["on"]["pull_request"].get("branches", [])) >= {"develop", "release", "main"}

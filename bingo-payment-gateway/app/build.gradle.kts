@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,7 +15,9 @@ android {
 
     defaultConfig {
         applicationId = "com.bakaroo.bingogateway"
-        minSdk = 26
+        // Match Bingo Player's Android 7.0 floor. Core library desugaring below
+        // supplies java.time and other newer JDK APIs on API 24 and 25.
+        minSdk = 24
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
@@ -57,10 +61,19 @@ android {
         }
     }
 
-    val releaseStorePath = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PATH").orNull
-    val releaseStorePassword = providers.environmentVariable("GATEWAY_ANDROID_KEYSTORE_PASSWORD").orNull
-    val releaseKeyAlias = providers.environmentVariable("GATEWAY_ANDROID_KEY_ALIAS").orNull
-    val releaseKeyPassword = providers.environmentVariable("GATEWAY_ANDROID_KEY_PASSWORD").orNull
+    // Production gateway releases reuse the established Player release signing
+    // configuration so both Android apps remain installable under their own IDs
+    // while sharing the same authorized company signing identity.
+    val playerSigningPropertiesFile = rootProject.file("../bingo-player/android/key.properties")
+    val playerSigningProperties = Properties().apply {
+        if (playerSigningPropertiesFile.isFile) {
+            playerSigningPropertiesFile.inputStream().use { load(it) }
+        }
+    }
+    val releaseStorePath = playerSigningProperties.getProperty("storeFile")
+    val releaseStorePassword = playerSigningProperties.getProperty("storePassword")
+    val releaseKeyAlias = playerSigningProperties.getProperty("keyAlias")
+    val releaseKeyPassword = playerSigningProperties.getProperty("keyPassword")
     val releaseSigningAvailable = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
         .all { !it.isNullOrBlank() }
 
@@ -89,7 +102,7 @@ android {
         }
         if (packagesProductionRelease) {
             check(releaseSigningAvailable && file(requireNotNull(releaseStorePath)).isFile) {
-                "Production release requires an authorized company keystore and GATEWAY_ANDROID_KEYSTORE_* environment variables"
+                "Production release requires the existing Player release signing configuration with an existing keystore"
             }
         }
     }
@@ -109,6 +122,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
@@ -137,11 +151,13 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // Keep Compose artifacts compatible with the stable API 36 toolchain.
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

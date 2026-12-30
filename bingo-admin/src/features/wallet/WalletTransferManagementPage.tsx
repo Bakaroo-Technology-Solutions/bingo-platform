@@ -1,7 +1,7 @@
 import { Box, Stack, Tab, Tabs } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { WalletTransfersPage } from "./WalletTransfersPage";
 import { WalletPoliciesPage } from "./WalletPoliciesPage";
@@ -13,21 +13,22 @@ export function WalletTransferManagementPage() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const isAdmin = Boolean(useSession()?.user.roles.includes("ADMIN"));
+  const session = useSession();
+  const canManagePolicy = hasPermission(session?.user, "FINANCE_TRANSFER_POLICY_MANAGE");
   const selectedTab =
-    isAdmin && location.pathname === transferPolicyPath ? "policy" : "history";
+    canManagePolicy && location.pathname === transferPolicyPath ? "policy" : "history";
 
   return (
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       <AdminPageHeader
         title={t("nav.walletTransfers")}
         description={
-          isAdmin
+          canManagePolicy
             ? t("Review player-to-player transfer history and manage transfer limits.")
             : undefined
         }
       />
-      {isAdmin ? (
+      {canManagePolicy ? (
         <Tabs
           value={selectedTab}
           onChange={(_, value: string) =>
@@ -50,9 +51,9 @@ export function WalletTransferManagementPage() {
         </Tabs>
       ) : null}
       <Box
-        role={isAdmin ? "tabpanel" : undefined}
-        id={isAdmin ? "wallet-transfers-panel" : undefined}
-        aria-labelledby={isAdmin ? `wallet-transfers-tab-${selectedTab}` : undefined}
+        role={canManagePolicy ? "tabpanel" : undefined}
+        id={canManagePolicy ? "wallet-transfers-panel" : undefined}
+        aria-labelledby={canManagePolicy ? `wallet-transfers-tab-${selectedTab}` : undefined}
       >
         {selectedTab === "policy" ? (
           <WalletPoliciesPage showHeader={false} />

@@ -4,7 +4,7 @@ import com.bakaroo.bingo.backend.feature.auth.service.BingoUserDetailsService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameWebSocketJwtChannelInterceptor.GameWebSocketTokenContext;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
-import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import java.time.Instant;
 import java.util.regex.Pattern;
 import org.springframework.messaging.Message;
@@ -54,7 +54,7 @@ public class GameWebSocketRevocationChannelInterceptor implements ChannelInterce
                     || !currentPrincipal.isAccountNonLocked()) {
                 return null;
             }
-            if (currentUser.hasRole(UserRole.PLAYER)
+            if (currentUser.getIdentityType() == UserIdentityType.PLAYER
                     && (tokenContext.playerSessionId() == null
                             || !tokenContext.playerSessionId().equals(currentUser.getActivePlayerSessionId())
                             || currentUser.getActivePlayerSessionExpiresAt() == null

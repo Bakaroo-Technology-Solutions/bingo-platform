@@ -41,10 +41,10 @@ logging:
   file:
     name: ${LOG_FILE:/opt/bingo/logs/bingo-backend.log}
   level:
-    root: ${LOG_LEVEL_ROOT:INFO}
-    com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:INFO}
-    org.hibernate.SQL: ${LOG_LEVEL_HIBERNATE_SQL:OFF}
-    org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_HIBERNATE_BIND:OFF}
+    root: ${LOG_LEVEL_ROOT:ERROR}
+    com.bakaroo.bingo.backend: ${LOG_LEVEL_APP:${LOG_LEVEL_ROOT:ERROR}}
+    org.hibernate.SQL: OFF
+    org.hibernate.orm.jdbc.bind: OFF
     org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
   structured:
     format:
@@ -53,12 +53,15 @@ logging:
     json:
       add:
         service: bingo-backend
-        environment: production
+        environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}
       stacktrace:
         max-length: 8192
         max-throwable-depth: 12
 
 app:
+  rbac:
+    migration-preflight:
+      require-active-administrator: true
   player-apk:
     enabled: ${APP_PLAYER_APK_ENABLED:false}
     storage-directory: ${APP_PLAYER_APK_STORAGE_DIRECTORY:/opt/bingo-apk}

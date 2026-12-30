@@ -60,6 +60,45 @@ void main() {
 
   tearDown(() => dio.close(force: true));
 
+  test('prefers exact wallet decimals and preserves exact request strings', () {
+    final balance = WalletBalance.fromJson({
+      'walletId': 7,
+      'currency': 'ETB',
+      'availableBalance': 1.01,
+      'availableBalanceExact': '99999999999999999.98',
+      'promotionalBalance': 0.01,
+      'promotionalBalanceExact': '0.01',
+      'totalBalance': 1.02,
+      'totalBalanceExact': '99999999999999999.99',
+      'updatedAt': '2026-12-01T00:00:00Z',
+    });
+    const request = WalletTransferRequest(
+      recipientPhoneNumber: '251911000001',
+      amount: '0.01',
+      currency: 'ETB',
+    );
+
+    expect(balance.availableBalance, '99999999999999999.98');
+    expect(balance.promotionalBalance, '0.01');
+    expect(balance.totalBalance, '99999999999999999.99');
+    expect(request.toJson()['amount'], '0.01');
+    expect(
+      WalletTransferRequest.fromJson(request.toJson()).amount,
+      '0.01',
+    );
+    expect(
+      WalletBalance.fromJson({
+        'walletId': 7,
+        'currency': 'ETB',
+        'availableBalance': 0.01,
+        'promotionalBalance': 0,
+        'totalBalance': 0.01,
+        'updatedAt': '2026-12-01T00:00:00Z',
+      }).availableBalance,
+      '0.01',
+    );
+  });
+
   test(
     'lobby list skips malformed items and accepts tolerant boolean values',
     () async {
@@ -178,7 +217,7 @@ void main() {
         final result = await WalletApi(dio).submitDeposit(
           const DepositRequest(
             receivingBankAccountId: 3,
-            submittedCashAmount: 25.5,
+            submittedCashAmount: '25.50',
             currency: 'ETB',
             telebirrReference: 'AB123',
             payerPhoneNumber: '0911 223 344',
@@ -196,7 +235,7 @@ void main() {
         );
         expect(adapter.requests.single.data, {
           'receivingBankAccountId': 3,
-          'submittedCashAmount': 25.5,
+          'submittedCashAmount': '25.50',
           'currency': 'ETB',
           'telebirrReference': 'AB123',
           'payerPhoneNumber': '0911 223 344',
@@ -223,7 +262,7 @@ void main() {
 
         await WalletApi(dio).submitDeposit(
           const DepositRequest(
-            submittedCashAmount: 25,
+            submittedCashAmount: '25',
             currency: 'ETB',
             telebirrReference: 'AB123',
           ),
@@ -231,7 +270,7 @@ void main() {
         );
 
         expect(adapter.requests.single.data, {
-          'submittedCashAmount': 25,
+          'submittedCashAmount': '25',
           'currency': 'ETB',
           'telebirrReference': 'AB123',
           'submissionMethod': 'MANUAL',
@@ -252,7 +291,7 @@ void main() {
           'createdAt': '2026-05-01T10:00:00Z',
         };
         const request = WithdrawalRequest(
-          amount: 25.5,
+          amount: '25.50',
           currency: 'ETB',
           destinationType: 'BANK',
           accountName: 'Player',
@@ -294,7 +333,7 @@ void main() {
         final result = await WalletApi(dio).submitTransfer(
           const WalletTransferRequest(
             recipientPhoneNumber: '0922000000',
-            amount: 10,
+            amount: '10',
             currency: 'ETB',
           ),
           'transfer-key',
@@ -322,7 +361,7 @@ void main() {
           WalletApi(dio).submitTransfer(
             const WalletTransferRequest(
               recipientPhoneNumber: '0922000000',
-              amount: 10,
+              amount: '10',
               currency: 'ETB',
             ),
             'transfer-key',
@@ -515,7 +554,7 @@ void main() {
           7,
           1,
           'single-key',
-          expectedTicketPrice: 5.25,
+          expectedTicketPrice: '5.25',
           expectedCurrency: 'ETB',
         );
         expect(result.tickets.single.id, 43);
@@ -661,7 +700,7 @@ void main() {
           2,
           'quoted-batch',
           strategy: 'sequential',
-          expectedTicketPrice: 7.5,
+          expectedTicketPrice: '7.50',
           expectedCurrency: 'ETB',
         );
 

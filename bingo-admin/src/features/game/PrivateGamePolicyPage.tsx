@@ -20,16 +20,20 @@ import { useTranslation } from "react-i18next";
 import { formatEthiopianDateTime } from "../../utils/ethiopianDateTime";
 import { activatePrivateGamePolicy, createPrivateGamePolicy, deactivatePrivateGamePolicy, privateGamePolicyHistory } from "../../api/admin";
 import type { PrivateGamePolicyItemResponse } from "../../api/admin";
-import { useSession } from "../../api/session";
+import { hasPermission, useSession } from "../../api/session";
 import { getUserFacingErrorMessage, parseApiError } from "../../api/types";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
+import {
+  compareDecimalAmounts,
+  isValidMoneyInput,
+} from "../../utils/moneyFormatting";
 
 const minimumFeePattern = /^(?:0|[1-9]\d{0,16})(?:\.\d{1,2})?$/;
 
 interface DraftInput {
-  winnerPayoutPercentage: number;
-  minimumPlatformFee: number;
+  winnerPayoutPercentage: string;
+  minimumPlatformFee: string;
   reason: string;
 }
 
@@ -59,7 +63,7 @@ export function PrivateGamePolicyPage() {
   const [uncertainTransition, setUncertainTransition] = useState<PolicyActivation | null>(null);
   const policies = history.data?.content ?? [];
   const activePolicy = policies.find(policy => policy.status === "ACTIVE");
-  const isAdmin = session?.user.roles.includes("ADMIN") === true;
+  const isAdmin = hasPermission(session?.user, "GAME_POLICY_MANAGE");
 
   useEffect(() => {
     if (!initializedFromActive && activePolicy) {
@@ -118,16 +122,18 @@ export function PrivateGamePolicyPage() {
     },
   });
 
-  const percentage = Number(winnerPercentage);
-  const fee = Number(minimumFee);
-  const validMoney = minimumFeePattern.test(minimumFee);
-  const canSave = Number.isFinite(percentage)
-    && percentage >= 0.01 && percentage <= 100
-    && validMoney && Number.isFinite(fee) && fee >= 0
+  const percentageMinimum = compareDecimalAmounts(winnerPercentage, "0.01");
+  const percentageMaximum = compareDecimalAmounts(winnerPercentage, "100");
+  const feeMinimum = compareDecimalAmounts(minimumFee, "0");
+  const validMoney = minimumFeePattern.test(minimumFee) && isValidMoneyInput(minimumFee);
+  const canSave = isValidMoneyInput(winnerPercentage)
+    && percentageMinimum !== null && percentageMinimum >= 0
+    && percentageMaximum !== null && percentageMaximum <= 0
+    && validMoney && feeMinimum !== null && feeMinimum >= 0
     && reason.trim().length > 0;
   const createInput: DraftInput = {
-    winnerPayoutPercentage: percentage,
-    minimumPlatformFee: fee,
+    winnerPayoutPercentage: winnerPercentage,
+    minimumPlatformFee: minimumFee,
     reason: reason.trim(),
   };
   const formLocked = createDraft.isPending || uncertainCreate;
@@ -163,20 +169,20 @@ export function PrivateGamePolicyPage() {
         <Typography variant="h6">{t("Create draft")}</Typography>
         <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
           <TextField
-            type="number"
+            type="text"
             label={t("Winner payout (%)")}
             value={winnerPercentage}
             onChange={event => setWinnerPercentage(event.target.value)}
-            inputProps={{ min: 0.01, max: 100, step: 0.01 }}
+            inputProps={{ inputMode: "decimal" }}
             disabled={formLocked}
             fullWidth
           />
           <TextField
-            type="number"
+            type="text"
             label={t("Minimum platform fee (ETB)")}
             value={minimumFee}
             onChange={event => setMinimumFee(event.target.value)}
-            inputProps={{ min: 0, step: 0.01 }}
+            inputProps={{ inputMode: "decimal" }}
             disabled={formLocked}
             fullWidth
           />

@@ -1,5 +1,9 @@
 package com.bakaroo.bingo.backend.feature.support;
 
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
+
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+
 import com.bakaroo.bingo.backend.MySqlIntegrationTest;
 import com.bakaroo.bingo.backend.feature.auth.dto.LoginRequest;
 import com.bakaroo.bingo.backend.feature.auth.service.EthiopianPhoneNormalizer;
@@ -15,6 +19,7 @@ import com.bakaroo.bingo.backend.feature.support.repository.SupportMessageReposi
 import com.bakaroo.bingo.backend.feature.support.repository.SupportTicketRepository;
 import com.bakaroo.bingo.backend.feature.support.service.SupportService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
+import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleRepository;
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
@@ -62,6 +67,9 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
         UserRepository userRepository;
 
         @Autowired
+        StaffRoleRepository staffRoleRepository;
+
+        @Autowired
         PasswordEncoder passwordEncoder;
 
         @Autowired
@@ -99,11 +107,9 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
 
         private User player;
         private User otherPlayer;
-        private User admin;
         private User support;
         private String playerPhoneNumber;
         private String otherPlayerPhoneNumber;
-        private String adminPhoneNumber;
 
         @BeforeEach
         void setUp() {
@@ -118,43 +124,37 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                 long uniqueSeed = System.currentTimeMillis() % 100_000_000L;
                 playerPhoneNumber = String.format("09%08d", uniqueSeed);
                 otherPlayerPhoneNumber = String.format("09%08d", (uniqueSeed + 3) % 100_000_000L);
-                adminPhoneNumber = String.format("09%08d", (uniqueSeed + 1) % 100_000_000L);
 
                 Instant now = Instant.now();
                 player = userRepository.save(User.create(
                                 phoneNormalizer.normalize(playerPhoneNumber),
                                 "Support Player",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
                 otherPlayer = userRepository.save(User.create(
                                 phoneNormalizer.normalize(otherPlayerPhoneNumber),
                                 "Other Support Player",
                                 passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
+                                AccountStatus.ACTIVE, UserIdentityType.PLAYER,
                                 Set.of(UserRole.PLAYER),
                                 now));
-                admin = userRepository.save(User.create(
-                                phoneNormalizer.normalize(adminPhoneNumber),
-                                "Support Admin",
-                                passwordEncoder.encode("123456"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.ADMIN),
-                                now));
-                support = userRepository.save(User.create(
+                support = User.create(
                                 phoneNormalizer.normalize(String.format("09%08d", (uniqueSeed + 2) % 100_000_000L)),
                                 "Support Specialist",
                                 passwordEncoder.encode("SupportPass123!"),
-                                AccountStatus.ACTIVE,
-                                Set.of(UserRole.SUPPORT),
-                                now));
+                                AccountStatus.ACTIVE,                                UserIdentityType.STAFF,
+                                Set.of(),
+                                now);
+                support.replaceStaffRoles(Set.copyOf(staffRoleRepository.findAllById(Set.of("CUSTOMER_SUPPORT"))));
+                support = userRepository.save(support);
         }
 
         @Test
         void supportTicketFlowHidesInternalNotesFromRequesterAndRequiresResolutionSummary() throws Exception {
                 String playerToken = loginToken(playerPhoneNumber, "123456");
-                String adminToken = loginToken(adminPhoneNumber, "123456");
+                String supportToken = jwtService.generateToken(support);
 
                 String createResponse = mockMvc.perform(post("/api/v1/support/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
@@ -188,7 +188,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.id").value(ticketId));
 
                 mockMvc.perform(post("/api/v1/admin/support/tickets/" + ticketId + "/notes")
-                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-internal-note-01")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(
@@ -203,7 +203,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.messages[0].body").value("Top-up did not arrive"));
 
                 mockMvc.perform(put("/api/v1/admin/support/tickets/" + ticketId + "/status")
-                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-close-missing-summary")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
@@ -213,7 +213,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(jsonPath("$.code").value("RESOLUTION_SUMMARY_REQUIRED"));
 
                 mockMvc.perform(put("/api/v1/admin/support/tickets/" + ticketId + "/status")
-                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "support-resolve-01")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
@@ -259,7 +259,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
         @Test
         void reopeningResolvedTicketClearsCurrentResolutionAndPreservesAuditHistory() throws Exception {
                 String playerToken = loginToken(playerPhoneNumber, "123456");
-                String adminToken = loginToken(adminPhoneNumber, "123456");
+                String supportToken = jwtService.generateToken(support);
                 String response = mockMvc.perform(post("/api/v1/support/tickets")
                                 .header("Authorization", "Bearer " + playerToken)
                                 .header("Idempotency-Key", "reopen-create-key")
@@ -270,7 +270,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
                 long ticketId = objectMapper.readTree(response).get("id").asLong();
                 mockMvc.perform(put("/api/v1/admin/support/tickets/{id}/status", ticketId)
-                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "reopen-resolve-key")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
@@ -281,7 +281,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
                 Instant resolvedUpdatedAt = resolved.getUpdatedAt();
 
                 mockMvc.perform(put("/api/v1/admin/support/tickets/{id}/status", ticketId)
-                                .header("Authorization", "Bearer " + adminToken)
+                                .header("Authorization", "Bearer " + supportToken)
                                 .header("Idempotency-Key", "reopen-open-key")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(new SupportTicketStatusUpdateRequest(
@@ -430,7 +430,7 @@ class SupportIntegrationTest extends MySqlIntegrationTest {
 
         private String loginToken(String phoneNumber, String password) throws Exception {
                 User user = userRepository.findByNormalizedPhone(phoneNormalizer.normalize(phoneNumber)).orElseThrow();
-                if (!user.hasRole(UserRole.PLAYER)) {
+                if (!user.isPlayerIdentity()) {
                         return jwtService.generateToken(user);
                 }
                 String response = mockMvc.perform(post("/api/v1/auth/login")

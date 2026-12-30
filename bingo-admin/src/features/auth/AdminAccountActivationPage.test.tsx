@@ -20,7 +20,7 @@ vi.mock("../../api/admin", () => ({
 
 vi.mock("../../api/types", () => ({
   parseApiError: (error: unknown) => ({
-    code: "ACTIVATION_FAILED",
+    code: (error as { response?: { data?: { code?: string } } })?.response?.data?.code ?? "ACTIVATION_FAILED",
     message: (error as Error).message,
     status: (error as { response?: { status?: number } })?.response?.status ?? 0,
   }),
@@ -63,7 +63,7 @@ describe("AdminAccountActivationPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     activateMock.mockResolvedValue(undefined);
-    validateActivationMock.mockResolvedValue(undefined);
+    validateActivationMock.mockResolvedValue({ onboardingState: "READY_FOR_ACTIVATION" });
     resetMock.mockResolvedValue(undefined);
     validateResetMock.mockResolvedValue(undefined);
   });
@@ -142,9 +142,38 @@ describe("AdminAccountActivationPage", () => {
     expect(screen.queryByRole("button", { name: "Activate account" })).not.toBeInTheDocument();
   });
 
+  it("shows onboarding status and waits for independent approval before rendering password fields", async () => {
+    const user = userEvent.setup();
+    validateActivationMock
+      .mockResolvedValueOnce({ onboardingState: "AWAITING_INDEPENDENT_APPROVAL" })
+      .mockResolvedValueOnce({ onboardingState: "READY_FOR_ACTIVATION" });
+    renderPage();
+
+    expect(await screen.findByText(/Your role assignment is awaiting independent approval/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByLabelText(/New password/)).toBeInTheDocument();
+  });
+
+  it("returns to the approval waiting state if approval changes after token validation", async () => {
+    const user = userEvent.setup();
+    activateMock.mockRejectedValue({
+      response: { status: 409, data: { code: "STAFF_ROLE_APPROVAL_PENDING" } },
+    });
+    renderPage();
+    await user.type(await screen.findByLabelText(/New password/), "new-password-123");
+    await user.type(screen.getByLabelText(/Confirm new password/), "new-password-123");
+    await user.click(screen.getByRole("button", { name: "Activate account" }));
+
+    expect(await screen.findByText(/Your role assignment is awaiting independent approval/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
+  });
+
   it("does not show password fields while an activation link is being checked", async () => {
     let finishValidation: (() => void) | undefined;
-    validateActivationMock.mockReturnValue(new Promise<void>(resolve => { finishValidation = resolve; }));
+    validateActivationMock.mockReturnValue(new Promise(resolve => { finishValidation = () => resolve({
+      onboardingState: "READY_FOR_ACTIVATION",
+    }); }));
     renderPage();
     expect(screen.getByText("Checking activation link...")).toBeInTheDocument();
     expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();

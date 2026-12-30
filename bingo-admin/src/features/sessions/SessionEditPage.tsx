@@ -12,6 +12,12 @@ import { StatusState } from "../../components/StatusState";
 import { EthiopianDatePicker } from "../../components/EthiopianDatePicker";
 import { translateAdminStatus, translateAdminValue } from "../../i18n";
 import { currentCalendarPreference, ethiopianDateInputToGregorianDate, formatDateTimeInTimeZone, formatEthiopianDateInput, getDeviceTimeZone } from "../../utils/ethiopianDateTime";
+import {
+  compareDecimalAmounts,
+  isDecimalAmountAtLeast,
+  isValidMoneyInput,
+  minorUnitsToDecimal,
+} from "../../utils/moneyFormatting";
 import { formatDateTimeLocal, resolveScheduleTime } from "./sessionScheduleTime";
 import { canCancelSession, sessionCancellationResult } from "./sessionCancellation";
 import { useIdempotencyKey } from "../common/useIdempotencyKey";
@@ -88,14 +94,24 @@ export function SessionEditPage() {
   const scheduleTimeContext = room
     ? `${t("Device local time")} (${deviceTimeZone}) · ${t("Room local time")}: ${roomScheduleTime ?? room.timezone}`
     : t("Choose a room to set its local time zone.");
+  const ticketPriceComparison = compareDecimalAmounts(ticketPrice, "0.01");
+  const prizePercentageLowerComparison = compareDecimalAmounts(prizePercentage, "0");
+  const prizePercentageUpperComparison = compareDecimalAmounts(prizePercentage, "100");
+  const minimumPrizeAmount = /^\d+$/.test(sessionCapacity)
+    ? minorUnitsToDecimal(BigInt(sessionCapacity))
+    : "0";
   const valid = Boolean(session && room && name.trim() && name.trim().length <= 120 && start?.instant
-    && /^\d+(\.\d{1,2})?$/.test(ticketPrice) && Number(ticketPrice) >= 0.01
-    && /^\d+(\.\d{1,2})?$/.test(prizePercentage) && Number(prizePercentage) >= 0 && Number(prizePercentage) <= 100
+    && isValidMoneyInput(ticketPrice)
+    && ticketPriceComparison !== null && ticketPriceComparison >= 0
+    && isValidMoneyInput(prizePercentage)
+    && prizePercentageLowerComparison !== null && prizePercentageLowerComparison >= 0
+    && prizePercentageUpperComparison !== null && prizePercentageUpperComparison <= 0
     && /^[A-Z]{3}$/.test(currency.trim())
     && /^\d+$/.test(sessionCapacity) && Number(sessionCapacity) > 0
     && /^\d+$/.test(maxTicketsPerPlayer) && Number(maxTicketsPerPlayer) > 0
     && prizes.length > 0 && new Set(prizes.map((prize) => prize.prizeType)).size === prizes.length
-    && prizes.every((prize) => Number(prize.amount) >= Number(sessionCapacity) / 100));
+    && prizes.every((prize) => isValidMoneyInput(prize.amount) &&
+      isDecimalAmountAtLeast(prize.amount, minimumPrizeAmount)));
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -107,11 +123,11 @@ export function SessionEditPage() {
       configuredPatterns: prizes.map((prize) => prize.prizeType),
       configuredPrizes: prizes.map((prize) => ({
         prizeType: prize.prizeType,
-        amount: Number(prize.amount),
+        amount: prize.amount,
         settlementPath: "PLAYER_WALLET",
       })),
-      ticketPrice: Number(ticketPrice),
-      prizePercentage: Number(prizePercentage),
+      ticketPrice,
+      prizePercentage,
       currency: currency.trim().toUpperCase(),
       sessionCapacity: Number(sessionCapacity),
       maxTicketsPerPlayer: Number(maxTicketsPerPlayer),
@@ -177,8 +193,8 @@ export function SessionEditPage() {
               ? <EthiopianDatePicker label={t("Ethiopian calendar date")} value={date} onChange={setDate} required helperText={scheduleTimeContext} />
               : <TextField label={t("Gregorian calendar date")} type="date" value={date} onChange={(event) => setDate(event.target.value)} fullWidth required helperText={scheduleTimeContext} slotProps={{ inputLabel: { shrink: true } }} />}</Grid>
             <Grid item xs={12} md={6}><TextField label={t("Scheduled time")} type="time" value={time} onChange={(event) => setTime(event.target.value)} fullWidth required slotProps={{ inputLabel: { shrink: true } }} helperText={scheduleTimeContext} /></Grid>
-            <Grid item xs={12} md={3}><TextField label={t("Ticket price")} type="number" value={ticketPrice} onChange={(event) => setTicketPrice(event.target.value)} inputProps={{ min: 0.01, step: 0.01 }} fullWidth required /></Grid>
-            <Grid item xs={12} md={3}><TextField label={t("Prize percentage (%)")} type="number" value={prizePercentage} onChange={(event) => setPrizePercentage(event.target.value)} inputProps={{ min: 0, max: 100, step: 0.01 }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Ticket price")} type="text" value={ticketPrice} onChange={(event) => setTicketPrice(event.target.value)} inputProps={{ inputMode: "decimal" }} fullWidth required /></Grid>
+            <Grid item xs={12} md={3}><TextField label={t("Prize percentage (%)")} type="text" value={prizePercentage} onChange={(event) => setPrizePercentage(event.target.value)} inputProps={{ inputMode: "decimal" }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} inputProps={{ maxLength: 3 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Session capacity")} type="number" value={sessionCapacity} onChange={(event) => setSessionCapacity(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
             <Grid item xs={12} md={3}><TextField label={t("Maximum tickets per player")} type="number" value={maxTicketsPerPlayer} onChange={(event) => setMaxTicketsPerPlayer(event.target.value)} inputProps={{ min: 1, step: 1 }} fullWidth required /></Grid>
@@ -208,7 +224,7 @@ export function SessionEditPage() {
                   ) : null}
                 </Stack>
               </Grid>
-              <Grid item xs={12} sm={4}><TextField label={`${t("Prize amount")} (${session.currency})`} type="number" value={prize.amount} inputProps={{ min: session.sessionCapacity / 100, step: 0.01 }} onChange={(event) => changePrize(index, { amount: event.target.value })} fullWidth /></Grid>
+              <Grid item xs={12} sm={4}><TextField label={`${t("Prize amount")} (${session.currency})`} type="text" value={prize.amount} inputProps={{ inputMode: "decimal" }} onChange={(event) => changePrize(index, { amount: event.target.value })} fullWidth /></Grid>
             </Grid>)}
           </Stack>
           <Stack direction="row" spacing={1} justifyContent="space-between" flexWrap="wrap">

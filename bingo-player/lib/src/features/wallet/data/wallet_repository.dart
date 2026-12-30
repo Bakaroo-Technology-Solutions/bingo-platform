@@ -8,6 +8,10 @@ final walletRepositoryProvider = Provider<WalletRepository>((ref) {
   return WalletRepository(ref.watch(walletApiProvider));
 });
 
+final walletBalanceProvider = FutureProvider.autoDispose<WalletBalance>(
+  (ref) => ref.read(walletRepositoryProvider).getBalance(),
+);
+
 class WalletRepository {
   WalletRepository(this._api);
 

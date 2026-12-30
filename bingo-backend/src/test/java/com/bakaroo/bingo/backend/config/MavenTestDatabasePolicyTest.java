@@ -36,7 +36,7 @@ class MavenTestDatabasePolicyTest {
     }
 
     @Test
-    void acceptsPort3307OnlyWhenDisposableInstanceIsExplicitlyApproved() {
+    void acceptsAnExplicitlyApprovedDisposableInstancePort() {
         assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
                 "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, false));
 
@@ -44,6 +44,12 @@ class MavenTestDatabasePolicyTest {
                 "jdbc:mysql://127.0.0.1:3307/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, true);
 
         assertEquals(3307, target.port());
+
+        MavenTestDatabasePolicy.Target customPort = MavenTestDatabasePolicy.validate(
+                "jdbc:mysql://127.0.0.1:3311/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, true, 3311);
+        assertEquals(3311, customPort.port());
+        assertThrows(IllegalStateException.class, () -> MavenTestDatabasePolicy.validate(
+                "jdbc:mysql://127.0.0.1:3312/bingo_qa_maven_test", MavenTestDatabasePolicy.USERNAME, true, 3311));
     }
 
     @Test

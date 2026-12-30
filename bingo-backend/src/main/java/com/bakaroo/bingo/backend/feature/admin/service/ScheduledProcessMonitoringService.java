@@ -76,9 +76,12 @@ public class ScheduledProcessMonitoringService {
             status = recent.successfulSessionEvaluations() == 0 ? "FAILED" : "DEGRADED";
         } else if (persisted.failedSessions() > 0) {
             status = "DEGRADED";
+        } else if (recent.lastSuccessfulProcessingAt() == null) {
+            status = "NOT_STARTED";
         } else {
             status = "HEALTHY";
         }
+        Instant observedAt = Instant.now();
         List<AutomaticClaimSessionFailureResponse> details = persisted.failedSessionDetails().stream()
                 .map(failure -> new AutomaticClaimSessionFailureResponse(
                         failure.sessionId(), failure.consecutiveFailures(), failure.firstFailedAt(),
@@ -92,12 +95,15 @@ public class ScheduledProcessMonitoringService {
                 recent.successfulSessionEvaluations(),
                 recent.failedSessionEvaluations(),
                 recent.claimsCreated(),
+                recent.ticketsEvaluated(),
                 persisted.eligibleClaimsAwaitingCreation(),
                 persisted.incompleteClosedSweeps(),
                 persisted.oldestOutstandingAt(),
                 persisted.oldestOutstandingAt() == null ? null
-                        : Math.max(0, Duration.between(persisted.oldestOutstandingAt(), Instant.now()).toMillis()),
+                        : Math.max(0, Duration.between(persisted.oldestOutstandingAt(), observedAt).toMillis()),
                 recent.lastSuccessfulProcessingAt(),
+                recent.lastSuccessfulProcessingAt() == null ? null
+                        : Math.max(0, Duration.between(recent.lastSuccessfulProcessingAt(), observedAt).toMillis()),
                 recent.completedAt() == null ? null : recent.durationMillis(),
                 recent.lastEvaluatedDrawSequence(),
                 persisted.pendingHistoricalRecoveries(),

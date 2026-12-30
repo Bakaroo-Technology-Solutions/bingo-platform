@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$UseLocalSyntheticFixtures
+    [switch]$UseLocalSyntheticFixtures,
+    [string]$PlayerSerial = 'emulator-5554'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,7 +13,6 @@ if ($identity.Name -match 'CodexSandboxOffline') {
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$statusPath = Join-Path $repoRoot 'docs\qa\evidence\module-06a5\backend-identity-preflight.json'
 $envPath = Join-Path $repoRoot 'bingo-backend\.env.test'
 $evidenceDir = Join-Path $repoRoot 'docs\qa\evidence\module-06a9'
 $appRoot = Join-Path $repoRoot 'bingo-player'
@@ -37,8 +37,10 @@ $backend = $null
 $securePin = $null
 $secureAdminPassword = $null
 $settings = $null
+$playerTunnelCreated = $false
 $mysqlUser = $null
 $mysqlPassword = $null
+$mysqlUrl = $null
 $playerId = 0L
 $createdSessionId = 0L
 $createdTicketId = 0L
@@ -48,6 +50,7 @@ $pin = $null
 $adminPassword = $null
 $startedAt = (Get-Date).ToString('o')
 Import-Module $policyModule -Force
+Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
 
 function Read-EnvFile([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw 'The approved local .env.test file is missing.' }
@@ -61,12 +64,34 @@ function Read-EnvFile([string]$Path) {
 }
 
 function Invoke-QaMysql([string]$Sql) {
+    if (@($Sql -split ';' | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_) -and
+        $_ -notmatch '^\s*SELECT\b' -and $_ -notmatch '^\s*SHOW GRANTS FOR CURRENT_USER\(\)\s*$'
+    }).Count -gt 0) {
+        throw 'Player E2E database snapshots permit SELECT statements only.'
+    }
     $env:MYSQL_PWD = $mysqlPassword
     try {
         $result = $Sql | & $mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names
         if ($LASTEXITCODE -ne 0) { throw 'Read-only MySQL query failed; SQL output was suppressed.' }
         return ,@($result | ForEach-Object { [string]$_ })
     } finally { Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue }
+}
+
+function Assert-QaReadonlyIdentity {
+    $identityRows = Invoke-QaMysql 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
+    if ($identityRows.Count -ne 1) { throw 'Read-only QA database identity query returned an unexpected shape.' }
+    $parts = $identityRows[0] -split "`t"
+    if ($parts.Count -ne 5 -or $parts[0] -cne 'bingo_qa_test' -or
+        $parts[1] -notmatch ('^' + [regex]::Escape($mysqlUser) + '@(localhost|127\.0\.0\.1)$') -or
+        [string]::IsNullOrWhiteSpace($parts[2]) -or $parts[3] -cne '3306' -or $parts[4] -cne 'NONE') {
+        throw 'Read-only QA database connection identity is not the exact local schema/account.'
+    }
+    $grantRows = Invoke-QaMysql 'SHOW GRANTS FOR CURRENT_USER()'
+    $null = Assert-AndroidTestReadonlyGrants -Grants $grantRows -Schema 'bingo_qa_test' `
+        -Username $mysqlUser `
+        -AuthenticatedHost ([regex]::Match($parts[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
+        -CurrentRole $parts[4]
 }
 
 function Get-ReadOnlySnapshot([long]$ExcludeWalletOwnerId = 0) {
@@ -117,30 +142,30 @@ function Get-AccountStatus([string]$NormalizedPhone) {
 
 function Get-AdminStatus([string]$Email) {
     $escapedEmail = $Email.Replace("'", "''")
-    $rows = Invoke-QaMysql "SELECT CONCAT(COUNT(DISTINCT u.id),'|',COALESCE(MAX(u.status),'MISSING'),'|',COALESCE(SUM(r.role='ADMIN'),0)) FROM users u LEFT JOIN user_roles r ON r.user_id=u.id WHERE LOWER(u.email)=LOWER('$escapedEmail');"
+    $rows = Invoke-QaMysql "SELECT CONCAT(COUNT(*),'|',COALESCE(MAX(u.status),'MISSING'),'|',COALESCE(MAX(u.identity_type='STAFF'),0),'|',COALESCE(MAX(EXISTS(SELECT 1 FROM user_staff_roles ur JOIN staff_roles sr ON sr.role_key=ur.role_key JOIN staff_role_permissions srp ON srp.role_key=sr.role_key WHERE ur.user_id=u.id AND sr.role_key='SYSTEM_ADMIN' AND sr.active=1 AND srp.permission_key='DASHBOARD_VIEW')),0)) FROM users u WHERE LOWER(u.email)=LOWER('$escapedEmail');"
     if ($rows.Count -ne 1) { throw 'Admin account status query returned an unexpected shape.' }
     $parts = $rows[0].Split('|')
-    if ($parts.Count -ne 3) { throw 'Admin account status query was not parseable.' }
-    return [ordered]@{ matchingAccounts = [int]$parts[0]; status = $parts[1]; hasAdminRole = ([int]$parts[2] -gt 0) }
+    if ($parts.Count -ne 4) { throw 'Admin account status query was not parseable.' }
+    return [ordered]@{
+        matchingAccounts = [int]$parts[0]
+        status = $parts[1]
+        hasStaffIdentity = ([int]$parts[2] -gt 0)
+        hasUsableSystemAdminRole = ([int]$parts[3] -gt 0)
+    }
 }
 
 try {
-    if (-not (Test-Path -LiteralPath $statusPath)) { throw 'BLOCKED: isolated backend identity evidence is missing.' }
-    $backend = Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json
+    $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+    $backend = $backendVerification.Identity
     if ($backend.profile -ne 'android-test' -or $backend.database -ne 'bingo_qa_test' -or
         $backend.backendUrl -ne 'http://127.0.0.1:8080' -or $backend.emulatorBackendUrl -ne 'http://10.0.2.2:8080' -or
         $backend.jdbcHost -ne '127.0.0.1' -or $backend.jdbcPort -ne 3306 -or $backend.drawScheduler -ne 'disabled' -or
         $backend.financialPostingAndSimulation -ne 'disabled') {
         throw 'BLOCKED: saved backend identity or no-financial/no-scheduler gates do not match the approved target.'
     }
-    $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/actuator/health' -TimeoutSec 5
-    if ($health.status -ne 'UP' -or $health.components.db.status -ne 'UP') { throw 'BLOCKED: isolated backend/database health is not UP.' }
-    $listenerPids = @(Get-AndroidTestTcpListenerPids -Port 8080)
-    if ($listenerPids.Count -ne 1 -or [int]$listenerPids[0] -ne [int]$backend.processId) {
-        throw 'BLOCKED: port 8080 listener PID does not match saved isolated backend PID.'
+    if ($backendVerification.BackendHealth -ne 'UP' -or $backendVerification.DatabaseHealth -ne 'UP') {
+        throw 'BLOCKED: isolated backend/database health is not UP.'
     }
-    $backendProcess = Get-Process -Id ([int]$backend.processId) -ErrorAction Stop
-    if ($backendProcess.ProcessName -ne 'java' -or [System.IO.Path]::GetFileName($backendProcess.Path) -ne 'java.exe') { throw 'BLOCKED: saved backend PID is not a Java process.' }
     if (-not (Test-Path -LiteralPath $adb) -or -not (Test-Path -LiteralPath $flutter)) { throw 'BLOCKED: Android SDK or Flutter executable is missing.' }
     $env:ANDROID_HOME = $sdk
     $env:ANDROID_SDK_ROOT = $sdk
@@ -149,75 +174,41 @@ try {
     $env:ANDROID_AVD_HOME = Join-Path $env:ANDROID_USER_HOME 'avd'
     $env:Path = "$sdk\platform-tools;$sdk\emulator;C:\src\flutter\bin;$env:Path"
     $adbDevices = & $adb devices -l 2>$null
-    if ($LASTEXITCODE -ne 0 -or ($adbDevices -join "`n") -notmatch '(?m)^emulator-5554\s+device\b') { throw 'BLOCKED: emulator-5554 is not available.' }
-    $installedPackages = & $adb -s emulator-5554 shell pm list packages -3 2>$null
+    if ($PlayerSerial -notmatch '^emulator-\d+$' -or
+        $LASTEXITCODE -ne 0 -or ($adbDevices -join "`n") -notmatch ('(?m)^' + [regex]::Escape($PlayerSerial) + '\s+device\b')) {
+        throw "BLOCKED: explicit Player emulator $PlayerSerial is not available."
+    }
+    $installedPackages = & $adb -s $PlayerSerial shell pm list packages -3 2>$null
     if ($LASTEXITCODE -ne 0 -or ($installedPackages -join "`n") -notmatch '(?m)^package:com\.bakaroo\.bingo_app$') {
-        throw 'BLOCKED: the Bingo Player package is not installed on emulator-5554.'
+        throw "BLOCKED: the Bingo Player package is not installed on $PlayerSerial."
     }
     $flutterDevices = & $flutter devices 2>$null
-    if ($LASTEXITCODE -ne 0 -or ($flutterDevices -join "`n") -notmatch 'emulator-5554') { throw 'BLOCKED: Flutter does not detect emulator-5554.' }
+    if ($LASTEXITCODE -ne 0 -or
+        ($flutterDevices -join "`n") -notmatch [regex]::Escape($PlayerSerial)) {
+        throw "BLOCKED: Flutter does not detect the explicit Player emulator $PlayerSerial."
+    }
 
     $settings = Read-EnvFile $envPath
-    $mysqlUser = [string]$settings['BINGO_TEST_MYSQL_USERNAME']
-    $mysqlPassword = [string]$settings['BINGO_TEST_MYSQL_PASSWORD']
+    $mysqlUrl = [string]$env:BINGO_QA_READONLY_MYSQL_URL
+    $mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
+    $mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($mysqlUrl) -or [string]::IsNullOrWhiteSpace($mysqlUser) -or
+        [string]::IsNullOrWhiteSpace($mysqlPassword)) {
+        throw 'BLOCKED: dedicated process-scoped read-only QA database credentials are required.'
+    }
+    $null = Assert-AndroidTestDatasource -JdbcUrl $mysqlUrl
+    if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'BLOCKED: read-only QA database username has an unsupported format.' }
     $mysql = (Get-Command mysql.exe -ErrorAction Stop).Source
     $null = Assert-AndroidTestE2EEnvironment `
         -EnvironmentName 'android-test' `
         -BackendUrl ([string]$backend.backendUrl) `
         -EmulatorBackendUrl ([string]$backend.emulatorBackendUrl) `
-        -JdbcUrl ([string]$settings['BINGO_TEST_MYSQL_URL']) `
-        -MysqlUsername $mysqlUser `
-        -MysqlPassword $mysqlPassword
+        -JdbcUrl $mysqlUrl `
+        -MysqlUsername ([string]$settings['BINGO_TEST_MYSQL_USERNAME']) `
+        -MysqlPassword ([string]$settings['BINGO_TEST_MYSQL_PASSWORD'])
 
-    $jarPath = [System.IO.Path]::GetFullPath([string]$backend.artifactPath)
-    $buildRoot = [System.IO.Path]::GetFullPath((Join-Path $env:TEMP 'bingo-platform-module-06a5') + '\')
-    if (-not $jarPath.StartsWith($buildRoot, [System.StringComparison]::OrdinalIgnoreCase) -or
-        -not (Test-Path -LiteralPath $jarPath)) {
-        throw 'BLOCKED: running backend JAR is not the exact artifact in the isolated QA build directory.'
-    }
-    $actualJarHash = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash
-    $resourceUri = ([Uri]::new(((Join-Path $repoRoot 'bingo-backend\src\test\resources').TrimEnd('\') + '\'))).AbsoluteUri
-    if (-not (Test-AndroidTestProcessCommandLine -ProcessId ([int]$backend.processId) -JarPath $jarPath -TestResourcesUri $resourceUri)) {
-        throw 'BLOCKED: native process inspection could not verify the exact QA JAR and android-test launch arguments.'
-    }
-    $sourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
-    $sourceMatches = $sourceFingerprint -eq [string]$backend.sourceSha256
-
-    $runtimeLogDir = Join-Path $env:TEMP 'bingo-platform-module-06a5'
-    $runtimeIdentityLine = @(
-        Select-String -Path @(
-            (Join-Path $runtimeLogDir 'backend.stdout.log'),
-            (Join-Path $runtimeLogDir 'backend.stderr.log')
-        ) -Pattern ('QA_TEST_RUNTIME_IDENTITY pid=' + [int]$backend.processId + ' ') -ErrorAction SilentlyContinue
-    ) | Select-Object -Last 1
-    $runtimeGuardsLine = @(
-        Select-String -Path @(
-            (Join-Path $runtimeLogDir 'backend.stdout.log'),
-            (Join-Path $runtimeLogDir 'backend.stderr.log')
-        ) -Pattern 'QA_TEST_RUNTIME_GUARDS .*' -ErrorAction SilentlyContinue
-    ) | Select-Object -Last 1
-    $runtimeTimeMatch = [regex]::Match([string]$runtimeIdentityLine.Line, '^(?<time>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})')
-    $runtimeTime = if ($runtimeTimeMatch.Success) { [DateTimeOffset]::Parse($runtimeTimeMatch.Groups['time'].Value) } else { [DateTimeOffset]::MinValue }
-    $processStartedAt = [DateTimeOffset]$backendProcess.StartTime
-    if ($runtimeTime -lt $processStartedAt -or $runtimeTime -gt $processStartedAt.AddMinutes(5)) {
-        throw 'BLOCKED: backend identity log is not contemporaneous with the listener process start.'
-    }
-    $runtime = Assert-AndroidTestBackendRuntimeIdentity `
-        -BackendIdentity $backend `
-        -RuntimeIdentityLine ([string]$runtimeIdentityLine.Line) `
-        -RuntimeGuardsLine ([string]$runtimeGuardsLine.Line) `
-        -ListenerProcessId ([int]$listenerPids[0]) `
-        -BackendHealth ([string]$health.status) `
-        -DatabaseHealth ([string]$health.components.db.status) `
-        -BackendJarMatches ($actualJarHash -eq [string]$backend.artifactSha256) `
-        -BackendSourceMatches $sourceMatches
-
-    $dbIdentityRow = Invoke-QaMysql 'SELECT CONCAT(DATABASE(),CHAR(9),CURRENT_USER(),CHAR(9),@@hostname,CHAR(9),@@port);'
-    $mysqlIdentity = Assert-AndroidTestMysqlIdentity -IdentityRow $dbIdentityRow[0] -ConfiguredUsername $mysqlUser
-    if ($mysqlIdentity.Database -ne $runtime.Database -or $mysqlIdentity.Port -ne $runtime.MysqlPort) {
-        throw 'BLOCKED: direct MySQL identity does not match the running backend runtime identity.'
-    }
-    $dbIdentity = @($mysqlIdentity.Database, $mysqlIdentity.CurrentUser, [string]$mysqlIdentity.Port)
+    Assert-QaReadonlyIdentity
+    $dbIdentity = @($backend.database, $backend.mysqlAuthenticatedIdentity, [string]$backend.jdbcPort)
 
     if ($UseLocalSyntheticFixtures) {
         $playerSecretsPath = Join-Path $repoRoot 'bingo-player\e2e-secrets.json'
@@ -264,23 +255,7 @@ try {
     else { throw 'BLOCKED: player phone is not a supported Ethiopian mobile format.' }
     if ($normalizedPhone -notmatch '^251[79][0-9]{8}$') { throw 'BLOCKED: player phone is not a supported Ethiopian mobile format.' }
 
-    $accountBefore = Get-AccountStatus $normalizedPhone
-    if ($accountBefore.matchingAccounts -ne 1 -or $accountBefore.status -ne 'ACTIVE' -or -not $accountBefore.hasPlayerRole) {
-        throw 'BLOCKED: provided QA account is not exactly one ACTIVE PLAYER; no login was attempted.'
-    }
-    $playerIdRows = Invoke-QaMysql "SELECT id FROM users WHERE normalized_phone='$normalizedPhone' AND status='ACTIVE';"
-    if ($playerIdRows.Count -ne 1 -or $playerIdRows[0] -notmatch '^\d+$') { throw 'BLOCKED: active QA player identity could not be resolved safely.' }
-    $playerId = [long]$playerIdRows[0]
-
     if ($adminEmail -notmatch '^[^\s@]+@[^\s@]+\.[^\s@]+$') { throw 'BLOCKED: administrator email format is invalid.' }
-    $adminBefore = Get-AdminStatus $adminEmail
-    if ($adminBefore.matchingAccounts -ne 1 -or $adminBefore.status -ne 'ACTIVE' -or -not $adminBefore.hasAdminRole) {
-        throw 'BLOCKED: provided account is not exactly one ACTIVE ADMIN; no session was created.'
-    }
-    $null = New-Item -ItemType Directory -Path $evidenceDir -Force
-    $snapshotBefore = Get-ReadOnlySnapshot
-    $snapshotBefore | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $beforePath -Encoding utf8
-
     $pin = Convert-SecureStringToPlainText $securePin
     if ($pin -notmatch '^[0-9]{6}$') { throw 'BLOCKED: supplied QA PIN must contain six digits.' }
     $adminPassword = Convert-SecureStringToPlainText $secureAdminPassword
@@ -294,6 +269,23 @@ try {
     if (-not $adminLogin.accessToken) { throw 'BLOCKED: administrator credential preflight did not return an access token.' }
     $adminToken = [string]$adminLogin.accessToken
     $adminLogin = $null
+
+    $accountBefore = Get-AccountStatus $normalizedPhone
+    if ($accountBefore.matchingAccounts -ne 1 -or $accountBefore.status -ne 'ACTIVE' -or -not $accountBefore.hasPlayerRole) {
+        throw 'BLOCKED: the successfully authenticated QA identity does not resolve to exactly one active PLAYER.'
+    }
+    $playerIdRows = Invoke-QaMysql "SELECT id FROM users WHERE normalized_phone='$normalizedPhone' AND status='ACTIVE';"
+    if ($playerIdRows.Count -ne 1 -or $playerIdRows[0] -notmatch '^\d+$') { throw 'BLOCKED: active QA player identity could not be resolved safely.' }
+    $playerId = [long]$playerIdRows[0]
+
+    $adminBefore = Get-AdminStatus $adminEmail
+    if ($adminBefore.matchingAccounts -ne 1 -or $adminBefore.status -ne 'ACTIVE' -or
+        -not $adminBefore.hasStaffIdentity -or -not $adminBefore.hasUsableSystemAdminRole) {
+        throw 'BLOCKED: the successfully authenticated QA identity does not resolve to exactly one active Admin.'
+    }
+    $null = New-Item -ItemType Directory -Path $evidenceDir -Force
+    $snapshotBefore = Get-ReadOnlySnapshot
+    $snapshotBefore | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $beforePath -Encoding utf8
 
     $activeRooms = @($snapshotBefore.roomStates | Where-Object { $_ -match '^\d+\|1\|' } | Select-Object -Last 1)
     if ($activeRooms.Count -ne 1) { throw 'BLOCKED: no active QA room is available for a test-owned session.' }
@@ -344,12 +336,32 @@ try {
     $securePin.Dispose()
 
     $null = New-Item -ItemType Directory -Path $evidenceDir -Force
-    $env:API_BASE_URL = 'http://10.0.2.2:8080'
+    $existingReverse = & $adb -s $PlayerSerial reverse --list
+    if ($LASTEXITCODE -ne 0) { throw 'BLOCKED: could not inspect the explicit Player emulator ADB reverse mappings.' }
+    $reverseRows = @($existingReverse | Where-Object { $_ -match '(^|\s)tcp:8080\s+tcp:\d+$' })
+    $matchingReverse = @($reverseRows | Where-Object { $_ -match '(^|\s)tcp:8080\s+tcp:8080$' })
+    if ($reverseRows.Count -gt 0 -and $matchingReverse.Count -eq 0) {
+        throw 'BLOCKED: Player emulator tcp:8080 is already mapped to a different host port.'
+    }
+    if ($matchingReverse.Count -eq 0) {
+        & $adb -s $PlayerSerial reverse tcp:8080 tcp:8080
+        if ($LASTEXITCODE -ne 0) { throw 'BLOCKED: could not establish the explicit Player emulator reverse tunnel.' }
+        $playerTunnelCreated = $true
+    }
+    $verifiedReverse = & $adb -s $PlayerSerial reverse --list
+    if ($LASTEXITCODE -ne 0 -or
+        @($verifiedReverse | Where-Object { $_ -match '(^|\s)tcp:8080\s+tcp:8080$' }).Count -eq 0) {
+        throw 'BLOCKED: the explicit Player ADB reverse tunnel could not be verified.'
+    }
+
+    $env:API_BASE_URL = 'http://127.0.0.1:8080'
+    $env:WS_BASE_URL = 'ws://127.0.0.1:8080/ws'
     Push-Location $appRoot
     try {
-        & $flutter test integration_test/module_06a9_player_e2e_test.dart -d emulator-5554 `
+        & $flutter test integration_test/module_06a9_player_e2e_test.dart -d $PlayerSerial `
             "--dart-define-from-file=$secretPath" `
-            '--dart-define=API_BASE_URL=http://10.0.2.2:8080' `
+            '--dart-define=API_BASE_URL=http://127.0.0.1:8080' `
+            '--dart-define=WS_BASE_URL=ws://127.0.0.1:8080/ws' `
             '--dart-define=BINGO_PLAYER_PURCHASES_ENABLED=false' 2>&1 |
             ForEach-Object {
                 $line = [string]$_
@@ -396,6 +408,8 @@ try {
         isolatedDatabaseIdentity = $true
         activePlayerConfirmedBefore = ($accountBefore.matchingAccounts -eq 1 -and $accountBefore.status -eq 'ACTIVE' -and $accountBefore.hasPlayerRole)
         playerStatusUnchanged = ($accountBefore.status -eq $accountAfter.status -and $accountBefore.matchingAccounts -eq $accountAfter.matchingAccounts -and $accountBefore.hasPlayerRole -eq $accountAfter.hasPlayerRole)
+        playerApiRuntimeDestinationVerified = $false
+        playerWebSocketRuntimeDestinationVerified = $false
         businessTableCountsUnchanged = $businessTableCountsUnchanged
         roomStatesUnchanged = (($snapshotBefore.roomStates -join "`n") -eq ($snapshotAfter.roomStates -join "`n"))
         retainedSessionStatesUnchanged = (($oldSessionsBefore -join "`n") -eq ($oldSessionsAfter -join "`n"))
@@ -424,10 +438,23 @@ try {
             if ($dbSession) { $dbParts = $dbSession.Split('|'); if ($dbParts[1] -eq $uiRoomId -and $dbParts[3] -eq 'OPEN' -and [decimal]$dbParts[4] -eq $uiPrice -and $dbParts[5] -eq $uiCurrency) { $checks.displayedOpenSessionReconciled = $true } }
         }
     }
+    $runtimeDestinationMarker = @($testOutput | Where-Object {
+        $_ -ceq 'E2E_RUNTIME_DESTINATION|api=http://127.0.0.1:8080|websocket=ws://127.0.0.1:8080/ws'
+    }).Count -eq 1
+    $websocketConnectedMarker = @($testOutput | Where-Object {
+        $_ -ceq 'E2E_RUNTIME_WEBSOCKET_CONNECTED|ws=ws://127.0.0.1:8080/ws'
+    }).Count -eq 1
+    $checks.playerApiRuntimeDestinationVerified = $runtimeDestinationMarker -and
+        $processExit -eq 0 -and $checks.activePlayerConfirmedBefore -and
+        $checks.displayedRoomPriceReconciled
+    $checks.playerWebSocketRuntimeDestinationVerified = $runtimeDestinationMarker -and
+        $websocketConnectedMarker -and $processExit -eq 0
     $journeysVerified = $processExit -eq 0 -and $checks.businessTableCountsUnchanged -and
         $checks.retainedSessionStatesUnchanged -and $checks.retainedTicketRowsUnchanged -and
         $checks.testSessionReconciled -and $checks.noTestTicketInserted -and
         $checks.walletBalancesUnchanged -and $checks.playerStatusUnchanged -and
+        $checks.playerApiRuntimeDestinationVerified -and
+        $checks.playerWebSocketRuntimeDestinationVerified -and
         $checks.displayedRoomPriceReconciled -and $checks.displayedOpenSessionReconciled -and
         $checks.cardJourneyBlockedByFinancialSafety -and
         ($checks.liveGameJourneyCompleted -or $checks.liveGameBlockedByRuntime)
@@ -437,7 +464,24 @@ try {
         startedAt = $startedAt
         completedAt = (Get-Date).ToString('o')
         overall = $status
-        target = [ordered]@{ backend = 'http://127.0.0.1:8080'; emulatorBackend = 'http://10.0.2.2:8080'; profile = $backend.profile; database = $dbIdentity[0]; mysqlIdentity = $dbIdentity[1]; mysqlPort = [int]$dbIdentity[2]; backendPid = [int]$backend.processId; emulator = 'emulator-5554'; purchaseFlag = $false }
+        target = [ordered]@{
+            backend = 'http://127.0.0.1:8080'
+            playerApiBaseUrl = 'http://127.0.0.1:8080'
+            playerWebSocketBaseUrl = 'ws://127.0.0.1:8080/ws'
+            playerAdbReverse = 'tcp:8080 -> tcp:8080'
+            playerAdbReverseVerified = $true
+            gatewayEmulatorBackend = 'http://10.0.2.2:8080'
+            profile = $backend.profile
+            database = $dbIdentity[0]
+            mysqlIdentity = $dbIdentity[1]
+            mysqlPort = [int]$dbIdentity[2]
+            backendPid = [int]$backend.processId
+            backendSourceCommit = [string]$backend.sourceCommit
+            backendSourceSha256 = [string]$backend.sourceSha256
+            playerRuntimeSourceSha256 = Get-LocalQaPlayerRuntimeSourceFingerprint -RepositoryRoot $repoRoot
+            emulator = $PlayerSerial
+            purchaseFlag = $false
+        }
         playerAccount = $accountBefore
         checks = $checks
         flutterExitCode = $processExit
@@ -468,6 +512,11 @@ try {
 } finally {
     Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
     Remove-Item Env:\API_BASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:\WS_BASE_URL -ErrorAction SilentlyContinue
+    if ($playerTunnelCreated) {
+        & $adb -s $PlayerSerial reverse --remove tcp:8080 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'Failed to remove the Player reverse tunnel created by this run.' }
+    }
     if ($secretDir -and (Test-Path -LiteralPath $secretDir)) { Remove-Item -LiteralPath $secretDir -Recurse -Force }
     if ($securePin) { $securePin.Dispose() }
     if ($secureAdminPassword) { $secureAdminPassword.Dispose() }

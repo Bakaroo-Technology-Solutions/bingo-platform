@@ -207,19 +207,21 @@ export function ScheduledProcessesPage() {
                         <TableRow key={`${process.id}-claims`}>
                           <TableCell colSpan={11}>
                             <Stack spacing={1}>
-                              <Alert severity={process.automaticClaimSweep.status === "FAILED" ? "error" : process.automaticClaimSweep.status === "DEGRADED" ? "warning" : "info"}>
+                              <Alert severity={process.automaticClaimSweep.status === "FAILED" ? "error" : process.automaticClaimSweep.status === "DEGRADED" || process.automaticClaimSweep.status === "NOT_STARTED" ? "warning" : "info"}>
                                 {t("Automatic claim processing: {{status}}", { status: t(process.automaticClaimSweep.status) })}
                                 {" · "}{t("Sessions evaluated")}: {process.automaticClaimSweep.sessionsEvaluated}
                                 {" · "}{t("Succeeded")}: {process.automaticClaimSweep.successfulSessionEvaluations}
                                 {" · "}{t("Failed")}: {process.automaticClaimSweep.failedSessionEvaluations}
                                 {" · "}{t("Claims created")}: {process.automaticClaimSweep.automaticClaimsCreated}
-                                {" · "}{t("Eligible claims awaiting creation")}: {process.automaticClaimSweep.eligibleClaimsAwaitingCreation ?? "—"}
+                                {" · "}{t("Tickets evaluated")}: {process.automaticClaimSweep.ticketsEvaluated}
+                                {" · "}{t("Pending eligible claims")}: {process.automaticClaimSweep.eligibleClaimsAwaitingCreation ?? "—"}
                               </Alert>
                               <Typography variant="caption" color="text.secondary">
                                 {t("Incomplete closed-session sweeps")}: {process.automaticClaimSweep.incompleteClosedSessionSweeps}
                                 {" · "}{t("Persistent failures")}: {process.automaticClaimSweep.persistentFailureSessionCount}
                                 {" · "}{t("Pending historical recoveries")}: {process.automaticClaimSweep.pendingHistoricalClaimRecoveryCount}
-                                {" · "}{t("Oldest outstanding claim")}: {formatDuration(process.automaticClaimSweep.oldestOutstandingAutomaticClaimAgeMillis)}
+                                {" · "}{t("Processing delay")}: {formatDuration(process.automaticClaimSweep.processingDelayMillis)}
+                                {" · "}{t("Oldest unresolved failure")}: {formatDuration(process.automaticClaimSweep.oldestOutstandingAutomaticClaimAgeMillis)}
                                 {" · "}{t("Last successful claim processing")}: {displayTimestamp(process.automaticClaimSweep.lastSuccessfulProcessingAt)}
                                 {" · "}{t("Last evaluated draw sequence")}: {process.automaticClaimSweep.lastEvaluatedDrawSequence}
                                 {" · "}{t("Duration")}: {formatDuration(process.automaticClaimSweep.durationMillis)}

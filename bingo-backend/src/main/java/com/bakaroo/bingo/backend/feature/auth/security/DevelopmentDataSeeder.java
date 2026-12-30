@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.auth.security;
 
 import com.bakaroo.bingo.backend.feature.user.entity.AccountStatus;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
+import com.bakaroo.bingo.backend.feature.user.entity.UserIdentityType;
 import com.bakaroo.bingo.backend.feature.user.entity.UserRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.bakaroo.bingo.backend.feature.wallet.service.WalletService;
@@ -23,6 +24,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final WalletService walletService;
+    private final StaffIdentityBootstrapService staffIdentityBootstrap;
     private final boolean enabled;
     private final String adminEmail;
     private final String adminPassword;
@@ -40,6 +42,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
     public DevelopmentDataSeeder(UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             WalletService walletService,
+            StaffIdentityBootstrapService staffIdentityBootstrap,
             @Value("${app.dev.seed-enabled:false}") boolean enabled,
             @Value("${DEV_ADMIN_EMAIL:}") String adminEmail,
             @Value("${DEV_ADMIN_PASSWORD:}") String adminPassword,
@@ -56,6 +59,7 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.walletService = walletService;
+        this.staffIdentityBootstrap = staffIdentityBootstrap;
         this.enabled = enabled;
         this.adminEmail = adminEmail;
         this.adminPassword = adminPassword;
@@ -98,14 +102,17 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
 
     private User upsertAdmin(Instant now) {
         return userRepository.findByEmail(adminEmail)
-                .or(() -> userRepository.findByNormalizedPhoneAndRole(adminPhone, UserRole.ADMIN))
+                .or(() -> userRepository.findByNormalizedPhoneAndIdentityType(adminPhone, UserIdentityType.STAFF))
                 .map(existing -> {
+                    if (existing.getIdentityType() != UserIdentityType.STAFF) {
+                        throw new IllegalStateException("Development admin configuration matches a non-staff identity.");
+                    }
                     existing.setNormalizedPhone(adminPhone);
                     existing.setEmail(adminEmail);
                     existing.setDisplayName(adminName);
                     existing.setPasswordHash(passwordEncoder.encode(adminPassword));
                     existing.setStatus(AccountStatus.ACTIVE);
-                    existing.setRoles(new LinkedHashSet<>(Set.of(UserRole.ADMIN)));
+                    staffIdentityBootstrap.assignSystemAdmin(existing);
                     return userRepository.save(existing);
                 })
                 .orElseGet(() -> {
@@ -114,29 +121,40 @@ public class DevelopmentDataSeeder implements CommandLineRunner {
                             adminName,
                             passwordEncoder.encode(adminPassword),
                             AccountStatus.ACTIVE,
-                            Set.of(UserRole.ADMIN),
+                            UserIdentityType.STAFF,
+                            Set.of(),
                             now);
                     admin.setEmail(adminEmail);
+                    staffIdentityBootstrap.assignSystemAdmin(admin);
                     return userRepository.save(admin);
                 });
     }
 
     private User upsertPlayer(String phone, String name, String pin, Instant now) {
-        User player = userRepository.findByNormalizedPhoneAndRole(phone, UserRole.PLAYER)
+        User player = userRepository.findByNormalizedPhoneAndIdentityType(phone, UserIdentityType.PLAYER)
                 .map(existing -> {
+                    if (!existing.isPlayerIdentity()) {
+                        throw new IllegalStateException("Configured development player phone belongs to another identity type");
+                    }
                     existing.setDisplayName(name);
                     existing.setPasswordHash(passwordEncoder.encode(pin));
                     existing.setStatus(AccountStatus.ACTIVE);
                     existing.setRoles(new LinkedHashSet<>(Set.of(UserRole.PLAYER)));
                     return userRepository.save(existing);
                 })
-                .orElseGet(() -> userRepository.save(User.create(
+                .orElseGet(() -> {
+                    if (userRepository.findByNormalizedPhone(phone).isPresent()) {
+                        throw new IllegalStateException("Configured development player phone belongs to another identity type");
+                    }
+                    return userRepository.save(User.create(
                         phone,
                         name,
                         passwordEncoder.encode(pin),
                         AccountStatus.ACTIVE,
+                        UserIdentityType.PLAYER,
                         Set.of(UserRole.PLAYER),
-                        now)));
+                        now));
+                });
         return player;
     }
 

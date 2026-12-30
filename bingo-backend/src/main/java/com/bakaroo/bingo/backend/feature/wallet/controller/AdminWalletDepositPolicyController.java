@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/wallet/deposit-policy")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("denyAll()")
 public class AdminWalletDepositPolicyController {
     private final WalletDepositPolicyService service;
 
@@ -30,16 +30,19 @@ public class AdminWalletDepositPolicyController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_POLICY_MANAGE')")
     public WalletDepositPolicyResponse currentPolicy() {
         return service.currentPolicy();
     }
 
     @GetMapping("/history")
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_POLICY_MANAGE')")
     public PageResponse<WalletDepositPolicyResponse> policyHistory(@PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(service.policyHistory(pageable));
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('FINANCE_DEPOSIT_POLICY_MANAGE')")
     public ResponseEntity<WalletDepositPolicyResponse> savePolicy(
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody WalletDepositPolicyRequest request,

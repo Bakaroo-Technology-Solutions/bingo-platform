@@ -27,7 +27,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 @RestController
 @RequestMapping("/api/v1/admin")
-@PreAuthorize("hasAnyRole('ADMIN','SUPPORT')")
+@PreAuthorize("denyAll()")
 public class AdminPlayerVerificationController {
 
     private final AdminPlayerVerificationService service;
@@ -37,6 +37,7 @@ public class AdminPlayerVerificationController {
     }
 
     @GetMapping("/player-verifications")
+    @PreAuthorize("hasAuthority('PLAYER_VERIFY')")
     public PageResponse<PlayerVerificationQueueItemResponse> queue(
             @RequestParam(required = false) PlayerVerificationStatus status,
             @RequestParam(required = false) String query,
@@ -45,11 +46,13 @@ public class AdminPlayerVerificationController {
     }
 
     @GetMapping("/players/{playerId}/verification/reviews")
+    @PreAuthorize("hasAuthority('PLAYER_VERIFY')")
     public List<PlayerVerificationReviewResponse> history(@PathVariable Long playerId) {
         return service.history(playerId);
     }
 
     @GetMapping("/player-verifications/report")
+    @PreAuthorize("hasAuthority('PLAYER_VERIFY')")
     public PageResponse<PlayerVerificationReviewResponse> playerVerificationReport(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
@@ -61,10 +64,11 @@ public class AdminPlayerVerificationController {
     }
 
     @PostMapping("/players/{playerId}/verification/reviews")
+    @PreAuthorize("hasAuthority('PLAYER_VERIFY')")
     public PlayerVerificationReviewResponse recordReview(
             @PathVariable Long playerId,
             @AuthenticationPrincipal BingoUserPrincipal principal,
             @Valid @RequestBody PlayerVerificationUpdateRequest request) {
-        return service.recordPlayerVerification(playerId, principal.getUser().getId(), request);
+        return service.recordPlayerVerification(playerId, principal, request);
     }
 }

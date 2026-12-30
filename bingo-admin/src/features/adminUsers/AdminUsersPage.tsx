@@ -13,10 +13,8 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  InputLabel,
+  Divider,
   MenuItem,
-  Select,
   Stack,
   Table,
   TableBody,
@@ -43,11 +41,11 @@ import { AdminTablePage } from "../../components/AdminTablePage";
 import { AdminPageHeader } from "../../components/AdminPageHeader";
 import { ListRefreshButton, ListRefreshError } from "../../components/ListRefreshButton";
 import { translateAdminRole, translateAdminStatus } from "../../i18n";
-import { useSession } from "../../api/session";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { hasPermission, useSession } from "../../api/session";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { operationalStaffRoleKeys } from "./staffRoleCatalog";
 
-const roleOptions = ["ADMIN", "SUPPORT"] as const;
 const statusOptions = ["ACTIVE", "PENDING", "SUSPENDED", "DISABLED"] as const;
 
 interface AdminUserFormState {
@@ -55,7 +53,6 @@ interface AdminUserFormState {
   email: string;
   phoneNumber: string;
   status: string;
-  role: string;
 }
 
 const emptyForm: AdminUserFormState = {
@@ -63,7 +60,6 @@ const emptyForm: AdminUserFormState = {
   email: "",
   phoneNumber: "",
   status: "PENDING",
-  role: "ADMIN",
 };
 
 function toLocalEthiopianPhone(phoneNumber: string | null) {
@@ -74,16 +70,24 @@ function toLocalEthiopianPhone(phoneNumber: string | null) {
     : phoneNumber;
 }
 
+function getOnboardingState(user: UserSummaryResponse) {
+  if (user.onboardingState) return user.onboardingState;
+  if (user.status === "PENDING") {
+    return (user.effectivePermissions ?? []).length > 0
+      ? "READY_FOR_ACTIVATION"
+      : "PENDING_ROLE_ASSIGNMENT";
+  }
+  return user.status === "SUSPENDED" || user.status === "DISABLED" || user.status === "ACTIVE"
+    ? user.status
+    : "PENDING_ROLE_ASSIGNMENT";
+}
+
 function toAdminUserForm(user: UserSummaryResponse): AdminUserFormState {
   return {
     displayName: user.displayName,
     email: user.email,
     phoneNumber: toLocalEthiopianPhone(user.phoneNumber),
     status: user.status,
-    role:
-      user.roles.find((role) =>
-        roleOptions.includes(role as (typeof roleOptions)[number]),
-      ) ?? "ADMIN",
   };
 }
 
@@ -96,8 +100,7 @@ function hasAdminUserFormChanges(
     form.displayName !== original.displayName ||
     form.email !== original.email ||
     form.phoneNumber !== original.phoneNumber ||
-    form.status !== original.status ||
-    form.role !== original.role
+    form.status !== original.status
   );
 }
 
@@ -110,6 +113,10 @@ export function AdminUsersPage() {
   const isEditPage = location.pathname.endsWith("/edit");
   const isEditorPage = isCreatePage || isEditPage;
   const session = useSession();
+  const canViewStaffUsers = hasPermission(session?.user, "ADMIN_USER_VIEW");
+  const canCreateStaffUsers = hasPermission(session?.user, "ADMIN_USER_CREATE");
+  const canManageStaffUsers = hasPermission(session?.user, "ADMIN_USER_STATUS_MANAGE");
+  const canAssignStaffRoles = hasPermission(session?.user, "ADMIN_ROLE_ASSIGN");
   const queryClient = useQueryClient();
   const [page, setPage] = useListSessionState("admin-users:page", 0);
   const [pageSize, setPageSize] = useListSessionState("admin-users:size", 20);
@@ -139,6 +146,7 @@ export function AdminUsersPage() {
   const usersQuery = useQuery({
     queryKey: ["admin-users", page, pageSize, search, statusFilter],
     queryFn: () => adminUsers(page, pageSize, search, statusFilter),
+    enabled: canViewStaffUsers && !isCreatePage,
     refetchInterval: (query) =>
       query.state.data?.content.some((user) => {
         if (user.id !== routeUserId) return false;
@@ -231,8 +239,6 @@ export function AdminUsersPage() {
       return "Enter exactly 10 digits.";
     if (!statusOptions.some((status) => status === form.status))
       return "Choose a valid status.";
-    if (!selectedUser && !roleOptions.some((role) => role === form.role))
-      return "Choose a valid role.";
     return null;
   };
 
@@ -256,7 +262,6 @@ export function AdminUsersPage() {
           email: form.email,
           phoneNumber: form.phoneNumber || null,
           status: form.status,
-          roles: selectedUser.roles,
         });
       }
 
@@ -265,12 +270,13 @@ export function AdminUsersPage() {
         email: form.email,
         phoneNumber: form.phoneNumber || null,
         status: "PENDING",
-        roles: [form.role],
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (createdUser) => {
       await queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-      navigate(`/admin-users${location.search}`);
+      navigate(canViewStaffUsers && canAssignStaffRoles
+        ? `/admin-users/${createdUser.id}${location.search}`
+        : `/admin-users${location.search}`);
     },
     onError: (error) => {
       const apiError = parseApiError(error);
@@ -298,7 +304,6 @@ export function AdminUsersPage() {
         form.displayName ||
         form.email ||
         form.phoneNumber ||
-        form.role !== emptyForm.role ||
         form.status !== emptyForm.status,
       );
 
@@ -308,17 +313,12 @@ export function AdminUsersPage() {
   };
 
   const openCreate = () => navigate(`/admin-users/new${location.search}`);
-  const openReview = (user: UserSummaryResponse) =>
-    navigate(`/admin-users/${user.id}${location.search}`, {
-      state: { adminUser: user },
-    });
-
   if (!isEditorPage && usersQuery.isLoading) {
     return (
       <StatusState
         title={t("Loading admin users")}
         loading
-        message={t("Fetching admin and support accounts")}
+        message={t("Fetching staff accounts")}
       />
     );
   }
@@ -380,9 +380,9 @@ export function AdminUsersPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <Button variant="contained" onClick={openCreate}>
+              {canCreateStaffUsers ? <Button variant="contained" onClick={openCreate}>
                 {t("Create admin user")}
-              </Button>
+              </Button> : null}
               <ListRefreshButton
                 refreshing={usersQuery.isFetching}
                 onRefresh={() => usersQuery.refetch()}
@@ -409,17 +409,30 @@ export function AdminUsersPage() {
                     <TableCell>{t("Name")}</TableCell>
                     <TableCell>{t("Email")}</TableCell>
                     <TableCell>{t("Phone")}</TableCell>
-                    <TableCell>{t("Roles")}</TableCell>
+                    <TableCell>{t("Assigned staff roles")}</TableCell>
                     <TableCell>{t("Status")}</TableCell>
+                    <TableCell>{t("onboarding.status")}</TableCell>
                     <TableCell>{t("Updated")}</TableCell>
-                    <TableCell align="right">{t("Actions")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {users.map((user) => (
                     <TableRow key={user.id} hover>
                       <TableCell>
-                        <Typography fontWeight={600}>
+                        <Typography
+                          component={RouterLink}
+                          to={`/admin-users/${user.id}${location.search}`}
+                          state={{ adminUser: user }}
+                          fontWeight={600}
+                          sx={{
+                            color: "text.primary",
+                            textDecoration: "none",
+                            "&:hover": {
+                              color: "primary.main",
+                              textDecoration: "underline",
+                            },
+                          }}
+                        >
                           {user.displayName}
                         </Typography>
                       </TableCell>
@@ -427,25 +440,32 @@ export function AdminUsersPage() {
                       <TableCell>{user.phoneNumber}</TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={1} flexWrap="wrap">
-                          {user.roles.map((role) => (
+                          {operationalStaffRoleKeys(user.staffRoles).map((role) => (
                             <Chip
                               key={role}
                               label={translateAdminRole(role, t)}
                               size="small"
                             />
                           ))}
+                          {operationalStaffRoleKeys(user.staffRoles).length === 0 ? (
+                            <Typography color="text.secondary" variant="body2">
+                              {t("No roles assigned")}
+                            </Typography>
+                          ) : null}
                         </Stack>
                       </TableCell>
                       <TableCell>
                         {translateAdminStatus(user.status, t)}
                       </TableCell>
                       <TableCell>
-                        {formatEthiopianDateTime(user.updatedAt)}
+                        <Chip
+                          size="small"
+                          color={getOnboardingState(user) === "AWAITING_INDEPENDENT_APPROVAL" ? "warning" : "default"}
+                          label={t(`onboarding.${getOnboardingState(user)}`)}
+                        />
                       </TableCell>
-                      <TableCell align="right">
-                        <Button size="small" onClick={() => openReview(user)}>
-                          {t("Review")}
-                        </Button>
+                      <TableCell>
+                        {formatEthiopianDateTime(user.updatedAt)}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -475,8 +495,8 @@ export function AdminUsersPage() {
               title={t(selectedUser ? "Edit admin user" : "Create admin user")}
               description={t(
                 selectedUser
-                  ? "Update this admin or support account."
-                  : "Create an admin or support account.",
+                  ? "Update this staff account."
+                  : "Create a staff account without assigning roles. Assign roles separately from the account review page.",
               )}
               actions={<Button onClick={cancelEditor}>{t("Cancel")}</Button>}
             />
@@ -484,7 +504,7 @@ export function AdminUsersPage() {
               <StatusState
                 title={t("Loading admin user")}
                 loading
-                message={t("Fetching admin and support accounts")}
+                message={t("Fetching staff accounts")}
               />
             ) : null}
             {isEditPage && !usersQuery.isLoading && !selectedUser ? (
@@ -520,11 +540,38 @@ export function AdminUsersPage() {
                           xs: "minmax(0, 1fr)",
                           lg: "minmax(0, 2fr) minmax(260px, 1fr)",
                         }
-                      : "minmax(0, 1fr)",
-                    gap: 3,
+                      : {
+                          xs: "minmax(0, 1fr)",
+                          lg: "minmax(0, 1.65fr) minmax(280px, 0.85fr)",
+                        },
+                    gap: { xs: 2.5, md: 3.5 },
+                    p: { xs: 2, md: 3 },
                   }}
                 >
-                  <Stack spacing={2} minWidth={0}>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: selectedUser
+                        ? "minmax(0, 1fr)"
+                        : {
+                            xs: "minmax(0, 1fr)",
+                            md: "repeat(2, minmax(0, 1fr))",
+                          },
+                      alignContent: "start",
+                      gap: 2,
+                      minWidth: 0,
+                    }}
+                  >
+                    {!selectedUser ? (
+                      <Box sx={{ gridColumn: "1 / -1", mb: 0.5 }}>
+                        <Typography component="h2" variant="h6">
+                          {t("Account information")}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          {t("Enter the invited staff member's details.")}
+                        </Typography>
+                      </Box>
+                    ) : null}
                     <TextField
                       label={t("Display name")}
                       value={form.displayName}
@@ -534,6 +581,7 @@ export function AdminUsersPage() {
                           displayName: event.target.value,
                         }))
                       }
+                      disabled={Boolean(selectedUser) && !canManageStaffUsers}
                       fullWidth
                       required
                     />
@@ -582,14 +630,8 @@ export function AdminUsersPage() {
                           ? t(phoneError)
                           : t("Leave blank or enter exactly 10 digits.")
                       }
+                      sx={!selectedUser ? { gridColumn: { xs: "1 / -1", md: "auto" } } : undefined}
                     />
-                    {!selectedUser ? (
-                      <Alert severity="info">
-                        {t(
-                          "A password will be generated automatically and emailed to the new user.",
-                        )}
-                      </Alert>
-                    ) : null}
                     {selectedUser ? (
                       <TextField
                         select
@@ -603,6 +645,7 @@ export function AdminUsersPage() {
                         }
                         fullWidth
                         disabled={
+                          !canManageStaffUsers ||
                           isEditingOwnAccount ||
                           selectedUser.status === "PENDING" ||
                           selectedUser.status === "DISABLED"
@@ -645,49 +688,18 @@ export function AdminUsersPage() {
                     ) : null}
                     {selectedUser ? (
                       <TextField
-                        label={t("Role")}
-                        value={selectedUser.roles
-                          .map((role) => translateAdminRole(role, t))
-                          .join(", ")}
+                        label={t("Identity type")}
+                        value={selectedUser.identityType}
                         fullWidth
                         disabled
-                        helperText={t(
-                          "Role cannot be changed after account creation.",
-                        )}
                       />
-                    ) : (
-                      <>
-                        <FormControl fullWidth>
-                          <InputLabel id="admin-user-role-label">
-                            {t("Role")}
-                          </InputLabel>
-                          <Select
-                            labelId="admin-user-role-label"
-                            label={t("Role")}
-                            value={form.role}
-                            onChange={(event) =>
-                              setForm((current) => ({
-                                ...current,
-                                role: event.target.value,
-                              }))
-                            }
-                          >
-                            {roleOptions.map((role) => (
-                              <MenuItem key={role} value={role}>
-                                {translateAdminRole(role, t)}
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                        <Typography variant="body2" color="text.secondary">
-                          {t("Choose either ADMIN or SUPPORT.")}
-                        </Typography>
-                      </>
-                    )}
-                    {formError ? (
-                      <Alert severity="error">{t(formError)}</Alert>
                     ) : null}
-                  </Stack>
+                    {formError ? (
+                      <Alert severity="error" sx={{ gridColumn: "1 / -1" }}>
+                        {t(formError)}
+                      </Alert>
+                    ) : null}
+                  </Box>
                   {selectedUser ? (
                     <Box
                       component="section"
@@ -709,7 +721,7 @@ export function AdminUsersPage() {
                         {t("Account activity")}
                       </Typography>
                       <Stack spacing={2}>
-                        {selectedUser.status === "PENDING" ? (
+                        {canManageStaffUsers && selectedUser.status === "PENDING" ? (
                           <>
                             <Alert
                               severity={
@@ -893,7 +905,7 @@ export function AdminUsersPage() {
                             {formatEthiopianDateTime(selectedUser.updatedAt)}
                           </Typography>
                         </Box>
-                        {selectedUser.status === "ACTIVE" ? (
+                        {canManageStaffUsers && selectedUser.status === "ACTIVE" ? (
                           <Button
                             size="small"
                             color="warning"
@@ -920,13 +932,99 @@ export function AdminUsersPage() {
                         ) : null}
                       </Stack>
                     </Box>
-                  ) : null}
+                  ) : (
+                    <Box
+                      component="aside"
+                      aria-label={t("onboarding.status")}
+                      sx={{
+                        alignSelf: "start",
+                        minWidth: 0,
+                        p: { xs: 2, md: 2.5 },
+                        border: "1px solid",
+                        borderColor: "divider",
+                        borderRadius: 2,
+                        bgcolor: "background.default",
+                        backgroundImage: "linear-gradient(145deg, #f8fafc, #edf2f8)",
+                      }}
+                    >
+                      <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+                        {t("onboarding.status")}
+                      </Typography>
+                      <Box
+                        component="ol"
+                        sx={{
+                          display: "grid",
+                          gap: 2,
+                          m: 0,
+                          p: 0,
+                          listStyle: "none",
+                        }}
+                      >
+                        {[
+                          {
+                            title: t("Staff details"),
+                            description: t("Enter the invited staff member's details."),
+                          },
+                          {
+                            title: t("Assign staff roles"),
+                            description: t("Staff roles are assigned separately after the account is created."),
+                          },
+                          {
+                            title: t("Activation email"),
+                            description: t("The account stays pending until its initial staff roles are assigned and any required independent approvals are complete. Then an activation link will be emailed to the user."),
+                          },
+                        ].map((step, index) => (
+                          <Box
+                            key={step.title}
+                            component="li"
+                            sx={{ display: "flex", alignItems: "flex-start", gap: 1.5 }}
+                          >
+                            <Box
+                              component="span"
+                              aria-hidden="true"
+                              sx={{
+                                display: "grid",
+                                placeItems: "center",
+                                flex: "0 0 28px",
+                                width: 28,
+                                height: 28,
+                                borderRadius: "50%",
+                                bgcolor: index === 0 ? "primary.main" : "background.paper",
+                                color: index === 0 ? "primary.contrastText" : "text.secondary",
+                                border: "1px solid",
+                                borderColor: index === 0 ? "primary.main" : "divider",
+                                fontSize: "0.75rem",
+                                fontWeight: 700,
+                              }}
+                            >
+                              {index + 1}
+                            </Box>
+                            <Box sx={{ minWidth: 0, pt: 0.25 }}>
+                              <Typography variant="subtitle2">
+                                {step.title}
+                              </Typography>
+                              {index === 2 ? (
+                                <Alert severity="info" sx={{ mt: 1 }}>
+                                  {step.description}
+                                </Alert>
+                              ) : (
+                                <Typography variant="body2" color="text.secondary">
+                                  {step.description}
+                                </Typography>
+                              )}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    </Box>
+                  )}
                 </CardContent>
+                <Divider />
                 <Stack
                   direction="row"
                   justifyContent="flex-end"
                   spacing={1}
-                  sx={{ p: 2, pt: 0 }}
+                  sx={{ p: { xs: 1.5, md: 2 }, bgcolor: "#f8fafc" }}
                 >
                   <Button
                     onClick={cancelEditor}
@@ -934,20 +1032,17 @@ export function AdminUsersPage() {
                   >
                     {t("Cancel")}
                   </Button>
-                  <Button
+                  {selectedUser && !canManageStaffUsers ? null : <Button
                     variant="contained"
                     onClick={submitForm}
-                    disabled={
-                      saveMutation.isPending ||
-                      (selectedUser !== null && !hasEditChanges)
-                    }
+                    disabled={saveMutation.isPending || (selectedUser !== null && !hasEditChanges)}
                   >
                     {saveMutation.isPending
                       ? t("Saving...")
                       : selectedUser
                         ? t("Save changes")
                         : t("Create admin user")}
-                  </Button>
+                  </Button>}
                 </Stack>
               </Card>
             ) : null}

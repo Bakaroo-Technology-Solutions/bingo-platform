@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bingo_player/src/core/config/app_config.dart';
+import 'package:bingo_player/src/core/formatting/currency_formatting.dart';
 import 'package:bingo_player/src/core/models/page_result.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
@@ -16,7 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 const int _ticketPageSize = 10;
-const int _claimPageSize = 20;
+const int _claimPageSize = 100;
 const Object _stateUnset = Object();
 
 final liveGameControllerProvider = StateNotifierProvider.autoDispose
@@ -37,20 +38,20 @@ final liveGameControllerProvider = StateNotifierProvider.autoDispose
     });
 
 class PurchaseFlowResult {
-  const PurchaseFlowResult({
+  PurchaseFlowResult({
     required this.purchasedCount,
     this.error,
     this.ticketIds = const [],
     this.remainingCount = 0,
-    this.chargedAmountMinor = 0,
+    BigInt? chargedAmountMinor,
     this.currency = '',
-  });
+  }) : chargedAmountMinor = chargedAmountMinor ?? BigInt.zero;
 
   final int purchasedCount;
   final ApiError? error;
   final List<int> ticketIds;
   final int remainingCount;
-  final int chargedAmountMinor;
+  final BigInt chargedAmountMinor;
   final String currency;
 }
 
@@ -144,14 +145,29 @@ class LiveGameState {
   bool get isClaimWindowOpen {
     final game = session;
     if (game == null) return false;
-    if (game.state == 'STARTED' || game.state == 'DRAWING') return true;
-    if (game.state != 'CLOSED' ||
-        game.endedAt == null ||
-        game.claimWindowSeconds == null) {
+    final serverDeadline = game.finalClaimDeadline;
+    if (serverDeadline != null) {
+      return DateTime.now().isBefore(serverDeadline);
+    }
+    final state = game.state.toUpperCase();
+    if (state == 'STARTED' || state == 'DRAWING') {
+      final finalDraw = draws
+          .where((draw) => draw.sequenceNo == 75)
+          .firstOrNull;
+      if (finalDraw == null) return true;
+      final claimWindowSeconds =
+          game.claimWindowSeconds ?? game.drawIntervalSeconds;
+      return DateTime.now().isBefore(
+        finalDraw.drawnAt.add(Duration(seconds: claimWindowSeconds)),
+      );
+    }
+    if (state != 'CLOSED' || game.endedAt == null) {
       return false;
     }
+    final claimWindowSeconds =
+        game.claimWindowSeconds ?? game.drawIntervalSeconds;
     return DateTime.now().isBefore(
-      game.endedAt!.add(Duration(seconds: game.claimWindowSeconds!)),
+      game.endedAt!.add(Duration(seconds: claimWindowSeconds)),
     );
   }
 
@@ -465,7 +481,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
 
   bool _purchaseFlowInProgress = false;
   List<int> _lastConfirmedPurchaseTicketIds = const [];
-  int? _lastConfirmedPurchaseChargeMinor;
+  BigInt? _lastConfirmedPurchaseChargeMinor;
   String? _lastConfirmedPurchaseCurrency;
 
   Future<ApiError?> purchaseTicket() async {
@@ -475,12 +491,10 @@ class LiveGameController extends StateNotifier<LiveGameState> {
 
   Future<PurchaseFlowResult> purchaseTickets(
     int count, {
-    num? expectedTicketPrice,
+    String? expectedTicketPrice,
     String? expectedCurrency,
   }) async {
-    final quotePrice =
-        expectedTicketPrice?.toStringAsFixed(2) ??
-        state.session?.ticketPrice.toStringAsFixed(2);
+    final quotePrice = expectedTicketPrice ?? state.session?.ticketPrice;
     final quoteCurrency = expectedCurrency ?? state.session?.currency;
     if (_purchaseFlowInProgress || state.isPurchasingTicket) {
       return PurchaseFlowResult(
@@ -512,7 +526,7 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         );
       }
       if (count < 1 || _disposed || state.isTerminalSession) {
-        return const PurchaseFlowResult(purchasedCount: 0);
+        return PurchaseFlowResult(purchasedCount: 0);
       }
       _lastConfirmedPurchaseTicketIds = const [];
       _lastConfirmedPurchaseChargeMinor = null;
@@ -525,17 +539,18 @@ class LiveGameController extends StateNotifier<LiveGameState> {
       );
       final ticketIds = List<int>.from(_lastConfirmedPurchaseTicketIds);
       final purchasedCount = ticketIds.length;
-      final priceMinor =
-          ((num.tryParse(quotePrice ?? '') ?? state.session?.ticketPrice ?? 0) *
-                  100)
-              .round();
+      final priceMinor = parseAmountMinorUnits(
+            quotePrice ?? state.session?.ticketPrice,
+          ) ??
+          BigInt.zero;
       return PurchaseFlowResult(
         purchasedCount: purchasedCount,
         error: error,
         ticketIds: List.unmodifiable(ticketIds),
         remainingCount: count - purchasedCount,
         chargedAmountMinor:
-            _lastConfirmedPurchaseChargeMinor ?? purchasedCount * priceMinor,
+            _lastConfirmedPurchaseChargeMinor ??
+                BigInt.from(purchasedCount) * priceMinor,
         currency: _lastConfirmedPurchaseCurrency ?? quoteCurrency ?? '',
       );
     } finally {
@@ -600,12 +615,12 @@ class LiveGameController extends StateNotifier<LiveGameState> {
         remainingCount: count - purchased,
         chargedAmountMinor:
             _lastConfirmedPurchaseChargeMinor ??
-            purchased *
-                ((num.tryParse(state.pendingPurchaseExpectedPrice ?? '') ??
-                            state.session?.ticketPrice ??
-                            0) *
-                        100)
-                    .round(),
+            BigInt.from(purchased) *
+                (parseAmountMinorUnits(
+                      state.pendingPurchaseExpectedPrice ??
+                          state.session?.ticketPrice,
+                    ) ??
+                    BigInt.zero),
         currency:
             _lastConfirmedPurchaseCurrency ??
             state.pendingPurchaseExpectedCurrency ??
@@ -656,11 +671,11 @@ class LiveGameController extends StateNotifier<LiveGameState> {
     final purchaseExpectedCurrency = hasPendingForAccount
         ? state.pendingPurchaseExpectedCurrency
         : expectedCurrency;
-    final expectedPriceValue = purchaseExpectedPrice == null
-        ? null
-        : num.tryParse(purchaseExpectedPrice);
+    final expectedPriceValue = purchaseExpectedPrice;
     if (hasPendingForAccount &&
-        (expectedPriceValue == null || purchaseExpectedCurrency == null)) {
+        (expectedPriceValue == null ||
+            parseAmountMinorUnits(expectedPriceValue) == null ||
+            purchaseExpectedCurrency == null)) {
       state = state.copyWith(purchaseRecoveryBlocked: true);
       return ApiError(code: 'PURCHASE_OUTCOME_UNKNOWN', outcomeUnknown: true);
     }

@@ -22,6 +22,7 @@ public record PaymentGatewayOverviewResponse(
         long verifiedPayments,
         long automaticallyApprovedDeposits,
         long pendingVerification,
+        long processingDeposits,
         long unmatchedPayments,
         long duplicatePaymentDeliveries,
         long conflictingPaymentDeliveries,

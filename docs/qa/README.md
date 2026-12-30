@@ -6,6 +6,7 @@ current certification.
 
 ## Current guidance
 
+- [Authoritative platform release-readiness decision — 2026-12-26](platform-release-readiness-2026-12-26.md) — current overall NO-GO, source/artifact identity, component gates, blockers, and approval checklist.
 - [Guarded real E2E runbook](platform-e2e-runbook.md) — prerequisites, runner
   commands, isolation, safety gates, and completion criteria.
 - [Current scenario matrix](platform-e2e-scenario-matrix.md) — stable cross-client
@@ -37,3 +38,8 @@ Additional retained run-specific evidence is under `docs/qa/evidence/`,
 including the latest platform run report. Do not treat any historical PASS as
 current certification, discard evidence supporting an open blocker or release
 decision, or expose secrets in evidence.
+
+- [Payment Gateway acceptance — 2026-12-26](payment-gateway-acceptance-2026-12-26.md)
+- [Authorized company-device acceptance checklist](payment-gateway-physical-device-checklist-2026-12-26.md)
+- [Final five-component functional testing — 2026-12-26](platform-final-functional-testing-2026-12-26.md)
+- [AI QA agents setup and execution guide](QA_AGENTS_README.md)

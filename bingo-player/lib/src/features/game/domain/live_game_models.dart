@@ -156,7 +156,7 @@ class WinClaimRecord {
   final int? reviewedBy;
   final DateTime? reviewedAt;
   final int? entitlementId;
-  final num? prizeAmount;
+  final String? prizeAmount;
   final String? prizeCurrency;
   final String? prizeStatus;
   final String? settlementPath;
@@ -192,7 +192,8 @@ class WinClaimRecord {
       reviewedBy: (json['reviewedBy'] as num?)?.toInt(),
       reviewedAt: tryParseApiInstant(json['reviewedAt']?.toString() ?? ''),
       entitlementId: (json['entitlementId'] as num?)?.toInt(),
-      prizeAmount: json['prizeAmount'] as num?,
+      prizeAmount:
+          (json['prizeAmountExact'] ?? json['prizeAmount'])?.toString(),
       prizeCurrency: json['prizeCurrency']?.toString(),
       prizeStatus: json['prizeStatus']?.toString(),
       settlementPath: json['settlementPath']?.toString(),

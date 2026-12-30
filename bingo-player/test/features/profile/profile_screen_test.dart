@@ -26,11 +26,14 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('bingo_player/notifications'), (call) async {
-      if (call.method == 'notificationPermissionGranted') return false;
-      if (call.method == 'getTimeZoneId') return 'UTC';
-      return null;
-    });
+        .setMockMethodCallHandler(
+          const MethodChannel('bingo_player/notifications'),
+          (call) async {
+            if (call.method == 'notificationPermissionGranted') return false;
+            if (call.method == 'getTimeZoneId') return 'UTC';
+            return null;
+          },
+        );
   });
 
   testWidgets(
@@ -662,9 +665,9 @@ class _ProfileWalletRepository extends WalletRepository {
   Future<WalletBalance> getBalance() async => WalletBalance(
     walletId: 1,
     currency: 'ETB',
-    availableBalance: 100,
-    promotionalBalance: 25.5,
-    totalBalance: 125.5,
+    availableBalance: '100',
+    promotionalBalance: '25.50',
+    totalBalance: '125.50',
     updatedAt: DateTime.utc(2026),
   );
 }

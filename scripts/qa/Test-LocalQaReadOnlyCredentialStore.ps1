@@ -1,0 +1,80 @@
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$oldLocalAppData = $env:LOCALAPPDATA
+$runId = [Guid]::NewGuid().ToString('N')
+$testRoot = Join-Path $oldLocalAppData "BingoPlatform\QA-StoreTest-$runId"
+$securePassword = $null
+$environmentNames = @(
+    'BINGO_QA_READONLY_MYSQL_URL',
+    'BINGO_QA_READONLY_MYSQL_USERNAME',
+    'BINGO_QA_READONLY_MYSQL_PASSWORD',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_URL',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD'
+)
+$oldEnvironment = @{}
+foreach ($name in $environmentNames) {
+    $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+
+try {
+    $env:LOCALAPPDATA = $testRoot
+    Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $store = Get-LocalQaReadOnlyCredentialStore
+    $syntheticPassword = 'synthetic-only-' + $runId
+    $securePassword = ConvertTo-SecureString $syntheticPassword -AsPlainText -Force
+    Add-LocalQaReadOnlyCredential -Lane Functional -Password $securePassword -Store $store
+    Add-LocalQaReadOnlyCredential -Lane Maven -Password $securePassword -Store $store
+    try {
+        Add-LocalQaReadOnlyCredential -Lane Functional -Password $securePassword -Store $store
+        throw 'Credential store allowed replacing an existing lane.'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Refusing to replace') { throw }
+    }
+
+    Save-LocalQaReadOnlyCredentialStore -Store $store
+    $storePath = Get-LocalQaReadOnlyCredentialStorePath
+    $storedText = Get-Content -LiteralPath $storePath -Raw
+    if ($storedText.Contains($syntheticPassword)) {
+        throw 'Credential store contains a plaintext synthetic password.'
+    }
+
+    $loadedStore = Get-LocalQaReadOnlyCredentialStore
+    foreach ($lane in @('Functional', 'Maven')) {
+        $roundTrip = Get-LocalQaReadOnlyCredentialSecureString -Lane $lane -Store $loadedStore
+        $pointer = [IntPtr]::Zero
+        try {
+            $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($roundTrip)
+            $actual = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+            if ($actual -cne $syntheticPassword) {
+                throw "$lane protected credential did not round-trip under the current Windows account."
+            }
+        } finally {
+            if ($pointer -ne [IntPtr]::Zero) {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+            }
+            $roundTrip.Dispose()
+        }
+    }
+
+    $null = Import-LocalQaReadOnlyCredentials
+    foreach ($name in $environmentNames) {
+        if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name, 'Process'))) {
+            throw 'Protected credentials were not imported into the current PowerShell process.'
+        }
+    }
+    Write-Host 'PASS: current-user DPAPI protection, no plaintext persistence, duplicate protection, and process-scoped import.'
+} finally {
+    foreach ($name in $environmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+    }
+    $env:LOCALAPPDATA = $oldLocalAppData
+    if ($null -ne $securePassword) { $securePassword.Dispose() }
+    $securePassword = $null
+    $loadedStore = $null
+    $store = $null
+    if (Test-Path -LiteralPath $testRoot -PathType Container) {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force
+    }
+}
