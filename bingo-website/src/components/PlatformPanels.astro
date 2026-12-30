@@ -1,33 +1,30 @@
 ---
-import { siteConfig } from "../config/site";
+import { isPlatformAvailable, siteConfig } from "../config/site";
 
 interface PlatformPanel {
   title: string;
   icon: "android" | "iphone";
   action: string;
-  availability: "comingSoon" | "released";
-  url: string | null;
+  config: (typeof siteConfig.platforms)["android"] | (typeof siteConfig.platforms)["ios"];
 }
 
 const platformPanels: PlatformPanel[] = [
   {
     title: "Android",
     icon: "android",
-    action: "Download APK",
-    availability: siteConfig.platforms.android.availability,
-    url: siteConfig.platforms.android.url,
+    action: "Download for Android",
+    config: siteConfig.platforms.android,
   },
   {
     title: "iPhone / iOS",
     icon: "iphone",
-    action: "Join TestFlight",
-    availability: siteConfig.platforms.ios.availability,
-    url: siteConfig.platforms.ios.url,
+    action: "Get the iOS app",
+    config: siteConfig.platforms.ios,
   },
 ];
 ---
 
-<section class="platform-grid" aria-label="Android and iOS downloads">
+<section class="platform-grid" aria-label="Android and iOS platform availability">
   {platformPanels.map((platform) => (
     <article class="platform-card surface-soft">
       <div class:list={["platform-card__icon", `platform-card__icon--${platform.icon}`]} aria-hidden="true">
@@ -43,10 +40,10 @@ const platformPanels: PlatformPanel[] = [
       </div>
       <div class="platform-card__body">
         <h3>{platform.title}</h3>
-        {platform.availability === "released" && platform.url ? (
+        {isPlatformAvailable(platform.config) ? (
           <a
             class="platform-link"
-            href={platform.url}
+            href={platform.config.url}
             target="_blank"
             rel="noreferrer"
             data-platform-download={platform.icon === "android" ? "android" : "ios"}

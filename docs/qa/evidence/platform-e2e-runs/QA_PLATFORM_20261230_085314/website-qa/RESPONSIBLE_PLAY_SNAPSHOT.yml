@@ -1,0 +1,77 @@
+- generic [active] [ref=f8e1]:
+  - link "Skip to content" [ref=f8e2] [cursor=pointer]:
+    - /url: "#main"
+  - generic [ref=f8e3]:
+    - banner [ref=f8e4]:
+      - link "Sunset Bingo" [ref=f8e5] [cursor=pointer]:
+        - /url: /
+        - generic [ref=f8e11]:
+          - generic [ref=f8e12]: Sunset Bingo
+          - generic [ref=f8e13]: Bingo made for Ethiopia
+      - group [ref=f8e15]:
+        - generic "Open navigation menu" [ref=f8e16] [cursor=pointer]: Menu
+    - main [ref=f8e17]:
+      - generic [ref=f8e18]:
+        - paragraph [ref=f8e19]: Responsible play
+        - heading "Keep bingo fun and in balance." [level=1] [ref=f8e20]
+        - paragraph [ref=f8e21]: Gaming should be entertainment—not a source of income or a way to solve financial problems. Sunset Bingo is for adults only.
+      - generic [ref=f8e22]:
+        - article [ref=f8e23]:
+          - heading "Set a limit first" [level=2] [ref=f8e24]
+          - paragraph [ref=f8e25]: Decide how much time and money you can comfortably spend before you start, and stop when you reach that limit.
+        - article [ref=f8e26]:
+          - heading "Never chase losses" [level=2] [ref=f8e27]
+          - paragraph [ref=f8e28]: Do not spend more in an attempt to recover money already lost. Every game outcome is uncertain.
+        - article [ref=f8e29]:
+          - heading "Take regular breaks" [level=2] [ref=f8e30]
+          - paragraph [ref=f8e31]: Step away between sessions and keep gaming separate from work, family time, sleep, and essential expenses.
+      - generic [ref=f8e32]:
+        - article [ref=f8e33]:
+          - heading "Pause and ask for help if…" [level=2] [ref=f8e34]
+          - list [ref=f8e35]:
+            - listitem [ref=f8e36]: You hide how much time or money you spend.
+            - listitem [ref=f8e37]: You borrow money or use funds meant for essentials.
+            - listitem [ref=f8e38]: You feel stressed, restless, or unable to stop.
+            - listitem [ref=f8e39]: Gaming is affecting your relationships, work, or wellbeing.
+        - article [ref=f8e40]:
+          - heading "Protect younger people" [level=2] [ref=f8e41]
+          - paragraph [ref=f8e42]: Do not share your account or device access with anyone under the legal gaming age. Keep passwords and payment credentials private.
+          - paragraph [ref=f8e43]: If you need help with your Sunset Bingo account, use only our verified support channels.
+          - link "Go to help and support" [ref=f8e44] [cursor=pointer]:
+            - /url: "/help/"
+      - generic [ref=f8e46]:
+        - paragraph [ref=f8e47]: Remember
+        - heading "Taking a break is always okay." [level=2] [ref=f8e48]
+        - paragraph [ref=f8e49]: If play stops feeling enjoyable, stop. Contact support when verified channels become available for help with your account.
+    - contentinfo [ref=f8e50]:
+      - generic [ref=f8e51]:
+        - paragraph [ref=f8e52]: Sunset Bingo
+        - paragraph [ref=f8e53]: A mobile bingo experience designed for players in Ethiopia.
+      - generic [ref=f8e54]:
+        - generic [ref=f8e55]:
+          - heading "Support" [level=2] [ref=f8e56]
+          - link "Help / contact" [ref=f8e57] [cursor=pointer]:
+            - /url: "/help/"
+          - link "Account deletion" [ref=f8e58] [cursor=pointer]:
+            - /url: "/account-deletion/"
+        - generic [ref=f8e59]:
+          - heading "Policies" [level=2] [ref=f8e60]
+          - link "Privacy" [ref=f8e61] [cursor=pointer]:
+            - /url: "/privacy/"
+          - link "Terms & game rules" [ref=f8e62] [cursor=pointer]:
+            - /url: "/terms/"
+          - link "Responsible play" [ref=f8e63] [cursor=pointer]:
+            - /url: ""
+        - generic [ref=f8e64]:
+          - heading "Explore" [level=2] [ref=f8e65]
+          - link "Overview" [ref=f8e66] [cursor=pointer]:
+            - /url: /#overview
+          - link "Apps" [ref=f8e67] [cursor=pointer]:
+            - /url: "/download/"
+          - link "FAQ" [ref=f8e68] [cursor=pointer]:
+            - /url: /#faq
+      - generic [ref=f8e69]:
+        - paragraph [ref=f8e70]: © 2026 Sunset Bingo
+        - paragraph [ref=f8e71]:
+          - generic [aria-hidden] [ref=f8e72]: Adults
+          - text: Play responsibly.

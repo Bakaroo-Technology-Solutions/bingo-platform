@@ -2,19 +2,21 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import PhonePreview from "../components/PhonePreview.astro";
 import PlatformPanels from "../components/PlatformPanels.astro";
+import { getPlatformAvailabilityCopy } from "../config/site";
 
 const path = "/download/";
+const platformCopy = getPlatformAvailabilityCopy();
 ---
 
 <BaseLayout
-  title="Get Sunset Bingo | Android and iPhone"
-  description="Download the Sunset Bingo Android app or join the iOS TestFlight."
+  title={platformCopy.pageTitle}
+  description={platformCopy.pageDescription}
   path={path}
 >
   <section class="page-intro-shell">
-    <p class="release-label">Official app links</p>
-    <h1 class="page-title">Get Sunset Bingo.</h1>
-    <p class="page-intro">Download the Android APK or join the iOS beta through TestFlight.</p>
+    <p class="release-label">{platformCopy.hasAvailablePlatform ? "Available app links" : "Platform availability"}</p>
+    <h1 class="page-title">{platformCopy.hasAvailablePlatform ? "Get Sunset Bingo." : "Sunset Bingo releases."}</h1>
+    <p class="page-intro">{platformCopy.message}</p>
   </section>
 
   <section class="panel" data-referral-banner hidden aria-live="polite">
@@ -25,21 +27,21 @@ const path = "/download/";
   <section class="download-grid">
     <article class="download-panel surface">
       <div class="download-state surface-inset">
-        <strong>Android and iPhone</strong>
-        <p>Choose your platform below to download or join the beta.</p>
+        <strong>{platformCopy.sectionHeading}</strong>
+        <p>{platformCopy.message} {platformCopy.sectionDescription}</p>
       </div>
       <PlatformPanels />
       <div class="note-bar">
         <strong>Protect your account and device</strong>
-        <p>Only download Sunset Bingo through a link published here. Avoid installation files shared through unverified messages, groups, or websites.</p>
+        <p>Use only an approved release link shown here. Avoid installation files shared through unverified messages, groups, or websites.</p>
       </div>
     </article>
     <PhonePreview variant="download" />
   </section>
 
   <section class="two-column">
-    <article class="panel"><h2>What to expect</h2><ul><li>Live 75-ball bingo sessions.</li><li>English and Amharic language support.</li><li>Tickets, called numbers, and claims together in the app.</li></ul></article>
-    <article class="panel"><h2>Need help?</h2><p>Having trouble with an official release or unsure whether a link is genuine?</p><a class="text-button" href="/help/">Visit help and support</a></article>
+    <article class="panel"><h2>What to expect</h2><ul><li>Live 75-ball bingo sessions.</li><li>English and Amharic language support.</li><li>Tickets, called numbers, and win results together in the app.</li></ul></article>
+    <article class="panel"><h2>Need help?</h2><p>For currently verified support contact details, visit the Help page.</p><a class="text-button" href="/help/">Visit Help</a></article>
   </section>
 </BaseLayout>
 

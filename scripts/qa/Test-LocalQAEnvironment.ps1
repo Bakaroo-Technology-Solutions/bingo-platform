@@ -2,12 +2,14 @@
 param(
     [string]$PlayerSerial,
     [string]$GatewaySerial,
-    [ValidateSet('Infrastructure', 'Backend', 'Admin', 'Website', 'Player', 'Gateway', 'FinancialScenarios', 'ExternalProviderScenarios', 'FullPlatformAcceptance')]
+    [ValidateSet('FunctionalInfrastructure', 'MavenIntegrationTests', 'Infrastructure', 'Backend', 'Admin', 'Website', 'Player', 'Gateway', 'FinancialScenarios', 'ExternalProviderScenarios', 'FullPlatformAcceptance')]
     [string]$RequestedScope = 'FullPlatformAcceptance',
     [ValidateSet('Console', 'Json', 'Both')]
     [string]$OutputFormat = 'Both',
     [string]$ReportPath,
-    [string]$RunId
+    [Alias('ParentRunId')]
+    [string]$RunId,
+    [string]$AttemptId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,10 +31,8 @@ if ([string]::IsNullOrWhiteSpace($RunId)) {
         $suffix++
         $RunId = '{0}_{1:D2}' -f $runBase, $suffix
     }
-} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
-    (Test-Path -LiteralPath (Join-Path $runRoot $RunId)) -or
-    (Test-Path -LiteralPath (Join-Path $rawRunRoot $RunId))) {
-    throw 'The requested run ID is invalid or already has historical evidence.'
+} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$') {
+    throw 'The requested parent run ID is invalid.'
 }
 $runId = $RunId
 $runDirectory = Join-Path $runRoot $runId
@@ -53,14 +53,94 @@ try {
 } catch {
     $gatewaySourceFingerprint = ''
 }
-if ([string]::IsNullOrWhiteSpace($ReportPath)) {
-    $ReportPath = Join-Path $runDirectory 'readiness.json'
+if ($null -eq $gitCommand) { throw 'git.exe is required to establish the QA source baseline.' }
+$sourceBaseline = Get-AndroidTestQaSourceFingerprint -RepositoryRoot $repoRoot
+if ($currentSourceCommit -cne $sourceBaseline.SourceCommit) {
+    throw 'The QA source commit changed while establishing the source baseline.'
 }
+$backendSourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
+$runManifestPath = Join-Path $runDirectory 'run-manifest.json'
+if (Test-Path -LiteralPath $runDirectory) {
+    if (-not (Test-Path -LiteralPath $runManifestPath -PathType Leaf)) {
+        throw 'Refusing to resume an existing QA evidence folder without its original run manifest.'
+    }
+    $runManifest = Get-Content -LiteralPath $runManifestPath -Raw | ConvertFrom-Json
+    if ([string]$runManifest.runId -cne $runId -or
+        [string]$runManifest.sourceCommit -cne $sourceBaseline.SourceCommit -or
+        [string]$runManifest.sourceFingerprint -cne $sourceBaseline.Fingerprint -or
+        [string]$runManifest.backendSourceFingerprint -cne $backendSourceFingerprint) {
+        throw 'The parent QA run source baseline changed; resume under a new parent run ID.'
+    }
+} else {
+    New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
+    $runManifest = [ordered]@{
+        runId = $runId
+        sourceCommit = $sourceBaseline.SourceCommit
+        sourceFingerprint = $sourceBaseline.Fingerprint
+        backendSourceFingerprint = $backendSourceFingerprint
+        gatewaySourceFingerprint = $gatewaySourceFingerprint
+        createdAt = (Get-Date).ToString('o')
+    }
+    [System.IO.File]::WriteAllText(
+        $runManifestPath,
+        ($runManifest | ConvertTo-Json -Depth 4) + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+}
+if ([string]::IsNullOrWhiteSpace($AttemptId)) {
+    if (Test-Path -LiteralPath (Join-Path $runDirectory 'readiness.json')) {
+        $AttemptId = '{0}-{1}' -f $RequestedScope, (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
+    } else {
+        $AttemptId = 'initial'
+    }
+}
+if ($AttemptId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') {
+    throw 'Readiness attempt ID contains unsupported characters.'
+}
+if ([string]::IsNullOrWhiteSpace($ReportPath)) {
+    if ($AttemptId -ceq 'initial') {
+        $ReportPath = Join-Path $runDirectory 'readiness.json'
+    } else {
+        $ReportPath = Join-Path $runDirectory "attempts\$AttemptId\readiness.json"
+    }
+}
+$reportParent = Split-Path -Parent $ReportPath
+if ([string]::IsNullOrWhiteSpace($reportParent)) {
+    $reportParent = $runDirectory
+    $ReportPath = Join-Path $runDirectory $ReportPath
+} elseif (-not [System.IO.Path]::IsPathRooted($ReportPath)) {
+    $ReportPath = Join-Path $runDirectory $ReportPath
+    $reportParent = Split-Path -Parent $ReportPath
+}
+$remediationReportPath = Join-Path $reportParent 'remediation-report.md'
+if ($null -eq $env:BINGO_QA_READONLY_MYSQL_PASSWORD -or
+    $null -eq $env:BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD) {
+    $credentialImportStatus = 'BLOCKED'
+    $credentialImportDetail = 'Protected QA verifier credentials were not loaded in this PowerShell process.'
+    try {
+        Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+        $null = Import-LocalQaReadOnlyCredentials
+        $credentialImportStatus = 'PASS'
+        $credentialImportDetail = 'DPAPI-protected verifier credentials were loaded into this preflight process under the current Windows user.'
+    } catch {
+        $credentialImportDetail = 'DPAPI-protected verifier credentials could not be loaded under the current Windows user; read-only database checks will remain blocked.'
+    }
+} else {
+    Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $null = Import-LocalQaReadOnlyCredentials
+    $credentialImportStatus = 'PASS'
+    $credentialImportDetail = 'DPAPI-protected verifier credentials were refreshed in this preflight process under the current Windows user.'
+}
+$results.Add([pscustomobject]@{
+    Component = 'Protected QA credential loading'
+    Status = $credentialImportStatus
+    Detail = $credentialImportDetail
+})
 
 function Add-Result {
     param(
         [Parameter(Mandatory)][string]$Component,
-        [Parameter(Mandatory)][ValidateSet('PASS', 'FAIL', 'BLOCKED')][string]$Status,
+        [Parameter(Mandatory)][ValidateSet('PASS', 'FAIL', 'BLOCKED', 'NOT_EXECUTED')][string]$Status,
         [Parameter(Mandatory)][string]$Detail
     )
     $results.Add([pscustomobject]@{
@@ -361,7 +441,7 @@ function Test-ReadOnlyDatabase {
         [Parameter(Mandatory)][string]$Prefix,
         [Parameter(Mandatory)][string]$Schema,
         [Parameter(Mandatory)][int]$ExpectedFlyway,
-        [Parameter(Mandatory)][int[]]$SourceVersions,
+        [Parameter(Mandatory)][string[]]$SourceVersions,
         [switch]$Functional
     )
 
@@ -438,57 +518,24 @@ function Test-ReadOnlyDatabase {
                 -Schema $Schema -Username $username -AuthenticatedHost $account[1] `
                 -CurrentRole $identity[4]
         } catch {
-            Add-Result $Component 'FAIL' 'Database account has global, cross-schema, writable, grant-option, or role-based privileges.'
+            Add-Result $Component 'FAIL' 'Database account has an unescaped wildcard, global, cross-schema, writable, grant-option, or role-based privilege; review the exact SHOW GRANTS output.'
             return
         }
 
+        $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
         $flywayOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
+            --execute $flywayHistorySql 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($flywayOutput).Count -eq 0) {
             Add-Result $Component 'FAIL' 'Read-only Flyway history query failed.'
             return
         }
 
-        $historyVersions = @()
-        $appliedVersions = @()
-        $baselineVersion = 0
-        $lastRank = 0
-        foreach ($historyRow in $flywayOutput) {
-            $parts = ([string]$historyRow).Split([char]9)
-            if ($parts.Count -ne 5 -or $parts[1] -cne '1' -or
-                $parts[3] -notmatch '^\d+$' -or [int]$parts[3] -le $lastRank) {
-                Add-Result $Component 'FAIL' 'Flyway history contains a failed, malformed, or unordered migration record.'
-                return
-            }
-            $lastRank = [int]$parts[3]
-            if (-not [string]::IsNullOrWhiteSpace($parts[0])) {
-                $historyVersions += $parts[0]
-                $appliedVersions += $parts[0]
-                if ($parts[4] -ceq 'BASELINE') {
-                    $baselineVersion = [Math]::Max($baselineVersion, [int]$parts[0])
-                }
-                if ($parts[4] -cne 'BASELINE' -and [int]$parts[0] -notin $SourceVersions) {
-                    Add-Result $Component 'FAIL' 'Flyway history contains a migration version absent from the current source.'
-                    return
-                }
-            }
-            if ($parts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($parts[2])) {
-                Add-Result $Component 'FAIL' 'Flyway SQL migration history is missing its checksum.'
-                return
-            }
-        }
-        if ($historyVersions.Count -eq 0 -or [int]$historyVersions[-1] -ne $ExpectedFlyway) {
-            Add-Result $Component 'FAIL' 'Current Flyway schema version does not match the expected source version.'
-            return
-        }
-        $pendingVersions = @(
-            $SourceVersions | Sort-Object -Unique | Where-Object {
-                [int]$_ -gt $baselineVersion -and [string]$_ -notin $appliedVersions
-            }
-        )
-        if ($pendingVersions.Count -gt 0) {
-            Add-Result $Component 'FAIL' 'Flyway source migrations are pending; backend startup would attempt an unauthorized schema change.'
+        try {
+            $null = Assert-LocalQaFlywayHistory -Rows $flywayOutput -Lane Functional `
+                -SourceVersions $SourceVersions -ExpectedVersion $ExpectedFlyway
+        } catch {
+            Add-Result $Component 'FAIL' $_.Exception.Message
             return
         }
         $flywayCompatibility = Invoke-ReadOnlyFlywayCompatibility `
@@ -913,6 +960,19 @@ if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
     Add-Result 'Notification routing' 'FAIL' 'Local test profile or guarded launcher does not enforce loopback-only mail and disabled external delivery.'
 }
 
+if ($androidTestConfigText -match '(?m)^\s+url:\s*\$\{BINGO_TEST_MYSQL_URL\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+username:\s*\$\{BINGO_TEST_MYSQL_USERNAME\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+password:\s*\$\{BINGO_TEST_MYSQL_PASSWORD\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+schemas:\s*bingo_qa_test\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+default-schema:\s*bingo_qa_test\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+create-schemas:\s*false\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+ddl-auto:\s*validate\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+clean-disabled:\s*true\s*$') {
+    Add-Result 'Android-test datasource and Flyway scope' 'PASS' 'The android-test profile requires explicit QA datasource credentials and pins Flyway to bingo_qa_test without schema creation or cleanup.'
+} else {
+    Add-Result 'Android-test datasource and Flyway scope' 'FAIL' 'The android-test profile does not fail closed on missing datasource credentials or pin safe Flyway/Hibernate behavior to bingo_qa_test.'
+}
+
 $databaseListeners = @(Get-LocalListeners -Port 3306)
 $databaseListenerVerified = $false
 if ($databaseListeners.Count -eq 0) {
@@ -985,19 +1045,20 @@ $sourceFlywayVersions = @(
     foreach ($migrationDirectory in $sourceMigrations) {
         if (Test-Path -LiteralPath $migrationDirectory -PathType Container) {
             Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
-                ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+                ForEach-Object { if ($_.Name -match '^V(\d+(?:\.\d+)*)__') { $matches[1] } }
         }
     }
 )
 $expectedFunctionalFlyway = if ($sourceFlywayVersions.Count -gt 0) {
-    ($sourceFlywayVersions | Measure-Object -Maximum).Maximum
+    Get-LocalQaFlywayVersionMaximum -Versions $sourceFlywayVersions
 } else { 0 }
 if (-not $databaseListenerVerified -or -not $databaseServiceVerified) {
     Add-Result $functionalDatabaseComponent 'BLOCKED' 'Database identity/grant/Flyway queries were withheld because the loopback listener is not fully verified as the local MySQL80 service.'
 } elseif ($expectedFunctionalFlyway -gt 0) {
     Test-ReadOnlyDatabase -Component $functionalDatabaseComponent `
         -Prefix 'BINGO_QA_READONLY_MYSQL' -Schema 'bingo_qa_test' `
-        -ExpectedFlyway $expectedFunctionalFlyway -SourceVersions $sourceFlywayVersions -Functional
+        -ExpectedFlyway ([int]$expectedFunctionalFlyway) `
+        -SourceVersions $sourceFlywayVersions -Functional
 } else {
     Add-Result $functionalDatabaseComponent 'BLOCKED' 'Could not determine the current source Flyway version.'
 }
@@ -1038,7 +1099,8 @@ if (-not (Test-Path -LiteralPath $mavenEnv -PathType Leaf)) {
             -Prefix 'BINGO_QA_MAVEN_READONLY_MYSQL' -Schema 'bingo_qa_maven_test' `
             -ExpectedFlyway ([int]$mavenExpectedMatch.Groups['version'].Value) `
             -SourceVersions @($sourceFlywayVersions | Where-Object {
-                $_ -le [int]$mavenExpectedMatch.Groups['version'].Value
+                (Compare-LocalQaFlywayVersions -Left $_ `
+                    -Right $mavenExpectedMatch.Groups['version'].Value) -le 0
             })
     }
 }
@@ -1058,7 +1120,8 @@ if ($backendListeners.Count -eq 0) {
 } else {
     try {
         Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
-        $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+        $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
+            -RepositoryRoot $repoRoot -ExpectedRunId $runId
         $backendIdentity = $backendVerification.Identity
         $verifiedBackendIdentity = $backendIdentity
         if ($backendIdentity.mysqlUsername -notmatch '^[A-Za-z0-9_]+$' -or
@@ -1071,34 +1134,49 @@ if ($backendListeners.Count -eq 0) {
     }
 }
 
-if (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents)) {
+$requestedLoginRoles = @(Get-LocalQaRequestedLoginRoles -RequestedScope $RequestedScope)
+$loginResults = @{}
+foreach ($loginRole in @('ADMIN', 'PLAYER')) {
+    $component = if ($loginRole -eq 'ADMIN') { 'Admin local login' } else { 'Player local login' }
+    if ($loginRole -notin $requestedLoginRoles) {
+        Add-Result $component 'NOT_EXECUTED' "Login was not requested by scope '$RequestedScope'; no credential was submitted."
+        continue
+    }
     if (-not $accountConfigurationReady) {
-        Add-Result 'Admin local login' 'BLOCKED' 'Authorized local Admin credentials are unavailable; no login attempt was sent.'
-        Add-Result 'Player local login' 'BLOCKED' 'Authorized local Player credentials are unavailable; no login attempt was sent.'
-        Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because authorized local account configuration is unavailable.'
-    } else {
-        $adminLogin = Invoke-LocalQaLogin -Path '/api/v1/admin/login' `
+        Add-Result $component 'BLOCKED' 'Authorized local account configuration is unavailable; no login attempt was sent.'
+        continue
+    }
+    if (-not (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents))) {
+        Add-Result $component 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
+        continue
+    }
+
+    if ($loginRole -eq 'ADMIN') {
+        $loginResults[$loginRole] = Invoke-LocalQaLogin -Path '/api/v1/admin/login' `
             -Credentials @{ email = [string]$adminSettings['BINGO_E2E_ADMIN_EMAIL']; password = [string]$adminSettings['BINGO_E2E_ADMIN_PASSWORD'] } `
             -Role 'ADMIN'
-        $playerLogin = Invoke-LocalQaLogin -Path '/api/v1/auth/login' `
+        $adminSettings['BINGO_E2E_ADMIN_PASSWORD'] = $null
+    } else {
+        $loginResults[$loginRole] = Invoke-LocalQaLogin -Path '/api/v1/auth/login' `
             -Credentials @{ phoneNumber = [string]$playerSettings.BINGO_QA_PLAYER_001_PHONE; password = [string]$playerSettings.BINGO_QA_PLAYER_001_PIN } `
             -Role 'PLAYER'
-        foreach ($login in @(
-            [pscustomobject]@{ Component = 'Admin local login'; Result = $adminLogin },
-            [pscustomobject]@{ Component = 'Player local login'; Result = $playerLogin }
-        )) {
-            $status = if ($login.Result.Authenticated) { 'PASS' } else { 'BLOCKED' }
-            Add-Result $login.Component $status $login.Result.Detail
-        }
-        $adminSettings['BINGO_E2E_ADMIN_PASSWORD'] = $null
         $playerSettings.BINGO_QA_PLAYER_001_PIN = $null
-        $adminLogin = $null
-        $playerLogin = $null
     }
+    $status = if ($loginResults[$loginRole].Authenticated) { 'PASS' } else { 'BLOCKED' }
+    Add-Result $component $status $loginResults[$loginRole].Detail
+}
+
+if ($requestedLoginRoles.Count -eq 0) {
+    Add-Result 'Test account availability' 'NOT_EXECUTED' "Application authentication is outside requested scope '$RequestedScope'."
+} elseif (@($loginResults.Values | Where-Object { -not $_.Authenticated }).Count -eq 0 -and
+    $loginResults.Count -eq $requestedLoginRoles.Count) {
+    Add-Result 'Test account availability' 'PASS' 'Every requested local application login succeeded; no credential or token was retained.'
+} elseif (-not $accountConfigurationReady) {
+    Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because authorized local account configuration is unavailable.'
+} elseif (-not (Test-ComponentsPass -Components (Get-LocalQaLoginGateComponents))) {
+    Add-Result 'Test account availability' 'BLOCKED' 'Login was not attempted because backend, database, notification, and bind safeguards were not all established.'
 } else {
-    Add-Result 'Admin local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
-    Add-Result 'Player local login' 'BLOCKED' 'Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established.'
-    Add-Result 'Test account availability' 'BLOCKED' 'No login attempt was sent; backend, loopback database isolation, notification, and bind safeguards were not all established.'
+    Add-Result 'Test account availability' 'BLOCKED' 'At least one requested local application login was rejected or could not be verified.'
 }
 
 $adb = Get-Command adb.exe -ErrorAction SilentlyContinue
@@ -1321,11 +1399,15 @@ $approvalsRequired = @(Get-LocalQaApprovalRequirements -Results $results.ToArray
 $readinessReport = [ordered]@{
     generatedAt = [DateTimeOffset]::UtcNow.ToString('o')
     runId = $runId
+    parentRunId = $runId
+    attemptId = $AttemptId
     requestedScope = $RequestedScope
     requestedScopeStatus = $requestedReadiness.Status
     sourceCommit = $currentSourceCommit
+    sourceFingerprint = $sourceBaseline.Fingerprint
+    backendSourceFingerprint = $backendSourceFingerprint
     gatewaySourceFingerprint = $gatewaySourceFingerprint
-    remediationReportPath = Join-Path $runDirectory 'remediation-report.md'
+    remediationReportPath = $remediationReportPath
     deviceAllocation = [ordered]@{
         playerSerial = $selectedPlayerSerial
         gatewaySerial = $selectedGatewaySerial
@@ -1336,11 +1418,6 @@ $readinessReport = [ordered]@{
     approvalsRequired = $approvalsRequired
 }
 
-$reportParent = Split-Path -Parent $ReportPath
-if ([string]::IsNullOrWhiteSpace($reportParent)) {
-    $reportParent = $runDirectory
-    $ReportPath = Join-Path $runDirectory $ReportPath
-}
 if (Test-Path -LiteralPath $ReportPath) {
     throw "Refusing to overwrite existing readiness evidence: $ReportPath"
 }
@@ -1350,12 +1427,17 @@ if (Test-Path -LiteralPath $readinessReport.remediationReportPath) {
 if (-not (Test-Path -LiteralPath $reportParent -PathType Container)) {
     New-Item -ItemType Directory -Path $reportParent -Force | Out-Null
 }
+if (-not (Test-Path -LiteralPath $rawRunDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $rawRunDirectory -Force | Out-Null
+}
 $jsonReport = $readinessReport | ConvertTo-Json -Depth 10
 $remediationLines = [System.Collections.Generic.List[string]]::new()
 $remediationLines.Add('# Local QA Readiness and Remediation Report')
 $remediationLines.Add('')
 $remediationLines.Add("- Generated: $($readinessReport.generatedAt)")
 $remediationLines.Add("- Run: $runId")
+$remediationLines.Add("- Attempt: $AttemptId")
+$remediationLines.Add("- Source fingerprint: $($sourceBaseline.Fingerprint)")
 $remediationLines.Add("- Requested scope: $RequestedScope — $($requestedReadiness.Status)")
 $remediationLines.Add('')
 $remediationLines.Add('## Scope outcomes')
@@ -1388,6 +1470,8 @@ $remediationLines.Add('No result is promoted from static configuration to runtim
 if ($OutputFormat -in @('Console', 'Both')) {
     $results | Format-Table -Property Component, Status, Detail -Wrap -AutoSize
     Write-Output "Infrastructure readiness: $($componentReadiness.Infrastructure.Status)"
+    Write-Output "Functional infrastructure readiness: $($componentReadiness.FunctionalInfrastructure.Status)"
+    Write-Output "Maven integration-test readiness: $($componentReadiness.MavenIntegrationTests.Status)"
     Write-Output "Backend readiness: $($componentReadiness.Backend.Status)"
     Write-Output "Admin readiness: $($componentReadiness.Admin.Status)"
     Write-Output "Website readiness: $($componentReadiness.Website.Status)"

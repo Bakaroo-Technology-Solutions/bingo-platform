@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "runId": "QA_PLATFORM_20261229_165423",
+  "generatedAtUtc": "2026-12-29T21:54:41.0168226Z",
+  "source": {
+    "branch": "functional-review",
+    "commit": "d9fc5318642002ed0878201092d74da6d8e30621",
+    "gatewaySourceFingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+    "worktreeDirty": true,
+    "applicationBusinessLogicChanged": false
+  },
+  "databaseBootstrap": {
+    "status": "NOT_EXECUTED",
+    "administratorPasswordEntered": false,
+    "schemaOrGrantChangesExecuted": false,
+    "reason": "The secure interactive bootstrap confirmation was unavailable; no administrator password or database changes were attempted.",
+    "configuredFunctionalSchema": "bingo_qa_test",
+    "configuredMavenSchema": "bingo_qa_maven_test",
+    "loopbackListener": "PASS",
+    "authenticatedIdentityAndFlywayStatus": "NOT_VERIFIED"
+  },
+  "gatewayBuild": {
+    "status": "PASS",
+    "command": ".\\gradlew.bat :app:assembleLocalDebug --offline",
+    "javaToolchain": "JDK 17 selected process-scoped",
+    "exitCode": 0,
+    "apk": "bingo-payment-gateway/app/build/outputs/apk/local/debug/app-local-debug.apk",
+    "apkBytes": 13116732,
+    "apkSha256": "87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F",
+    "installedOnAllocatedEmulator": false,
+    "runtimeConfiguration": "NOT_VERIFIED",
+    "backendApiConnectivity": "NOT_VERIFIED"
+  },
+  "scopeResults": {
+    "Infrastructure": {
+      "status": "BLOCKED",
+      "blockedBy": [
+        "Dedicated functional and Maven read-only database credentials are not configured in this process."
+      ]
+    },
+    "Backend": {
+      "status": "BLOCKED",
+      "startupAttempted": false,
+      "blockedBy": [
+        "Database isolation and authenticated Flyway compatibility have not passed.",
+        "No verified guarded backend is listening on 127.0.0.1:8080."
+      ]
+    },
+    "Admin": {
+      "status": "BLOCKED",
+      "loginPageSmoke": "PASS",
+      "authenticatedLoginAndApi": "NOT_ATTEMPTED"
+    },
+    "Website": {
+      "status": "READY",
+      "localUiSmoke": "PASS",
+      "mcpEvidenceRunId": "QA_PLATFORM_20261229_164620",
+      "observedRequestOrigins": [
+        "127.0.0.1"
+      ],
+      "browserConsoleErrors": 0,
+      "browserConsoleWarnings": 0,
+      "scopeLimit": "Website-only local smoke; does not establish full-platform acceptance.",
+      "evidenceDirectory": "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_164620"
+    },
+    "Player": {
+      "status": "BLOCKED",
+      "emulator": "emulator-5554",
+      "emulatorResponsive": true,
+      "playerPackagePresent": true,
+      "apiAndWebSocketDestination": "NOT_VERIFIED",
+      "authenticatedJourneys": "NOT_ATTEMPTED"
+    },
+    "Gateway": {
+      "status": "BLOCKED",
+      "emulator": "emulator-5556",
+      "emulatorResponsive": true,
+      "localDebugBuild": "PASS",
+      "localDebugPackageInstalled": false,
+      "runtimeConfiguration": "NOT_VERIFIED",
+      "backendApiConnectivity": "BLOCKED_NOT_VERIFIED",
+      "blockedBy": [
+        "Package is not installed on the allocated emulator.",
+        "No verified guarded backend is listening on 127.0.0.1:8080."
+      ]
+    },
+    "FinancialScenarios": {
+      "status": "BLOCKED",
+      "financialPostingSettlementAndWalletCredit": "DISABLED",
+      "blockedBy": [
+        "Backend/database readiness is unavailable.",
+        "Financial posting, settlement, and wallet credit are not authorized."
+      ]
+    },
+    "ExternalProviderScenarios": {
+      "status": "BLOCKED",
+      "realProviderTraffic": "NOT_ATTEMPTED",
+      "blockedBy": [
+        "No authorized local provider settlement simulator is configured."
+      ]
+    },
+    "FullPlatformAcceptance": {
+      "status": "BLOCKED",
+      "blockedBy": [
+        "Database isolation, guarded backend startup, authenticated Admin/Player flows, and Gateway installation/connectivity remain incomplete."
+      ]
+    }
+  }
+}

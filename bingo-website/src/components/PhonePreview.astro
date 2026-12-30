@@ -21,7 +21,11 @@ const isCalled = (value: number) => calledNumbers.includes(value);
 
 <figure class:list={['phone-preview', compact && 'phone-preview--compact', `phone-preview--${variant}`]}>
   <div class="phone-preview__intro">
-    <h3 class="phone-preview__title">A look inside Sunset Bingo</h3>
+    {variant === "hero" ? (
+      <h2 class="phone-preview__title">A look inside Sunset Bingo</h2>
+    ) : (
+      <h3 class="phone-preview__title">A look inside Sunset Bingo</h3>
+    )}
     <p class="phone-preview__caption">Design preview · Final appearance may vary.</p>
   </div>
 

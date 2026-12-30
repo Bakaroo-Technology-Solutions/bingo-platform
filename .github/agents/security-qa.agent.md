@@ -18,6 +18,10 @@ even if this agent's scope lists an otherwise restricted scenario.
 Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
 standalone execution. Do not write application source or existing QA policy.
 Record missing tools, approvals and prerequisite evidence as blockers.
+Follow the **Local synthetic credential policy** in the shared instructions:
+use only approved ignored local credentials, and do not submit credential
+values through MCP arguments unless that tool's handling and retention have
+been verified. Otherwise use a local UI runner that loads them in-process.
 
 ## Local-only application testing
 

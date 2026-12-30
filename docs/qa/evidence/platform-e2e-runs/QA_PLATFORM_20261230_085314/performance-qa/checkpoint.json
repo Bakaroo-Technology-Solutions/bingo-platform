@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "attempt": "perf-readiness-20261230-01",
+  "module": "performance-qa",
+  "scenario_id": "PERF-PRE-01",
+  "status": "BLOCKED",
+  "evidence_level": "STATIC_LOCAL_READINESS",
+  "generated_at": "2026-12-30",
+  "artifact_ids": [],
+  "checks": [
+    {
+      "scenario_id": "PERF-PRE-01",
+      "status": "BLOCKED",
+      "evidence_level": "STATIC_LOCAL_READINESS",
+      "detail": "No independently approved separate disposable target or run-specific financial-invariant fixture/guard evidence; k6 unavailable and required run configuration absent."
+    },
+    {
+      "scenario_id": "PERF-LOAD-100",
+      "status": "BLOCKED",
+      "evidence_level": "NOT_EXECUTED",
+      "detail": "Not started; precheck prerequisites unmet."
+    },
+    {
+      "scenario_id": "PERF-LOAD-250",
+      "status": "BLOCKED",
+      "evidence_level": "NOT_EXECUTED",
+      "detail": "Not started; precheck prerequisites unmet."
+    },
+    {
+      "scenario_id": "PERF-LOAD-500",
+      "status": "BLOCKED",
+      "evidence_level": "NOT_EXECUTED",
+      "detail": "Not started; precheck prerequisites unmet."
+    },
+    {
+      "scenario_id": "PERF-LOAD-1000",
+      "status": "BLOCKED",
+      "evidence_level": "NOT_EXECUTED",
+      "detail": "Not started; precheck prerequisites unmet."
+    }
+  ],
+  "evidence_paths": [
+    "performance-qa/PERFORMANCE_QA_REPORT.md",
+    "performance-qa/PERFORMANCE_TEST_CASES.csv",
+    "performance-qa/CAPACITY_AND_RESILIENCE_REPORT.md",
+    "performance-qa/PERFORMANCE_DEFECTS.md"
+  ],
+  "blockers": [
+    "No independently approved separate local disposable performance target is evidenced; parent backend is android-test on bingo_qa_test and is not a load target.",
+    "k6 command unavailable; required performance approval, resource ceilings, fixture, target identity, and session/WebSocket configuration are absent.",
+    "No run-specific financial authorization, trusted isolated fixture, or immutable before/after financial-invariant guard is evidenced."
+  ],
+  "last_completed_test": "PERF-PRE-01 read-only readiness precheck",
+  "next_action": "Stop. Resume only after all separate local disposable target, harness, monitoring, and financial gates are independently approved and evidenced."
+}

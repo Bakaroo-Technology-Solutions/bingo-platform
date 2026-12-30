@@ -18,6 +18,15 @@ These rules do not make every development task an independent QA run.
 - Never expose secrets, real customer data, signing keys or raw financial
   evidence. Keep credentials in approved ignored local files or secret stores.
   Use authorized test accounts only. Do not run production operations.
+- The platform owner has authorized ongoing use of synthetic local QA
+  application credentials without repeated approval for routine authentication.
+  Follow the Local synthetic credential policy in
+  `.github/instructions/qa-common.instructions.md`; verify a specific MCP
+  tool's credential handling and retention before sending values in arguments.
+  If it cannot be verified, use a local UI runner that loads credentials
+  in-process. Use only Admin `http://127.0.0.1:5174`, Backend
+  `http://127.0.0.1:8080`, Website `http://127.0.0.1:4321`, the approved local
+  Player emulator route, and Gateway `http://10.0.2.2:8080`.
 - Honor database isolation in docs/qa/platform-e2e-runbook.md: bingo is
   development, bingo_qa is persistent read-only QA comparison, bingo_qa_test
   is guarded functional QA, and bingo_qa_maven_test is disposable Maven only.

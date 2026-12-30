@@ -29,7 +29,7 @@ const path = "/terms/";
         <li>Players create an account and sign in with the app.</li>
         <li>Players join an available session and buy a ticket inside the app.</li>
         <li>The app receives draw updates from the live session feed.</li>
-        <li>When a player completes a pattern, they can submit a win claim in the app.</li>
+        <li>The game evaluates completed patterns automatically against the official draw.</li>
       </ol>
     </article>
 
@@ -38,8 +38,7 @@ const path = "/terms/";
       <ul>
         <li>Ticket purchases use an idempotency key.</li>
         <li>Sessions can close ticket sales when a session starts.</li>
-        <li>Win claims are limited to the implemented patterns: LINE, TWO_LINES, and FULL_HOUSE.</li>
-        <li>Claim results can be approved, rejected, or fail server validation.</li>
+        <li>Eligible prizes are credited to a Player wallet under the implemented validation and settlement rules.</li>
       </ul>
     </article>
   </section>

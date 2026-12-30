@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "gateway_source_fingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+  "artifact_ids": [
+    "com.bakaroo.bingogateway.local:0.1.0-local:87102347ddf61c3240178d6271a8588b339fb4cd24fe44d03749f24ba0357d3f",
+    "backend-pid-27048:android-test:bingo_qa_test:V172"
+  ],
+  "attempt": "gateway-local-preflight-20261230-0929",
+  "module": "payment-gateway-qa",
+  "scenario_statuses": [
+    {
+      "status": "PASS",
+      "scenario_id": "GW-EMU-001",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "PASS",
+      "scenario_id": "GW-RT-002",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-HEALTH-003",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "PASS",
+      "scenario_id": "GW-HEALTH-FB-004",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "PASS",
+      "scenario_id": "GW-PROV-005",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-SMS-006",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-ENR-007",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-ADMIN-008",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-AUTH-009",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-HB-010",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-ASGN-011",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-REPLAY-012",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-REV-013",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-CBE-014",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-MPESA-015",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-FIN-016",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-RECON-017",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    },
+    {
+      "status": "BLOCKED",
+      "scenario_id": "GW-INVITE-018",
+      "attempt": "gateway-local-preflight-20261230-0929"
+    }
+  ],
+  "evidence_paths": [
+    "attempts/gateway-local-preflight-20261230-0929/readiness.json",
+    "attempts/gateway-local-preflight-20261230-0929/remediation-report.md",
+    "payment-gateway-qa/GATEWAY_QA_REPORT.md",
+    "payment-gateway-qa/GATEWAY_TEST_CASES.csv",
+    "payment-gateway-qa/GATEWAY_DEFECTS.md",
+    "payment-gateway-qa/redacted-evidence/gateway-mcp-screen-redacted.png",
+    "payment-gateway-qa/redacted-evidence/gateway-evidence-note.md",
+    "test-results/qa-runs/QA_PLATFORM_20261230_085314/gateway-runtime-evidence.json"
+  ],
+  "blockers": [
+    {
+      "status": "BLOCKED",
+      "type": "tooling",
+      "detail": "Formal toybox wget health probe failed; separate loopback toybox nc fallback passed.",
+      "id": "GWB-001"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "environment",
+      "detail": "SMS permission not granted and approved local simulator unavailable; no injection.",
+      "id": "GWB-002"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "authorization-fixture",
+      "detail": "No GATEWAY_DEVICE_ENROLL permission and no assignment-enabled synthetic receiving account.",
+      "id": "GWB-003"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "secret-handling",
+      "detail": "No safe local in-process token handoff runner; no token created or exposed.",
+      "id": "GWB-004"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "admin",
+      "detail": "Admin listener absent; throttle lockout fields not conclusively captured; no login.",
+      "id": "GWB-005"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "financial-approval",
+      "detail": "No separate financial posting approval or trusted verification fixture; no posting.",
+      "id": "GWB-007"
+    },
+    {
+      "status": "BLOCKED",
+      "type": "reconciliation",
+      "detail": "No post-state DB snapshot was taken; no before/after reconciliation claim.",
+      "id": "GWB-008"
+    }
+  ],
+  "last_completed_test": "GW-HEALTH-FB-004: corrected loopback-only emulator HTTP health fallback returned HTTP 200, backend UP and database UP.",
+  "next_action": "Stop this attempt. Do not retry login, inject SMS, create an invitation, contact providers, or perform financial posting. Any follow-up requires a new attempt and the stated permission, fixture, safe token-runner, and reconciliation gates.",
+  "processes_started_by_specialist": [],
+  "backend_pid_preserved": 27048,
+  "app_state": "Existing Gateway UI was already foreground; not launched/stopped; no install/uninstall/data clear.",
+  "generated_at": "2026-12-30 09:41:12 -05:00"
+}

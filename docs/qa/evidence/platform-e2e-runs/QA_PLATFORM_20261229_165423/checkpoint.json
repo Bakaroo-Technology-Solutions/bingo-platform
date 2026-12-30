@@ -1,0 +1,27 @@
+{
+  "run_id": "QA_PLATFORM_20261229_165423",
+  "source_commit": "d9fc5318642002ed0878201092d74da6d8e30621",
+  "source_fingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+  "artifact_ids": [
+    "gateway-local-debug-sha256:87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F"
+  ],
+  "scenario_id": "LOCAL-QA-READINESS",
+  "status": "BLOCKED",
+  "attempt": 1,
+  "module": "environment-readiness",
+  "evidence_paths": [
+    "readiness.json",
+    "supplemental-evidence.json",
+    "remediation-report.md",
+    "../../../../../test-results/qa-runs/QA_PLATFORM_20261229_164620"
+  ],
+  "blockers": [
+    "The bingo_qa_test database and dedicated read-only verifier identities, grants, roles, exact schema identity, and Flyway compatibility were not verified in this run.",
+    "The guarded backend was not started because database isolation did not pass.",
+    "Authenticated Admin and Player checks were not attempted because the backend and database gates did not pass.",
+    "Gateway localDebug built successfully with process-scoped JDK 17 but was not installed; runtime configuration and backend API connectivity remain unverified.",
+    "Financial posting, settlement, wallet credit, and external provider scenarios remain blocked."
+  ],
+  "last_completed_test": "Full-scope local preflight, localDebug Gateway assembleLocalDebug build with JDK 17, and prior Website-only Playwright MCP smoke.",
+  "next_action": "In an interactive local PowerShell session, run .\\scripts\\qa\\Initialize-AndroidTestQaDatabase.ps1 and enter the administrator password only through its masked prompt. After successful guarded initialization, provision or verify the dedicated read-only accounts, load protected credentials into the process, verify both database lanes, and only then start the guarded backend."
+}

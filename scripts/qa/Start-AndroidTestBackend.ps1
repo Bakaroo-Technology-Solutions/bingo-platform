@@ -2,6 +2,9 @@
 param(
     [int]$Port = 8080,
     [string]$MySqlUsername,
+    [Alias('ParentRunId')]
+    [string]$RunId,
+    [string]$RestartOwnedRunId,
     [switch]$ProvisionAndroidTestFixtures
 )
 
@@ -15,6 +18,18 @@ $testResources = Join-Path $backendRoot 'src\test\resources'
 $evidenceRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 Import-Module $policyModule -Force
+Import-Module (Join-Path $PSScriptRoot 'LocalAndroidTestDatabaseBootstrap.psm1') -Force
+
+$backendLifecycleLock = Open-AndroidTestBackendLifecycleLock
+trap {
+    $lifecycleError = $_
+    if ($null -ne $backendLifecycleLock) {
+        $backendLifecycleLock.Dispose()
+        $backendLifecycleLock = $null
+    }
+    Write-Error -Message "Backend lifecycle aborted: $($lifecycleError.Exception.Message)" -ErrorAction Continue
+    throw $lifecycleError.Exception
+}
 
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 if ($identity.Name -match 'CodexSandboxOffline') {
@@ -26,9 +41,130 @@ if ($identity.Name -notmatch '\\16414$' -or $env:USERPROFILE -cne 'C:\Users\1641
 if ($Port -ne 8080) { throw 'The isolated Android-test backend must use port 8080.' }
 if (-not (Test-Path -LiteralPath $envFile)) { throw 'Ignored bingo-backend/.env.test is missing.' }
 if (-not (Test-Path -LiteralPath $testResources)) { throw 'Backend test profile resources are missing.' }
+
+$runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+$isOrchestratorRun = -not [string]::IsNullOrWhiteSpace($RunId)
+if ([string]::IsNullOrWhiteSpace($RunId)) {
+    $RunId = $runBase
+    $suffix = 1
+    while ((Test-Path -LiteralPath (Join-Path $evidenceRoot $RunId)) -or
+        (Test-Path -LiteralPath (Join-Path $repoRoot "test-results\qa-runs\$RunId"))) {
+        $suffix++
+        $RunId = '{0}_{1:D2}' -f $runBase, $suffix
+    }
+} elseif ($RunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$') {
+    throw 'The parent QA run ID is malformed.'
+}
+$runEvidenceDir = Join-Path $evidenceRoot $RunId
+$runRuntimeDir = Join-Path $env:TEMP "bingo-platform-$RunId"
+$identityFile = Join-Path $runEvidenceDir 'backend-identity.json'
+$runManifestPath = Join-Path $runEvidenceDir 'run-manifest.json'
+if ($isOrchestratorRun -and -not (Test-Path -LiteralPath $runManifestPath -PathType Leaf)) {
+    throw 'An explicitly assigned parent run must have a run-manifest.json from its orchestrator preflight.'
+}
+$sourceBaseline = Get-AndroidTestQaSourceFingerprint -RepositoryRoot $repoRoot
+$sourceShaBeforeBuild = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
+if (Test-Path -LiteralPath $runManifestPath -PathType Leaf) {
+    $runManifest = Get-Content -LiteralPath $runManifestPath -Raw | ConvertFrom-Json
+    if ([string]$runManifest.runId -cne $RunId -or
+        [string]$runManifest.sourceCommit -cne $sourceBaseline.SourceCommit -or
+        [string]$runManifest.sourceFingerprint -cne $sourceBaseline.Fingerprint -or
+        [string]$runManifest.backendSourceFingerprint -cne $sourceShaBeforeBuild) {
+        throw 'Parent QA run manifest does not match the current source baseline.'
+    }
+} elseif (Test-Path -LiteralPath $runEvidenceDir) {
+    throw 'Refusing to attach a new parent run identity to existing evidence without its original manifest.'
+}
+if (-not (Test-Path -LiteralPath $runManifestPath)) {
+    New-Item -ItemType Directory -Path $runEvidenceDir -Force | Out-Null
+    $generatedManifest = [ordered]@{
+        runId = $RunId
+        sourceCommit = $sourceBaseline.SourceCommit
+        sourceFingerprint = $sourceBaseline.Fingerprint
+        backendSourceFingerprint = $sourceShaBeforeBuild
+        createdAt = (Get-Date).ToString('o')
+    }
+    [System.IO.File]::WriteAllText(
+        $runManifestPath,
+        ($generatedManifest | ConvertTo-Json -Depth 4) + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+}
+$runManifest = Get-Content -LiteralPath $runManifestPath -Raw | ConvertFrom-Json
+$readinessFiles = @(
+    Get-ChildItem -LiteralPath $runEvidenceDir -Filter 'readiness.json' -File -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTimeUtc -Descending
+)
+if ($readinessFiles.Count -eq 0) {
+    throw 'A current-run readiness report is required before backend startup, reuse, or shutdown.'
+}
+$readinessReport = Get-Content -LiteralPath $readinessFiles[0].FullName -Raw | ConvertFrom-Json
+$null = Assert-AndroidTestFunctionalParentRunReadiness `
+    -ParentRunId $RunId -RunManifest $runManifest -ReadinessReport $readinessReport `
+    -CurrentSourceCommit $sourceBaseline.SourceCommit `
+    -CurrentSourceFingerprint $sourceBaseline.Fingerprint
+
 $existingListeners = @(Get-AndroidTestTcpListenerPids -Port $Port)
 if ($existingListeners.Count -gt 0) {
-    throw "Refusing startup: port $Port already has a listener. Verify its identity and stop only the intended process first."
+    $existingIdentity = $null
+    $existingVerification = $null
+    try {
+        $existingVerification = Get-VerifiedAndroidTestBackendIdentity `
+            -RepositoryRoot $repoRoot -ExpectedRunId $RunId
+        $existingIdentity = $existingVerification.Identity
+    } catch {
+        if ([string]::IsNullOrWhiteSpace($RestartOwnedRunId)) {
+            throw 'Port 8080 is occupied by a backend that is not verified for this parent run. No process was changed.'
+        }
+        $existingVerification = Get-VerifiedAndroidTestBackendIdentity `
+            -RepositoryRoot $repoRoot -ExpectedRunId $RestartOwnedRunId `
+            -AllowPriorSourceForShutdown
+        $existingIdentity = $existingVerification.Identity
+    }
+    $lifecycleDecision = Get-AndroidTestBackendLifecycleDecision `
+        -ParentRunId $RunId -ListenerPresent $true `
+        -ExistingRunId ([string]$existingIdentity.runId) `
+        -ExistingIdentityVerified $true -RestartOwnedRunId $RestartOwnedRunId
+    if ($lifecycleDecision -ceq 'REUSE') {
+        Write-Host "Reusing verified Android-test backend for parent run $RunId (PID $($existingIdentity.processId))."
+        $backendLifecycleLock.Dispose()
+        $backendLifecycleLock = $null
+        return
+    }
+    if ($lifecycleDecision -cne 'RESTART') {
+        throw 'Occupied backend lifecycle decision was not safe to execute.'
+    }
+    if (Test-Path -LiteralPath $identityFile) {
+        throw 'The parent run already contains backend identity evidence; refusing to replace or overwrite it.'
+    }
+
+    $currentVerification = Get-VerifiedAndroidTestBackendIdentity `
+        -RepositoryRoot $repoRoot -ExpectedRunId $RestartOwnedRunId `
+        -AllowPriorSourceForShutdown
+    $currentListeners = @(Get-AndroidTestTcpListenerPids -Port $Port)
+    $currentProcess = Get-Process -Id ([int]$currentVerification.Identity.processId) -ErrorAction Stop
+    if ($currentListeners.Count -ne 1 -or
+        [int]$currentListeners[0] -ne [int]$currentVerification.Identity.processId -or
+        [string]$currentProcess.Path -cne [string]$currentVerification.Identity.javaExecutable -or
+        [Math]::Abs(($currentProcess.StartTime.ToUniversalTime() -
+            (ConvertTo-AndroidTestEvidenceTimestamp $currentVerification.Identity.processStartedAt).UtcDateTime).TotalSeconds) -gt 2) {
+        throw 'Backend process identity changed during authorized shutdown verification; no process was stopped.'
+    }
+    Stop-Process -Id $currentProcess.Id -ErrorAction Stop
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        Start-Sleep -Seconds 1
+        if (-not (Get-Process -Id $currentProcess.Id -ErrorAction SilentlyContinue)) { break }
+    }
+    if (Get-Process -Id $currentProcess.Id -ErrorAction SilentlyContinue) {
+        throw 'The verified prior-run backend did not stop; startup was not attempted.'
+    }
+    $remainingListeners = @(Get-AndroidTestTcpListenerPids -Port $Port)
+    if ($remainingListeners.Count -gt 0) {
+        throw 'Port 8080 was claimed after authorized shutdown; no replacement backend was started.'
+    }
+}
+if (Test-Path -LiteralPath $identityFile) {
+    throw 'The parent run already contains backend identity evidence but no reusable listener; preserve it and use a new parent run.'
 }
 
 # Android SDK configuration is derived from the interactive Windows profile.
@@ -151,15 +287,16 @@ try {
     if ($mysqlUser -cne 'root') {
         $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
         if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
-        foreach ($grant in $grants) {
-            $normalized = $grant.Replace('`', '').ToUpperInvariant()
-            if ($normalized -match '^GRANT USAGE ON \*\.\*') { continue }
-            if ($normalized -match ' ON BINGO_QA_TEST\.\* ' -and $normalized -notmatch 'GRANT OPTION') { continue }
-            throw 'Refusing startup: non-root database account has a global or cross-schema grant.'
+        $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
+        if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
+            throw 'Refusing startup: authenticated QA application account could not be parsed.'
         }
+        Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
+            -Username $mysqlUser -HostName $accountParts[1]
     }
 
-    $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type FROM flyway_schema_history ORDER BY installed_rank'
+    $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
+    $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute $flywayHistorySql
     if ($LASTEXITCODE -ne 0 -or @($flywayRows).Count -eq 0) { throw 'Could not read the complete Flyway schema history.' }
 } finally {
     Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
@@ -177,59 +314,16 @@ foreach ($migrationDirectory in $migrationDirectories) {
 }
 $migrationVersions = foreach ($migrationDirectory in $migrationDirectories) {
     Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
-        ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+        ForEach-Object { if ($_.Name -match '^V(\d+(?:\.\d+)*)__') { $matches[1] } }
 }
-$sourceFlyway = ($migrationVersions | Measure-Object -Maximum).Maximum
-$appliedFlywayVersions = @()
-$baselineFlywayVersion = 0
-$lastInstalledRank = 0
-foreach ($historyRow in $flywayRows) {
-    $historyParts = ([string]$historyRow) -split "`t"
-    if ($historyParts.Count -ne 5 -or $historyParts[1] -cne '1' -or
-        $historyParts[3] -notmatch '^\d+$' -or [int]$historyParts[3] -le $lastInstalledRank) {
-        throw 'Refusing startup: Flyway history contains a failed, malformed, or unordered migration.'
-    }
-    $lastInstalledRank = [int]$historyParts[3]
-    if (-not [string]::IsNullOrWhiteSpace($historyParts[0])) {
-        $appliedFlywayVersions += $historyParts[0]
-        if ($historyParts[4] -ceq 'BASELINE') {
-            $baselineFlywayVersion = [Math]::Max($baselineFlywayVersion, [int]$historyParts[0])
-        }
-        if ($historyParts[4] -cne 'BASELINE' -and [int]$historyParts[0] -notin $migrationVersions) {
-            throw 'Refusing startup: Flyway history contains a migration version absent from source.'
-        }
-    }
-    if ($historyParts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($historyParts[2])) {
-        throw 'Refusing startup: Flyway SQL migration history is missing its checksum.'
-    }
-}
-if ($appliedFlywayVersions.Count -eq 0) { throw 'Refusing startup: Flyway history has no successful versioned migration.' }
-$dbFlyway = $appliedFlywayVersions[-1]
-if ([int]$dbFlyway -ne [int]$sourceFlyway) {
-    throw "Refusing startup: database Flyway V$dbFlyway does not match source V$sourceFlyway; do not auto-migrate during E2E preflight."
-}
-$pendingFlywayVersions = @(
-    $migrationVersions | Sort-Object -Unique | Where-Object {
-        [int]$_ -gt $baselineFlywayVersion -and [string]$_ -notin $appliedFlywayVersions
-    }
-)
-if ($pendingFlywayVersions.Count -gt 0) {
-    throw "Refusing startup: source Flyway migrations are pending ($($pendingFlywayVersions -join ', ')); no migration is authorized in functional QA."
-}
+$sourceFlyway = Get-LocalQaFlywayVersionMaximum -Versions ([string[]]$migrationVersions)
+$flywayValidation = Assert-LocalQaFlywayHistory -Rows $flywayRows -Lane Functional `
+    -SourceVersions ([string[]]$migrationVersions) -ExpectedVersion ([string]$sourceFlyway)
+$dbFlyway = $flywayValidation.CurrentVersion
 
 $commit = & $git.Source -c safe.directory=D:/GitHub/bingo-platform -C $repoRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the checked-out source revision.' }
 
-$runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
-$runId = $runBase
-$suffix = 1
-while (Test-Path -LiteralPath (Join-Path $evidenceRoot $runId)) {
-    $suffix++
-    $runId = '{0}_{1:D2}' -f $runBase, $suffix
-}
-$runEvidenceDir = Join-Path $evidenceRoot $runId
-$runRuntimeDir = Join-Path $env:TEMP "bingo-platform-$runId"
-$identityFile = Join-Path $runEvidenceDir 'backend-identity.json'
 $stdoutLog = Join-Path $runRuntimeDir 'backend.stdout.log'
 $stderrLog = Join-Path $runRuntimeDir 'backend.stderr.log'
 New-Item -ItemType Directory -Path $runEvidenceDir -Force | Out-Null
@@ -251,7 +345,6 @@ if ($activeSid -eq $profileOwnerSid) {
     $settingsXml.settings.localRepository = $sandboxRepository
     $settingsXml.Save($mavenSettingsFile)
 }
-$sourceShaBeforeBuild = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $repoRoot
 $javaCommand = Get-Command java.exe -ErrorAction Stop
 $javaHome = Split-Path -Parent (Split-Path -Parent $javaCommand.Source)
 $javaExecutable = Join-Path $javaHome 'bin\java.exe'
@@ -332,8 +425,21 @@ $args = @(
     '--spring.flyway.validate-on-migrate=true'
 )
 try {
+    $verifierEnvironmentNames = @(
+        'BINGO_QA_READONLY_MYSQL_URL', 'BINGO_QA_READONLY_MYSQL_USERNAME',
+        'BINGO_QA_READONLY_MYSQL_PASSWORD', 'BINGO_QA_MAVEN_READONLY_MYSQL_URL',
+        'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME', 'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD'
+    )
+    $savedVerifierEnvironment = @{}
+    foreach ($name in $verifierEnvironmentNames) {
+        $savedVerifierEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        Remove-Item -Path "Env:\$name" -ErrorAction SilentlyContinue
+    }
     $process = Start-Process -FilePath $javaExecutable -ArgumentList $args -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
 } finally {
+    foreach ($name in $verifierEnvironmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $savedVerifierEnvironment[$name], 'Process')
+    }
     Remove-Item Env:\BINGO_TEST_MYSQL_PASSWORD -ErrorAction SilentlyContinue
     foreach ($key in @(
         'BINGO_ANDROID_TEST_FIXTURES_CONFIRMATION', 'BINGO_QA_PLAYER_001_PHONE',
@@ -372,6 +478,7 @@ $process = Get-Process -Id $process.Id -ErrorAction Stop
 $currentCommit = ([string]($commit | Select-Object -First 1)).Trim()
 $status = [ordered]@{
     runId = $runId
+    parentRunId = $runId
     verifiedAt = (Get-Date).ToString('o')
     profile = 'android-test'
     database = 'bingo_qa_test'
@@ -389,14 +496,33 @@ $status = [ordered]@{
     processId = $process.Id
     processStartedAt = $process.StartTime.ToUniversalTime().ToString('o')
     javaExecutable = (Get-Process -Id $process.Id -ErrorAction Stop).Path
+    ownerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     artifactPath = $jar.FullName
     sourceCommit = $currentCommit
+    sourceFingerprint = $sourceBaseline.Fingerprint
     artifactSha256 = $jarHash
     sourceSha256 = $sourceSha256
     stdoutLogPath = $stdoutLog
     stderrLogPath = $stderrLog
     logDirectory = $runRuntimeDir
 }
-$status | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $identityFile -Encoding utf8
+$identityTemporaryFile = "$identityFile.$([Guid]::NewGuid().ToString('N')).tmp"
+try {
+    [System.IO.File]::WriteAllText(
+        $identityTemporaryFile,
+        ($status | ConvertTo-Json -Depth 4) + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    if (Test-Path -LiteralPath $identityFile) {
+        throw 'Refusing to overwrite an existing backend identity artifact.'
+    }
+    Move-Item -LiteralPath $identityTemporaryFile -Destination $identityFile
+} finally {
+    if (Test-Path -LiteralPath $identityTemporaryFile) {
+        Remove-Item -LiteralPath $identityTemporaryFile -Force
+    }
+}
 Write-Host "Verified QA backend: profile=android-test database=bingo_qa_test flyway=V$dbFlyway scheduler=disabled financial-posting=disabled"
 Write-Host "Backend PID: $($process.Id), run: $runId, bind: 127.0.0.1. Sanitized identity evidence: $identityFile"
+$backendLifecycleLock.Dispose()
+$backendLifecycleLock = $null

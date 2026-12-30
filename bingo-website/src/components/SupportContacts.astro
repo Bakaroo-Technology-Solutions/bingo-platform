@@ -1,0 +1,37 @@
+---
+import { getSupportChannels } from "../config/site";
+
+interface Props {
+  context: "help" | "account-deletion";
+}
+
+const { context } = Astro.props;
+const channels = getSupportChannels();
+const emptyMessage =
+  context === "account-deletion"
+    ? "Account deletion requests cannot currently be submitted through this site."
+    : "Verified support contact details are not currently available.";
+---
+
+{channels.length > 0 ? (
+  <div class="support-links" aria-label="Verified support channels">
+    {channels.map((channel) => (
+      <a
+        href={
+          context === "account-deletion" && channel.kind === "email"
+            ? `${channel.href}?subject=${encodeURIComponent("Account deletion inquiry")}`
+            : channel.href
+        }
+        target={channel.kind === "email" ? undefined : "_blank"}
+        rel={channel.kind === "email" ? undefined : "noopener noreferrer"}
+      >
+        {channel.label}
+      </a>
+    ))}
+  </div>
+) : (
+  <div class="download-state surface-inset" role="status" data-support-unavailable>
+    <strong>Support details unavailable.</strong>
+    <p>{emptyMessage}</p>
+  </div>
+)}

@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [switch]$UseLocalSyntheticFixtures,
-    [string]$PlayerSerial = 'emulator-5554'
+    [string]$PlayerSerial = 'emulator-5554',
+    [Parameter(Mandatory)][Alias('RunId')][string]$ParentRunId,
+    [string]$AttemptId = ('player-' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,7 +16,8 @@ if ($identity.Name -match 'CodexSandboxOffline') {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $envPath = Join-Path $repoRoot 'bingo-backend\.env.test'
-$evidenceDir = Join-Path $repoRoot 'docs\qa\evidence\module-06a9'
+$evidenceDir = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\player-qa"
+$rawEvidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\player-qa\$AttemptId"
 $appRoot = Join-Path $repoRoot 'bingo-player'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
@@ -22,10 +25,10 @@ $adb = Join-Path $sdk 'platform-tools\adb.exe'
 $flutter = 'C:\src\flutter\bin\flutter.bat'
 $mysql = $null
 $runId = 'QA_M06A9_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
-$manifestPath = Join-Path $evidenceDir "$runId.json"
-$beforePath = Join-Path $evidenceDir "$runId-database-before.json"
-$afterPath = Join-Path $evidenceDir "$runId-database-after.json"
-$flutterLogPath = Join-Path $evidenceDir "$runId-flutter-integration.log"
+$manifestPath = Join-Path $evidenceDir "$AttemptId.json"
+$beforePath = Join-Path $rawEvidenceDir "$runId-database-before.json"
+$afterPath = Join-Path $rawEvidenceDir "$runId-database-after.json"
+$flutterLogPath = Join-Path $rawEvidenceDir "$runId-flutter-integration.log"
 $secretPath = $null
 $secretDir = $null
 $processExit = 1
@@ -44,13 +47,20 @@ $mysqlUrl = $null
 $playerId = 0L
 $createdSessionId = 0L
 $createdTicketId = 0L
-$fixturePath = Join-Path $evidenceDir "$runId-fixture.json"
+$fixturePath = Join-Path $rawEvidenceDir "$runId-fixture.json"
 $adminToken = $null
 $pin = $null
 $adminPassword = $null
 $startedAt = (Get-Date).ToString('o')
 Import-Module $policyModule -Force
 Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
+if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+    $AttemptId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') {
+    throw 'The Player attempt requires a valid parent run ID and attempt ID.'
+}
+if (Test-Path -LiteralPath $manifestPath) {
+    throw 'Refusing to overwrite an existing Player attempt manifest.'
+}
 
 function Read-EnvFile([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw 'The approved local .env.test file is missing.' }
@@ -155,7 +165,8 @@ function Get-AdminStatus([string]$Email) {
 }
 
 try {
-    $backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+    $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
+        -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
     $backend = $backendVerification.Identity
     if ($backend.profile -ne 'android-test' -or $backend.database -ne 'bingo_qa_test' -or
         $backend.backendUrl -ne 'http://127.0.0.1:8080' -or $backend.emulatorBackendUrl -ne 'http://10.0.2.2:8080' -or
@@ -166,6 +177,8 @@ try {
     if ($backendVerification.BackendHealth -ne 'UP' -or $backendVerification.DatabaseHealth -ne 'UP') {
         throw 'BLOCKED: isolated backend/database health is not UP.'
     }
+    Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $null = Import-LocalQaReadOnlyCredentials
     if (-not (Test-Path -LiteralPath $adb) -or -not (Test-Path -LiteralPath $flutter)) { throw 'BLOCKED: Android SDK or Flutter executable is missing.' }
     $env:ANDROID_HOME = $sdk
     $env:ANDROID_SDK_ROOT = $sdk
@@ -284,6 +297,7 @@ try {
         throw 'BLOCKED: the successfully authenticated QA identity does not resolve to exactly one active Admin.'
     }
     $null = New-Item -ItemType Directory -Path $evidenceDir -Force
+    $null = New-Item -ItemType Directory -Path $rawEvidenceDir -Force
     $snapshotBefore = Get-ReadOnlySnapshot
     $snapshotBefore | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $beforePath -Encoding utf8
 
@@ -460,7 +474,9 @@ try {
         ($checks.liveGameJourneyCompleted -or $checks.liveGameBlockedByRuntime)
     $status = if (-not $journeysVerified) { 'FAIL' } elseif ($checks.cardJourneyBlockedByFinancialSafety -or $checks.liveGameBlockedByRuntime) { 'PARTIAL' } else { 'PASS' }
     $manifest = [ordered]@{
-        runId = $runId
+        runId = $ParentRunId
+        parentRunId = $ParentRunId
+        attemptId = $AttemptId
         startedAt = $startedAt
         completedAt = (Get-Date).ToString('o')
         overall = $status
@@ -495,7 +511,9 @@ try {
     $reason = $_.Exception.Message
     $classification = if ($reason -match '^BLOCKED:') { 'BLOCKED' } else { 'FAIL' }
     $failureManifest = [ordered]@{
-        runId = $runId
+        runId = $ParentRunId
+        parentRunId = $ParentRunId
+        attemptId = $AttemptId
         startedAt = $startedAt
         completedAt = (Get-Date).ToString('o')
         overall = $classification
@@ -506,6 +524,7 @@ try {
         artifacts = [ordered]@{ before = if (Test-Path $beforePath) { $beforePath } else { $null }; after = if (Test-Path $afterPath) { $afterPath } else { $null }; flutterLog = if (Test-Path $flutterLogPath) { $flutterLogPath } else { $null }; fixture = if (Test-Path $fixturePath) { $fixturePath } else { $null } }
     }
     $null = New-Item -ItemType Directory -Path $evidenceDir -Force
+    $null = New-Item -ItemType Directory -Path $rawEvidenceDir -Force
     $failureManifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding utf8
     Write-Error "${classification}: $reason`nEvidence manifest: $manifestPath"
     exit 1
