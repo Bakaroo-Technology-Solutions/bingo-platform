@@ -1,0 +1,26 @@
+{
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "artifact_ids": [
+    "backend-sha256:647FA863532E8B6A1B945E2641B27614BCA9012860B0BDC4D29D0B69B0C386E7"
+  ],
+  "scenario_id": "AUTHZ-01",
+  "status": "BLOCKED",
+  "attempt": "SEC-AUTHZ-20261230_0936-01",
+  "module": "security-qa",
+  "evidence_paths": [
+    "security-qa/SECURITY_QA_REPORT.md",
+    "security-qa/RBAC_PERMISSION_MATRIX.csv",
+    "security-qa/SECURITY_TEST_CASES.csv",
+    "security-qa/SECURITY_DEFECTS.md",
+    "security-qa/redacted-evidence/preflight-readiness.json",
+    "security-qa/redacted-evidence/unauthenticated-get-results.json"
+  ],
+  "blockers": [
+    "Full AUTHZ-01 requires approved role-specific test identities and authenticated positive/negative UI/API cases; these were outside this attempt's no-credentials, unauthenticated-GET-only authorization.",
+    "Token lifecycle, role-change/session behavior, cross-account isolation, gateway enrollment/replay/revocation, audit integrity, and live sensitive-data/log review remain unverified."
+  ],
+  "last_completed_test": "SQA-RUN-05: unauthenticated GET /api/v1/admin/payment-gateway/devices returned HTTP 401 UNAUTHORIZED.",
+  "next_action": "Keep AUTHZ-01 blocked; proceed only with a separately authorized local role-account plan and safe in-process credential runner. Do not start, stop, or restart the shared backend."
+}

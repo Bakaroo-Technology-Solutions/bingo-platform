@@ -7,7 +7,7 @@
 - Read-only connection to `127.0.0.1:3306/bingo_qa_test` returned database `bingo_qa_test`, account `bingo_qa_test_runner@127.0.0.1`, host `EQUAR-DELL-XPS15`, port `3306`; latest successful Flyway row is V22 (`V22__prevent_duplicate_room_sessions.sql`). MySQL client/server are 8.0.36.
 - The schema contains 40 InnoDB base tables, no routines/events/triggers, and about 12 users, 17 sessions, 4 rooms, 0 tickets, 0 entitlements, and one legacy finance-role assignment. These are read-only counts; `information_schema.tables.table_rows` is approximate. Largest reported table was `audit_log_entries` (504 approximate rows, 393216 data bytes). This is small local QA state, not a runtime estimate for production.
 - Read-only migration preflight found no duplicate user phone values, no duplicate `(role, phone)` candidates, no duplicate `(ticket_id, prize_type)` entitlements, no duplicate room names, and no duplicate signup-grant players. `user_roles.normalized_phone` does not exist yet at V22, so the role/phone check joined through `users`.
-- The configured account has only `USAGE` globally and `ALL PRIVILEGES` on `bingo_qa_test.*`. It cannot create/use a new database. It lacks global `PROCESS`; its process-list view cannot establish a complete writer freeze.
+- The 2026-11-13 preflight recorded only global `USAGE` and `ALL PRIVILEGES` on `bingo_qa_test.*` for the configured account. The subsequently verified `@@GLOBAL.partial_revokes=0` means the unescaped underscores in that recorded scope are grant-pattern wildcards, not proof of exact-schema access. Recheck the current `SHOW GRANTS` interactively using the [grant remediation worksheet](approval/local-qa-grant-remediation.sql); no grant has been changed. The account cannot create a new database and lacks global `PROCESS`, so its process-list view cannot establish a complete writer freeze.
 - `scripts/qa/Start-AndroidTestBackend.ps1` hard-pins `127.0.0.1:3306/bingo_qa_test`, requires Windows identity `EQUAR-DELL-XPS1\16414` and profile `C:\Users\16414`, rejects the Codex sandbox identity, refuses a port-8080 listener, requires current Flyway V40 and checks scheduler/financial safeguards. It does not auto-migrate a V22 database.
 
 ## Migration review V23–V40
@@ -132,7 +132,7 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
    if ($LASTEXITCODE -ne 0) { throw 'Clone creation failed; stop and preserve DBA output.' }
    ```
 
-   The DBA then provisions a unique clone-only user at host `127.0.0.1` with `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, TRIGGER` on that exact schema. No global grant or `GRANT OPTION`; `CREATE DATABASE` stays with the one-time creator. Store the clone user's connection in a second protected MySQL option file with ACLs limited to the operator. Its format is `[client]` followed by `user=...`, `password=...`, `host=127.0.0.1`, and `port=3306`. Never put credentials in this guide, command-line arguments, or evidence.
+   With `partial_revokes=0`, the DBA must escape every underscore in the grant's schema pattern. Compute the identifier as ``'`' + $verifyDb.Replace('_', '\_') + '`'`` and use it in the schema-scoped `GRANT`; for example, the generated scope is `` `bingo\_qa\_v22\_v40_<32-hex-token>` ``. The DBA provisions a unique clone-only user at host `127.0.0.1` with `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, TRIGGER` on that exact literal schema. No global grant or `GRANT OPTION`; `CREATE DATABASE` stays with the one-time creator. Store the clone user's connection in a second protected MySQL option file with ACLs limited to the operator. Its format is `[client]` followed by `user=...`, `password=...`, `host=127.0.0.1`, and `port=3306`. Never put credentials in this guide, command-line arguments, or evidence.
 
    Restore using the clone-scoped option file. Refuse unsafe shell metacharacters in protected paths and refuse any existing output files. This streams the dump instead of loading it into PowerShell memory:
 
@@ -272,7 +272,9 @@ clone, operator, and protected evidence directory. Never migrate the source
    The DBA creates `$cloneDb` using the V22 rehearsal's strict `CREATE DATABASE`
    pattern and provisions `$cloneDefaults` with only
    `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, TRIGGER`
-   on that exact schema. Restore the dump there with the reviewed step 4
+   on that exact literal schema. As above, escape every underscore for the
+   grant pattern (for this lane, `` `bingo\_qa\_maven\_v26\_v40_<32-hex-token>` ``);
+   never grant the raw unescaped `$cloneDb` pattern. Restore the dump there with the reviewed step 4
    protected-option-file redirection command. Before migration, compare source
    and clone database/account identity, V26 Flyway history, table definitions,
    exact per-table row counts, and deterministic data fingerprints. Keep the
@@ -311,7 +313,9 @@ $createSql = "CREATE DATABASE ``$freshDb`` CHARACTER SET utf8mb4 COLLATE utf8mb4
 if ($LASTEXITCODE -ne 0) { throw 'Fresh schema creation failed; preserve DBA output and stop.' }
 ```
 
-The DBA provisions the migrator with the V26 clone's schema-scoped privileges.
+The DBA provisions the migrator with the V26 clone's schema-scoped privileges,
+escaping every underscore in the generated schema identifier because
+`partial_revokes=0`.
 Before application startup, use the scoped option file for a read-only check
 that `DATABASE()` is `$freshDb`, `CURRENT_USER()` is the approved localhost
 migrator, `@@port` is 3306, and `information_schema.tables` reports zero tables

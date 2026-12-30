@@ -36,6 +36,19 @@ applyTo pattern does not guarantee automatic attachment for every chat; attach
 the shared file if necessary. .github/copilot-instructions.md is general
 repository guidance and does not convert all development tasks into QA work.
 
+### Local synthetic credential policy
+
+The platform owner authorized ongoing use of synthetic Admin, Player, and
+Payment Gateway credentials stored in approved Git-ignored local files. QA
+agents do not need renewed approval for routine authentication at the exact
+local destinations in the shared instructions. Load values inside a local
+runner process and never write them to command arguments, output, reports,
+traces, or screenshots. Before using an MCP credential argument, verify that
+the specific server/tool's handling and retention are acceptable; tool
+arguments are visible in interaction records. If this cannot be verified,
+use a local Playwright/Flutter/Appium runner that reads the ignored file
+in-process, or report the credentialed scenario BLOCKED.
+
 ## Configure MCP and native tools
 
 For VS Code editor-managed MCP, merge the following into the existing
@@ -133,7 +146,7 @@ Android emulator connection. The allowed targets are:
 | --- | --- | --- |
 | Admin | `http://127.0.0.1:5174` | Loopback Vite server; guarded backend CORS origin and API `http://127.0.0.1:8080` |
 | Backend | `http://127.0.0.1:8080` | `android-test`, local MySQL `127.0.0.1:3306/bingo_qa_test`; external notifications disabled |
-| Website | Verified loopback Astro origin, normally `http://localhost:4321` | Canonical URL must also be loopback and non-indexable |
+| Website | `http://127.0.0.1:4321` | Canonical URL must also be loopback and non-indexable |
 | Player Android | Local Flutter debug build | `com.bakaroo.bingo_app`; explicit emulator serial; local API/WebSocket; approved ADB reverse `tcp:8080` only |
 | Payment Gateway | `localDebug` only | `com.bakaroo.bingogateway.local`; compiled backend `http://10.0.2.2:8080` |
 | Maven integration | No application URL | Dedicated guarded runner and `bingo_qa_maven_test` only |
@@ -188,7 +201,7 @@ only, attempt safe local recovery, and report BLOCKED if unresolved.
    posting, schedulers, email/push/external notifications disabled.
 4. Start Admin on loopback with `VITE_API_BASE_URL=http://127.0.0.1:8080`,
    `--host 127.0.0.1`, and port 5174 only after its backend identity check.
-5. Start the website with `PUBLIC_SITE_URL=http://localhost:4321`,
+5. Start the website with `PUBLIC_SITE_URL=http://127.0.0.1:4321`,
    `PUBLIC_SITE_INDEXABLE=false`, and Astro bound to 127.0.0.1:4321. Do not
    use a production build's remote configuration.
 6. Launch Player only after backend identity is verified, using

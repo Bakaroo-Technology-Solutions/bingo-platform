@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 class JoinPrivateGameValidationTest {
   @Test
-  void acceptsGeneratedCodesAndUnexpiredLegacyCodeShapes() {
+  void boundsRequestSizeAndLeavesInviteCodeSemanticsToTheJoinService() {
     var validatorFactory = Validation.buildDefaultValidatorFactory();
     try {
       var validator = validatorFactory.getValidator();
@@ -19,20 +19,12 @@ class JoinPrivateGameValidationTest {
           validator
               .validate(new CommunityDtos.JoinPrivateGame("ABCDEFGH234567"))
               .isEmpty());
-    } finally {
-      validatorFactory.close();
-    }
-  }
-
-  @Test
-  void rejectsMalformedInvitationCodes() {
-    var validatorFactory = Validation.buildDefaultValidatorFactory();
-    try {
-      var validator = validatorFactory.getValidator();
-
-      assertFalse(validator.validate(new CommunityDtos.JoinPrivateGame("12345")).isEmpty());
-      assertFalse(validator.validate(new CommunityDtos.JoinPrivateGame("012345")).isEmpty());
-      assertFalse(validator.validate(new CommunityDtos.JoinPrivateGame("ABCDEF")).isEmpty());
+      assertTrue(validator.validate(new CommunityDtos.JoinPrivateGame("424235325")).isEmpty());
+      assertFalse(validator.validate(new CommunityDtos.JoinPrivateGame(" ")).isEmpty());
+      assertFalse(
+          validator
+              .validate(new CommunityDtos.JoinPrivateGame("A".repeat(25)))
+              .isEmpty());
     } finally {
       validatorFactory.close();
     }

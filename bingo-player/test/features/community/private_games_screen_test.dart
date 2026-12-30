@@ -65,7 +65,7 @@ void main() {
       expect(repository.creation!['winningPattern'], 'FULL_HOUSE');
       expect(repository.creation!['startMode'], 'MANUAL');
       expect(repository.creation!['scheduledStartAt'], isNull);
-      expect(repository.creation!['accessMode'], 'SELECTED_PLAYERS');
+      expect(repository.creation!['accessMode'], 'INVITE_CODE');
     },
   );
 

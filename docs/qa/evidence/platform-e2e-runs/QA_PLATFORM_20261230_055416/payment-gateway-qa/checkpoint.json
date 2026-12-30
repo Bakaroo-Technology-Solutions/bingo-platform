@@ -1,0 +1,82 @@
+{
+  "run_id": "QA_PLATFORM_20261230_055416",
+  "source_commit": "deb896b736d4d21de6654fc4933e5767a40291a6",
+  "source_fingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+  "artifact_ids": [
+    {
+      "type": "apk",
+      "variant": "localDebug",
+      "application_id": "com.bakaroo.bingogateway.local",
+      "sha256": "87102347DDF61C3240178D6271A8588B339FB4CD24FE44D03749F24BA0357D3F"
+    },
+    {
+      "type": "screenshot",
+      "path": "redacted-evidence/gateway-local-startup.png",
+      "sha256": "D61CCD426C30D2E53E061D7C9F29589E3F7AFC00C62F7A32778ED36BCCFF7C53"
+    }
+  ],
+  "scenario_id": "GW-LOCAL-BOOT-HTTP-01",
+  "status": "PASS",
+  "attempt": 2,
+  "module": "payment-gateway-qa",
+  "completed_at": "2026-12-30T06:10:55.3591813-05:00",
+  "evidence_paths": [
+    "GATEWAY_QA_REPORT.md",
+    "GATEWAY_TEST_CASES.csv",
+    "GATEWAY_DEFECTS.md",
+    "redacted-evidence/gateway-local-startup.png",
+    "../../QA_PLATFORM_20261230_060523/readiness.json",
+    "../../QA_PLATFORM_20261230_060523/remediation-report.md"
+  ],
+  "scenario_results": [
+    {
+      "scenario_id": "GW-LOCAL-BUILD-01",
+      "status": "PASS",
+      "attempt": 1
+    },
+    {
+      "scenario_id": "GW-LOCAL-INSTALL-01",
+      "status": "PASS",
+      "attempt": 2
+    },
+    {
+      "scenario_id": "GW-LOCAL-STARTUP-01",
+      "status": "PASS",
+      "attempt": 2
+    },
+    {
+      "scenario_id": "GW-LOCAL-HTTP-01",
+      "status": "PASS",
+      "attempt": 2
+    },
+    {
+      "scenario_id": "GW-LOCAL-PREFLIGHT-01",
+      "status": "BLOCKED",
+      "attempt": 2
+    },
+    {
+      "scenario_id": "GW-SMS-SIM-01",
+      "status": "BLOCKED",
+      "attempt": 2
+    }
+  ],
+  "blockers": [
+    {
+      "id": "BLK-GW-01",
+      "status": "BLOCKED",
+      "detail": "Test-LocalQAEnvironment's Android health probe requires toybox wget, which is not present; the independent raw emulator HTTP GET passed."
+    },
+    {
+      "id": "BLK-GW-02",
+      "status": "BLOCKED",
+      "detail": "Formal preflight runtime-configuration evidence handoff did not consume the actual Mobile MCP evidence."
+    },
+    {
+      "id": "BLK-GW-03",
+      "status": "BLOCKED",
+      "detail": "No approved local SMS injection/candidate simulator was configured; SMS scenario was not attempted."
+    }
+  ],
+  "last_completed_test": "GW-LOCAL-HTTP-01: emulator-origin read-only HTTP GET returned 200; backend and DB health UP.",
+  "next_action": "Requested local build/install/startup/connectivity scope is complete. Do not perform enrollment, SMS, provider, or financial actions without their independent prerequisites and approvals."
+}

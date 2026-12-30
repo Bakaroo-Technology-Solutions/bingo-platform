@@ -163,6 +163,34 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
+              Container(
+                margin: const EdgeInsets.only(bottom: PlayerSpacing.md),
+                padding: const EdgeInsets.all(PlayerSpacing.md),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(PlayerRadii.card),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.lock_person_outlined,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: PlayerSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        l.privateTagline,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               Wrap(
                 spacing: 12,
                 runSpacing: 8,
@@ -213,9 +241,10 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                                 ),
                                 visualDensity: VisualDensity.compact,
                                 leading: Icon(
-                                  game.host
-                                      ? Icons.workspace_premium
-                                      : Icons.lock_outline,
+                                  game.accessMode == 'INVITE_CODE'
+                                      ? Icons.key_outlined
+                                      : Icons.group_outlined,
+                                  color: Theme.of(context).colorScheme.primary,
                                 ),
                                 title: Text(
                                   game.name,
@@ -226,7 +255,7 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                                 subtitle: Text(
                                   game.invitationPending
                                       ? l.privateInvitationPending
-                                      : game.state,
+                                      : l.sessionStatus(game.state),
                                 ),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => _open(game),
@@ -488,6 +517,8 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                 .toList();
             final sessionStatus = session.state.toUpperCase();
             final myTicketCount = (data['myTicketCount'] as num? ?? 0).toInt();
+            final ticketedPlayerCount =
+                (data['ticketedPlayerCount'] as num? ?? 0).toInt();
             final canOpenLiveGame = const {
               'STARTED',
               'DRAWING',
@@ -544,7 +575,17 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 8),
-                        Chip(label: Text(l.sessionStatus(session.state))),
+                        Wrap(
+                          spacing: PlayerSpacing.xs,
+                          runSpacing: PlayerSpacing.xs,
+                          children: [
+                            Chip(
+                              avatar: const Icon(Icons.lock_outline, size: 16),
+                              label: Text(l.privateLabel),
+                            ),
+                            Chip(label: Text(l.sessionStatus(session.state))),
+                          ],
+                        ),
                         const Divider(height: 24),
                         _PrivateGameDetail(
                           label: l.roomPriceLabel,
@@ -604,7 +645,7 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                           ),
                           if (sessionStatus == 'OPEN' &&
                               game.startMode.toUpperCase() == 'MANUAL' &&
-                              (data['ticketedPlayerCount'] as num? ?? 0) >= 2)
+                              ticketedPlayerCount >= 2)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Text(
@@ -676,7 +717,9 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                       runSpacing: 4,
                       children: [
                         FilledButton.icon(
-                          onPressed: _busy ? null : () => _action('start'),
+                          onPressed: _busy || ticketedPlayerCount < 2
+                              ? null
+                              : () => _action('start'),
                           icon: const Icon(Icons.play_arrow),
                           label: Text(l.privateStart),
                         ),
@@ -687,6 +730,17 @@ class _PrivateGameScreenState extends ConsumerState<PrivateGameScreen> {
                       ],
                     ),
                   ],
+                  if (game.host &&
+                      game.open &&
+                      sessionStatus == 'OPEN' &&
+                      ticketedPlayerCount < 2)
+                    Padding(
+                      padding: const EdgeInsets.only(top: PlayerSpacing.xs),
+                      child: Text(
+                        l.privateNeedPlayersToStart,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   if (!canBuyTickets &&
                       sessionStatus == 'OPEN' &&
                       !purchasesEnabled)
@@ -805,6 +859,7 @@ class _JoinGameDialogState extends ConsumerState<_JoinGameDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
+              autofocus: true,
               controller: _code,
               textCapitalization: TextCapitalization.characters,
               maxLength: 24,
@@ -815,9 +870,13 @@ class _JoinGameDialogState extends ConsumerState<_JoinGameDialog> {
                 _key = const Uuid().v4();
                 if (_error != null) setState(() => _error = null);
               },
-              decoration: InputDecoration(labelText: l.privateCode),
+              decoration: InputDecoration(
+                labelText: l.privateCode,
+                helperText: l.privateCodeHelp,
+                errorText: _error,
+                counterText: '',
+              ),
             ),
-            if (_error != null && _error != l.requiredField) Text(_error!),
           ],
         ),
         actions: [
@@ -857,6 +916,7 @@ class _CreatePrivateGameScreenState
   int _minutes = 10;
   String _pattern = 'FULL_HOUSE';
   String _startMode = 'MANUAL';
+  String _accessMode = 'INVITE_CODE';
   bool _busy = false;
   String? _error;
   String _key = const Uuid().v4();
@@ -915,6 +975,9 @@ class _CreatePrivateGameScreenState
         priceMinor <= BigInt.zero ||
         !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(_ticketPrice.text.trim())) {
       return l.privateInvalidTicketPrice;
+    }
+    if (_accessMode == 'SELECTED_PLAYERS' && _selectedInvitees.isEmpty) {
+      return l.privateInviteesRequired;
     }
     if (_selectedInvitees.length > _capacity - 1) {
       return l.privateInviteesExceedCapacity;
@@ -985,10 +1048,12 @@ class _CreatePrivateGameScreenState
             winningPattern: _pattern,
             startMode: _startMode,
             scheduledStartAt: _fixedStart,
-            accessMode: 'SELECTED_PLAYERS',
-            invitedPlayerPhoneNumbers: _selectedInvitees
-                .map((invitee) => invitee.normalizedPhone)
-                .toList(growable: false),
+            accessMode: _accessMode,
+            invitedPlayerPhoneNumbers: _accessMode == 'SELECTED_PLAYERS'
+                ? _selectedInvitees
+                      .map((invitee) => invitee.normalizedPhone)
+                      .toList(growable: false)
+                : const [],
             key: _key,
           );
       if (mounted) Navigator.pop(context, result);
@@ -1101,23 +1166,73 @@ class _CreatePrivateGameScreenState
                   _PrivateGameSection(
                     title: l.privateSectionAccess,
                     icon: Icons.lock_outline,
-                    showTitle: false,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        OutlinedButton.icon(
-                          key: const ValueKey('private-choose-invitees'),
-                          onPressed: _busy ? null : _chooseInvitees,
-                          icon: const Icon(Icons.person_add_alt_1_outlined),
-                          label: Text(
-                            _selectedInvitees.isEmpty
-                                ? l.privateInvitePlayersSection
-                                : '${l.privateInvitePlayersSection} (${_selectedInvitees.length})',
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(44),
-                          ),
+                        Wrap(
+                          spacing: PlayerSpacing.xs,
+                          runSpacing: PlayerSpacing.xs,
+                          children: [
+                            ChoiceChip(
+                              key: const ValueKey('private-access-code'),
+                              avatar: const Icon(Icons.key_outlined),
+                              label: Text(l.privateInvitationAccess),
+                              selected: _accessMode == 'INVITE_CODE',
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => setState(() {
+                                      _accessMode = 'INVITE_CODE';
+                                      _changed();
+                                      _error = null;
+                                    }),
+                            ),
+                            ChoiceChip(
+                              key: const ValueKey('private-access-selected'),
+                              avatar: const Icon(Icons.group_outlined),
+                              label: Text(l.privateInvitedPlayersOnly),
+                              selected: _accessMode == 'SELECTED_PLAYERS',
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => setState(() {
+                                      _accessMode = 'SELECTED_PLAYERS';
+                                      _changed();
+                                      _error = null;
+                                    }),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: PlayerSpacing.xs),
+                        Text(
+                          _accessMode == 'INVITE_CODE'
+                              ? l.privateInvitationAccessHelp
+                              : l.privateInvitedPlayersOnlyHelp,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (_accessMode == 'SELECTED_PLAYERS') ...[
+                          const SizedBox(height: PlayerSpacing.sm),
+                          OutlinedButton.icon(
+                            key: const ValueKey('private-choose-invitees'),
+                            onPressed: _busy ? null : _chooseInvitees,
+                            icon: const Icon(Icons.person_add_alt_1_outlined),
+                            label: Text(
+                              _selectedInvitees.isEmpty
+                                  ? l.privateInvitePlayersSection
+                                  : '${l.privateInvitePlayersSection} (${_selectedInvitees.length})',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(44),
+                            ),
+                          ),
+                          if (_selectedInvitees.isNotEmpty) ...[
+                            const SizedBox(height: PlayerSpacing.xs),
+                            Text(
+                              l.privateSelectedPlayersCount(
+                                _selectedInvitees.length,
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
                       ],
                     ),
                   ),
@@ -1333,6 +1448,14 @@ class _CreatePrivateGameScreenState
                             _capacity * _ticketsPerPlayer,
                             _ticketsPerPlayer,
                           ),
+                        ),
+                        const SizedBox(height: PlayerSpacing.xs),
+                        Text(
+                          _accessMode == 'INVITE_CODE'
+                              ? l.privateInvitationAccess
+                              : l.privateInvitedPlayersOnly,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: PlayerSpacing.sm),
                         Text(

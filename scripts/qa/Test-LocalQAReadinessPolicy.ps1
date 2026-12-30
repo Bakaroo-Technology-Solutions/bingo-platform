@@ -7,6 +7,26 @@ if ($databaseComponent -cne 'Functional QA DB isolation') {
 }
 
 $initialReadiness = Get-LocalQaReadiness -Results @()
+$loginScopeCases = @{
+    FunctionalInfrastructure = @()
+    MavenIntegrationTests = @()
+    Infrastructure = @()
+    Backend = @()
+    Admin = @('ADMIN')
+    Website = @()
+    Player = @('PLAYER')
+    Gateway = @()
+    FinancialScenarios = @()
+    ExternalProviderScenarios = @()
+    FullPlatformAcceptance = @('ADMIN', 'PLAYER')
+}
+foreach ($scope in $loginScopeCases.Keys) {
+    $actualRoles = @(Get-LocalQaRequestedLoginRoles -RequestedScope $scope)
+    if (($actualRoles -join ',') -cne ($loginScopeCases[$scope] -join ',')) {
+        throw "The $scope preflight scope requested an unexpected application login."
+    }
+}
+
 $allComponents = @(
     foreach ($requirements in $initialReadiness.Requirements.Values) {
         $requirements
@@ -25,8 +45,28 @@ $passedResults = @(
 )
 
 $readiness = Get-LocalQaReadiness -Results $passedResults
+$preflightOnlyResults = @(
+    $passedResults | Where-Object { $_.Component -notin @('Admin local login', 'Player local login') }
+    [pscustomobject]@{
+        Component = 'Admin local login'
+        Status = 'NOT_EXECUTED'
+        Detail = 'Application authentication is outside the functional infrastructure scope.'
+    }
+    [pscustomobject]@{
+        Component = 'Player local login'
+        Status = 'NOT_EXECUTED'
+        Detail = 'Application authentication is outside the functional infrastructure scope.'
+    }
+)
+$preflightOnlyReadiness = Get-LocalQaReadiness -Results $preflightOnlyResults
+if ($preflightOnlyReadiness.Scopes.FunctionalInfrastructure.Status -ne 'READY' -or
+    $preflightOnlyReadiness.Scopes.Admin.Status -ne 'BLOCKED' -or
+    $preflightOnlyReadiness.Scopes.Player.Status -ne 'BLOCKED') {
+    throw 'Skipped application login checks changed functional startup readiness or falsely passed a client scope.'
+}
+
 $databaseDependentScopes = @(
-    'Infrastructure', 'Backend', 'Admin', 'Player', 'Gateway',
+    'FunctionalInfrastructure', 'Infrastructure', 'Backend', 'Admin', 'Player', 'Gateway',
     'FinancialScenarios', 'FinancialPostingScenarios',
     'ExternalProviderScenarios', 'FullPlatformAcceptance'
 )
@@ -44,6 +84,42 @@ if (-not (Test-LocalQaComponentsPass -Results $passedResults -Components (Get-Lo
 if ($readiness.Scopes.Website.Status -ne 'READY' -or
     'Functional DB isolation' -in $readiness.Requirements.Website) {
     throw 'Website readiness must remain independent of database readiness and stale database labels.'
+}
+
+$mavenBlockedResults = @(
+    $passedResults | Where-Object Component -NE 'Maven DB isolation'
+    [pscustomobject]@{
+        Component = 'Maven DB isolation'
+        Status = 'BLOCKED'
+        Detail = 'Maven schema compatibility is unresolved.'
+    }
+)
+$independentReadiness = Get-LocalQaReadiness -Results $mavenBlockedResults
+if ($independentReadiness.Scopes.FunctionalInfrastructure.Status -ne 'READY') {
+    throw 'Functional startup readiness incorrectly depends on Maven database readiness.'
+}
+foreach ($component in $independentReadiness.Requirements.FunctionalInfrastructure) {
+    $componentBlockedResults = @(
+        $passedResults | Where-Object Component -NE $component
+        [pscustomobject]@{
+            Component = $component
+            Status = 'BLOCKED'
+            Detail = 'functional startup prerequisite is unavailable.'
+        }
+    )
+    $componentBlockedReadiness = Get-LocalQaReadiness -Results $componentBlockedResults
+    if ($componentBlockedReadiness.Scopes.FunctionalInfrastructure.Status -ne 'BLOCKED') {
+        throw "Functional startup readiness passed without required prerequisite '$component'."
+    }
+}
+if ($independentReadiness.Scopes.MavenIntegrationTests.Status -ne 'BLOCKED' -or
+    'Maven DB isolation' -notin $independentReadiness.Scopes.MavenIntegrationTests.Unresolved.Component) {
+    throw 'Maven integration-test readiness did not retain its dedicated database gate.'
+}
+if ($independentReadiness.Scopes.Infrastructure.Status -ne 'BLOCKED' -or
+    'Maven DB isolation' -notin $independentReadiness.Scopes.Infrastructure.Unresolved.Component -or
+    $independentReadiness.Scopes.FullPlatformAcceptance.Status -ne 'BLOCKED') {
+    throw 'Maven blockage was incorrectly hidden from overall infrastructure or full-platform acceptance.'
 }
 
 $gatewayConfigOnlyResults = @(
@@ -137,6 +213,9 @@ foreach ($scope in $databaseDependentScopes) {
         throw "$scope did not block when functional database isolation was unavailable."
     }
 }
+if ($blockedReadiness.Scopes.MavenIntegrationTests.Status -ne 'READY') {
+    throw 'Maven integration-test readiness was incorrectly coupled to functional database isolation.'
+}
 if (Test-LocalQaComponentsPass -Results $blockedDatabaseResults -Components (Get-LocalQaLoginGateComponents)) {
     throw 'The local account login gate passed without functional database isolation.'
 }
@@ -165,4 +244,4 @@ if ($mismatchedServiceReadiness.Scopes.Website.Status -ne 'READY') {
     throw 'An unverified MySQL service identity incorrectly blocked independent Website readiness.'
 }
 
-Write-Host 'PASS: Functional QA DB isolation is consistently recognized by all dependent scopes and the account-login gate.'
+Write-Host 'PASS: Functional readiness is independent of Maven; functional DB guards and overall acceptance gates remain enforced.'

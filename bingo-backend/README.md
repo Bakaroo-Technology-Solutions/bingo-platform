@@ -273,7 +273,11 @@ Do not point Maven tests at `bingo`, persistent `bingo_qa`, or Android/Admin
 `bingo_qa_test`. The test suite includes cleanup and a Flyway recovery test
 that calls `clean()`. Verify the isolated target and source guard, as well as
 the server-wide trigger prerequisite, before running database-backed Maven
-tests. See the
+tests. The reward integration test loads the current full JPA entity model, so
+its guarded Maven schema must match the current common/test migration baseline
+(V172 for this source tree); a historical V52 schema is not compatible with
+tables and mappings introduced later. The guard validates without migrating;
+schema changes must follow the approved QA migration procedure. See the
 [guarded E2E runbook](../docs/qa/platform-e2e-runbook.md) and
 [current blockers](../docs/qa/qa-blockers-and-approvals.md).
 

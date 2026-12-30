@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "runId": "QA_PLATFORM_20261230_085314",
+  "sourceCommit": "5aff9836d25baf86acba3db2dd2f2dfa7f50aec5",
+  "sourceFingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "generatedAt": "2026-12-30T09:54:55.8663647-05:00",
+  "phase": "consolidated-no-go",
+  "backend": {
+    "status": "PASS",
+    "parentRunId": "QA_PLATFORM_20261230_085314",
+    "processId": 27048,
+    "profile": "android-test",
+    "database": "bingo_qa_test",
+    "jdbcHost": "127.0.0.1",
+    "jdbcPort": 3306,
+    "flywayVersion": "172",
+    "drawScheduler": "disabled",
+    "financialPostingAndSimulation": "disabled",
+    "backendHealth": "UP",
+    "databaseHealth": "UP"
+  },
+  "evidence": {
+    "initialFunctionalReadiness": "attempts/parent-preflight/readiness.json",
+    "postStartFunctionalReadiness": "attempts/post-start-readiness/readiness.json",
+    "backendIdentity": "backend-identity.json",
+    "playerFixturePrecheck": "player-qa/REWARD_FIXTURE_PRECHECK.md",
+    "financialQa": "financial-qa/",
+    "backendApiReadonly": "backend-qa/attempts/backend-api-readonly-01/",
+    "performanceQa": "performance-qa/",
+    "releaseOpsQa": "release-ops-qa/attempt-release-ops-20261230-0931-01/",
+    "gatewayQa": "payment-gateway-qa/",
+    "securityQa": "security-qa/",
+    "regressionQa": "regression-qa/candidate-retest-20261230-093748-29e2ea60/",
+    "adminSessionGuardDiagnosis": "admin-qa/ADMIN_SESSION_GUARD_DIAGNOSIS.md",
+    "websiteRetest": "website-qa/attempts/website-regression-retest-02/",
+    "consolidatedRunReport": "run-report.md",
+    "environmentReadiness": "ENVIRONMENT_READINESS.md",
+    "masterTestPlan": "MASTER_TEST_PLAN.md",
+    "testCaseMatrix": "test-case-matrix.csv",
+    "confirmedDefectRegister": "defect-register.md",
+    "environmentApprovalBlockers": "blocker-register.md",
+    "productionReadiness": "PRODUCTION_READINESS.md"
+  },
+  "completed": [
+    "Reviewed prior blocker reports and preserved historical evidence.",
+    "Added serialized parent-run backend lifecycle, exact prior-run restart checks, same-run reuse, source-bound readiness, and attempt attribution.",
+    "Loaded DPAPI-protected verifier credentials in-process and verified fresh-process isolation regressions.",
+    "Ran backend lifecycle, E2E policy, functional/Maven readiness, database bootstrap, MySQL client, initialization-entrypoint, and credential-store regressions.",
+    "Website source regressions passed 8/8; internal-link validation passed.",
+    "Admin QA attempt admin-ui-01 completed partially: 1 of 33 historical UI cases PASS, 31 BLOCKED, 1 NOT_EXECUTED; recorded ADMIN-DEF-001 and preserved runner refusal evidence.",
+    "Verified the configured synthetic Player is active, the PIN matches, and no account lockout is active; one local login returned 409 PLAYER_ALREADY_LOGGED_IN, with no retry or session invalidation.",
+    "Extended backend API evidence with the protected /api/v1/sessions 401 and the current Player session-conflict response.",
+    "Astro check (20 files, zero diagnostics) and production static build (7 pages) passed using the already-installed Node 22.23.4 toolchain; Playwright MCP smoke rendered seven local routes and verified the corrected home heading, FAQ, and 390px overflow.",
+    "Completed a read-only signup-reward and fixture-safety precheck; no Player or database rows were created or changed. See player-qa/REWARD_FIXTURE_PRECHECK.md.",
+    "Financial QA completed read-only finance-control prechecks; positive posting remains blocked.",
+    "Backend QA reverified the parent runtime and live OpenAPI; authenticated pagination/filter/sort and WebSocket coverage remain blocked.",
+    "Performance QA confirmed no approved separate local load target/configuration; no load was generated.",
+    "Release and Operations QA completed a read-only current-candidate readiness review and recommended NO-GO.",
+    "Payment Gateway QA completed 4 PASS / 14 BLOCKED; the separate local emulator HTTP probe was not promoted to formal preflight, and no enrollment/token/provider operation occurred.",
+    "Security QA completed five unauthenticated GET authorization probes; all returned 401, while role-specific authenticated authorization remains blocked.",
+    "Regression QA completed 13/13 focused regression commands with no failures or skips; this does not certify connected or financial workflows.",
+    "Diagnosed the Admin GAME-02 runner refusal: its MySQL output omits --raw; the same read-only grant assertion passes with --raw and via the shared MySQL helper. No DB mutation occurred.",
+    "Website QA retest passed 8/8 regression tests, link validation, Astro check (0 diagnostics), build (7 pages), all implemented routes, responsive 390px checks, and loopback-only browser traffic.",
+    "Website QA confirmed WEB-CONT-001: current public copy implies in-app ticket purchase despite the Player UI supporting preview only; no source edit was made during this baseline.",
+    "Consolidated 147 component inventory rows into 125 unique scenario IDs (42 PASS, 2 FAIL, 75 BLOCKED, 6 NOT_EXECUTED) and created run report, environment readiness, master plan, defect/blocker registers, and NO-GO production-readiness evidence."
+  ],
+  "blockers": [
+    {
+      "id": "ENV-MAVEN-001",
+      "scope": "Maven integration database",
+      "status": "BLOCKED",
+      "detail": "Read-only preflight found bingo_qa_maven_test below the source Flyway version. No migration or destructive Maven test was run."
+    },
+    {
+      "id": "ADMIN-ENV-001",
+      "scope": "Admin business/UI scenarios",
+      "status": "BLOCKED",
+      "detail": "The approved session-scheduling runner refused its DB grant assertion before scenario execution. No bypass or mutation was attempted; most domain workflows remain blocked or unverified."
+    },
+    {
+      "id": "PLAYER-SESSION-001",
+      "scope": "Player authenticated UI/API scenarios",
+      "status": "BLOCKED",
+      "detail": "The one verified-credential login attempt returned HTTP 409 PLAYER_ALREADY_LOGGED_IN. Existing session was not invalidated and no retry was made; Mobile QA will inspect for an already-authenticated local app session."
+    },
+    {
+      "id": "PLAYER-FIXTURE-001",
+      "scope": "Player registration fixture",
+      "status": "BLOCKED",
+      "detail": "No approved non-routable synthetic phone allocation or guarded in-process registration runner is available; no new account was created."
+    },
+    {
+      "id": "API-READONLY-001",
+      "scope": "Backend authenticated API contracts",
+      "status": "BLOCKED",
+      "detail": "Read-only pagination, filters, sorting, notification isolation, and WebSocket ordering/reconnection remain unverified; the follow-up preflight found no local Admin listener and an existing run-specific Flyway validation directory."
+    },
+    {
+      "id": "FIN-POSTING-001",
+      "scope": "Financial posting",
+      "status": "BLOCKED",
+      "detail": "Positive reward, wallet credit, settlement, and other financial posting remain unauthorized; Financial QA performed read-only checks only."
+    },
+    {
+      "id": "PERF-LOCAL-001",
+      "scope": "Performance and capacity",
+      "status": "BLOCKED",
+      "detail": "No approved separate local disposable load target/configuration or complete financial invariant guard is available; no load was generated."
+    },
+    {
+      "id": "RELEASE-OPS-001",
+      "scope": "Release and operational readiness",
+      "status": "BLOCKED",
+      "detail": "Dirty worktree, missing exact signed release artifact provenance, missing promotion/prod environment protections, and unverified physical-device/recovery evidence prevent release readiness."
+    },
+    {
+      "id": "GATEWAY-RUNTIME-001",
+      "scope": "Gateway runtime preflight",
+      "status": "BLOCKED",
+      "detail": "Formal emulator health probe remains blocked because toybox wget is unavailable. A separate local-only HTTP probe returned 200 but does not replace formal preflight or prove app-level network requests."
+    },
+    {
+      "id": "GATEWAY-ENROLL-001",
+      "scope": "Gateway enrollment and assignment",
+      "status": "BLOCKED",
+      "detail": "No enrollment invitation/token was created; localDebug app reports NOT PROVISIONED, and Admin enrollment permission plus synthetic receiving-account/assignment fixture are unavailable."
+    },
+    {
+      "id": "SEC-AUTHZ-001",
+      "scope": "Role-specific authorization",
+      "status": "BLOCKED",
+      "detail": "Five unauthenticated GET probes returned 401; authenticated cross-role authorization was not executed because role-specific identities were unavailable."
+    },
+    {
+      "id": "ADMIN-RUNNER-RAW-001",
+      "scope": "Guarded Admin session-scheduling runner",
+      "status": "BLOCKED",
+      "detail": "Runner MySQL output omits --raw, causing the read-only grant parser to reject the validated verifier. The same guard passes with --raw; fix requires a new source fingerprint and parent run before GAME-02 retest."
+    },
+    {
+      "id": "ADMIN-UI-RUNNER-02",
+      "scope": "Admin authenticated UI continuation",
+      "status": "BLOCKED",
+      "detail": "The local browser runner did not establish an attributable authenticated route or persist a usable response record."
+    },
+    {
+      "id": "ADMIN-UI-DATA-02",
+      "scope": "Admin list/pagination fixtures",
+      "status": "BLOCKED",
+      "detail": "Read-only snapshot contained one Player, insufficient for multi-page list behavior; no business fixture was created."
+    },
+    {
+      "id": "WEB-APPROVAL-01",
+      "scope": "Public Website release",
+      "status": "BLOCKED",
+      "detail": "Draft legal text, verified support contact, release destinations, and owner approvals remain unavailable."
+    }
+  ],
+  "pending": [
+    "Remaining Admin business/UI scenarios, including retest of ADMIN-DEF-001 after a safe test path is available.",
+    "Player emulator UI/API/WebSocket scenarios using an existing authenticated local app session if present.",
+    "Broader Website keyboard, responsive-breakpoint, accessibility, and console/network coverage beyond the bounded route smoke.",
+    "Player registration remains blocked pending an approved synthetic identity allocation and safe in-process fixture runner; do not retry or invalidate the existing Player session.",
+    "Authenticated read-only pagination/filter/sort, notification isolation, and WebSocket scenarios remain pending under the current API blocker.",
+    "Gateway enrollment, signed identity, heartbeat, provider catalog, receiving-account/assignment authorization, replay/revocation, and app-level HTTP/WebSocket evidence remain blocked; preserve the current NOT PROVISIONED device state.",
+    "Fix the guarded Admin runner MySQL output parsing with --raw (or the shared client helper), add a regression check, then start a new source-bound parent run and retest GAME-02; do not bypass the guard.",
+    "Correct WEB-CONT-001 in Terms/homepage copy, add focused content regression coverage, then validate in a new source-bound follow-up run."
+  ],
+  "confirmedDefects": [
+    {
+      "id": "ADMIN-DEF-001",
+      "scope": "Admin password validation/accessibility",
+      "status": "CONFIRMED",
+      "severity": "LOW",
+      "detail": "Short password input disables Save but lacks clear invalid/error accessibility feedback; no password change was submitted."
+    },
+    {
+      "id": "SBQA-API-20261230-001",
+      "scope": "Backend OpenAPI contract artifact",
+      "status": "CONFIRMED",
+      "severity": "MEDIUM",
+      "detail": "Checked-in OpenAPI snapshot omits live routes/schemas and differs from the live contract; endpoint malfunction is not established."
+    },
+    {
+      "id": "WEB-CONT-001",
+      "scope": "Public Website content",
+      "status": "CONFIRMED",
+      "severity": "MEDIUM",
+      "detail": "Homepage and Terms imply in-app ticket purchase while current Player UI supports preview but not purchase."
+    }
+  ]
+}

@@ -9,7 +9,7 @@ function addProblem(message: string) {
 function isValidUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" || url.protocol === "mailto:";
+    return url.protocol === "https:" || url.protocol === "http:";
   } catch {
     return false;
   }
@@ -31,12 +31,20 @@ if (siteConfig.platforms.android.url && looksLikePlaceholder(siteConfig.platform
   addProblem(`PUBLIC_ANDROID_URL looks like a placeholder: ${siteConfig.platforms.android.url}`);
 }
 
+if (siteConfig.platforms.android.availability === "released" && !siteConfig.platforms.android.url) {
+  addProblem("PUBLIC_ANDROID_AVAILABILITY is released but PUBLIC_ANDROID_URL is missing.");
+}
+
 if (siteConfig.platforms.ios.url && !isValidUrl(siteConfig.platforms.ios.url)) {
   addProblem(`PUBLIC_IOS_URL is not a valid URL: ${siteConfig.platforms.ios.url}`);
 }
 
 if (siteConfig.platforms.ios.url && looksLikePlaceholder(siteConfig.platforms.ios.url)) {
   addProblem(`PUBLIC_IOS_URL looks like a placeholder: ${siteConfig.platforms.ios.url}`);
+}
+
+if (siteConfig.platforms.ios.availability === "released" && !siteConfig.platforms.ios.url) {
+  addProblem("PUBLIC_IOS_AVAILABILITY is released but PUBLIC_IOS_URL is missing.");
 }
 
 if (siteConfig.support.email) {

@@ -44,7 +44,7 @@ To load only the Admin variables without echoing their values:
 ```powershell
 foreach ($line in Get-Content .\bingo-admin\.env.qa) {
     if ($line -match '^\s*(BINGO_E2E_ADMIN_EMAIL|BINGO_E2E_ADMIN_PASSWORD)=(.*)\s*$') {
-        Set-Item -Path "Env:\$($matches[1])" -Value $matches[2].Trim().Trim('"').Trim("'")
+        $null = Set-Item -Path "Env:\$($matches[1])" -Value $matches[2].Trim().Trim('"').Trim("'")
     }
 }
 ```
@@ -54,6 +54,33 @@ The tracked `bingo-player/e2e-secrets.example.json` uses legacy
 current `BINGO_QA_PLAYER_001_*` configuration; do not copy it unchanged.
 `bingo-admin/.env.example` contains placeholders only. Never put credential
 values in command arguments, output, evidence, or this registry.
+
+### Local synthetic credential policy: authorized application authentication
+
+The platform owner has authorized QA agents to use synthetic Admin, Player,
+and Payment Gateway credentials from the ignored local files above for
+automated authentication, authenticated sessions, logout, account switching,
+and positive/negative authentication scenarios. No renewed approval is needed
+for routine authentication at verified local destinations: Admin
+`http://127.0.0.1:5174`, Backend `http://127.0.0.1:8080`, Website
+`http://127.0.0.1:4321`, the selected Player emulator's approved local
+API/WebSocket route, and Gateway `http://10.0.2.2:8080`. This does not
+authorize real or remote credentials, database administrator authentication,
+financial posting, real notifications, external providers, or unapproved
+database mutations.
+
+Verify the fresh preflight and exact destination before entering any
+credential. MCP arguments are visible in interaction records. Before putting
+a password, PIN, token, or enrollment credential in an MCP tool argument,
+verify that specific tool/server's credential handling and retention,
+including arguments, logs, traces, screenshots, and telemetry. If that cannot
+be verified, do not send credentials through MCP; use a local Playwright,
+Flutter, or Appium runner that loads the ignored file in-process and operates
+the actual local UI. If no such safe path exists, mark the credentialed case
+BLOCKED. Never capture or retain credential-entry screens with values present,
+and redact logs, screenshots, traces, and reports. Database administrator
+authentication stays interactive; DPAPI-protected database verification
+credentials remain unchanged.
 
 Use the normal Windows profile that owns the Android SDK and emulator. Before
 any runner:
@@ -67,16 +94,31 @@ any runner:
    Get-AndroidTestBackendSourceFingerprint -RepositoryRoot (Get-Location).Path
    ```
 
-2. Use the existing guarded launcher; do not start a backend manually:
+2. Use one parent QA run ID for the entire coordinated session. The
+   `Test-LocalQAEnvironment.ps1` run creates the source-bound run manifest and
+   readiness evidence. Start/reuse the backend only from a fresh report whose
+   `FunctionalInfrastructure` scope is `READY` and whose source baseline
+   matches that manifest:
 
    ```powershell
-   .\scripts\qa\Start-AndroidTestBackend.ps1
+   .\scripts\qa\Start-AndroidTestBackend.ps1 -RunId $ParentRunId
    ```
 
    It validates the fixed `127.0.0.1:3306/bingo_qa_test` target, authenticated
    identity/grants, Flyway version, source fingerprint, and `android-test`
-   settings. It must refuse startup on a source/database migration mismatch.
-   Do not migrate, clean, weaken guards, or change schemas to get past it.
+   settings. It serializes lifecycle operations, reuses only a fully verified
+   backend for the same parent run, and refuses startup on a source/database
+   migration mismatch. A different run's listener may be stopped only by
+   passing its exact run ID as `-RestartOwnedRunId` after verifying the live
+   PID, owner, executable, listener, profile, schema, artifact, logs, health,
+   and current functional database readiness. Never use a historical PID or
+   restart a listener whose identity cannot be verified.
+
+   Specialist attempts use separate attempt IDs under the parent run and must
+   verify that same backend identity. They must not start, stop, or replace the
+   shared backend. Preserve run manifests, readiness reports, and backend
+   identity evidence; resume with a new attempt ID rather than overwriting
+   prior evidence.
 
 3. Proceed only when fresh evidence confirms the exact runtime identity,
    expected local account scope, current Flyway version, and isolated backend
@@ -104,6 +146,127 @@ suite contains broad fixture cleanup and `A00FlywayUpgradeRecoveryIntegrationTes
 calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
 `bingo_qa_test`. See [backend integration-test safeguards](../../bingo-backend/README.md).
 
+## First-time functional QA schema bootstrap
+
+The normal guarded backend launcher intentionally refuses a missing schema or
+pending migration. When the owner has explicitly authorized first-time creation
+of `bingo_qa_test`, use the separate guarded bootstrap from the normal
+interactive Windows user's PowerShell session:
+
+```powershell
+.\scripts\qa\Initialize-AndroidTestQaDatabase.ps1
+```
+
+This one-time procedure verifies that the MySQL80 service and its sole listener
+are the local `127.0.0.1:3306` instance, that `bingo_qa_maven_test` already
+exists, that `bingo_qa_test` does not exist, and that every existing schema is
+preserved. It verifies the configured `bingo_qa_test_runner` account before
+DDL; that account must already have only `USAGE ON *.*` and the existing
+``ALL PRIVILEGES ON `bingo\_qa\_test`.*`` grant, with no roles, cross-schema
+access, or `GRANT OPTION`. It does not create or alter accounts or grants. The
+administrator password is requested only through masked `Read-Host`; the
+application password comes only from ignored `bingo-backend/.env.test` and is
+passed to child processes through process-scoped environment values.
+The bootstrap also checks MySQL's binary-log/trigger-creator compatibility
+before creation; it refuses a V27-incompatible server and never changes
+`log_bin_trust_function_creators` or any other server-wide setting.
+
+Only a missing `bingo_qa_test` is created, with `utf8mb4` /
+`utf8mb4_0900_ai_ci`. The procedure builds the checked-out backend with the
+already-installed JDK 25, runs Flyway against only the common and test
+migration locations with `clean` and schema creation disabled, and requires
+successful complete migration history plus a successful Hibernate
+`validate` startup. External notifications, financial simulation/posting,
+runtime identity reporting, and fixture bootstrap remain disabled. It does not
+start an HTTP listener or seed accounts. Run-specific local logs are retained
+under ignored `test-results/qa-runs/`; credential values are not written to
+logs or reports.
+
+If a prerequisite fails before `CREATE DATABASE`, no database change is made.
+If Flyway or Hibernate validation fails after creation, the new schema and all
+migration history are retained for diagnosis; the script does not clean,
+repair, drop, retry, or recreate it, and a second first-time invocation refuses
+the now-existing schema. Stop and follow an explicitly approved DBA recovery
+procedure rather than bypassing the normal launcher.
+
+## Resume an existing empty functional QA schema
+
+Use this separate mode only when `bingo_qa_test` already exists and is intended
+to be initialized in place. The procedure never creates, drops, truncates, or
+recreates the database and never runs Flyway repair. It verifies the approved
+character set/collation and checks `information_schema` for tables/views,
+routines, triggers, and events; any existing object stops the procedure before
+application authentication or Flyway. It also confirms the full non-system
+schema inventory is unchanged before and after migration.
+
+After the focused bootstrap policy tests and clean-process production entry
+point integration tests pass, run this from the normal interactive Windows
+user's PowerShell session:
+
+```powershell
+.\scripts\qa\Initialize-AndroidTestQaDatabase.ps1 -ResumeEmptySchema
+```
+
+The procedure preserves the existing `bingo_qa_test_runner` account,
+credentials, grants, and schema; it does not require global `CREATE`
+privileges. Spring Boot is explicitly configured for the local
+`bingo_qa_test` datasource and pins Flyway's schema/default schema to that
+database, with schema creation and cleanup disabled and Hibernate in
+`validate` mode. It applies only the repository's common and test Flyway
+migrations, then verifies complete migration history and Hibernate validation.
+It retains the database and logs on failure. It does not change
+`log_bin_trust_function_creators`; if the verified server settings are
+incompatible with repository migrations, it stops for DBA review rather than
+changing a global setting.
+
+### Interactive DBA grant review and remediation
+
+The procedure is an approval worksheet, not an automatic privilege repair.
+No grants or passwords are changed by the review. First verify the same local
+MySQL80 instance and open a normal interactive client that prompts for the DBA
+password:
+
+```powershell
+mysql.exe --no-defaults --protocol=TCP --host=127.0.0.1 --port=3306 --user=root --password --database=mysql
+```
+
+Run the read-only statements in
+[local-qa-grant-remediation.sql](approval/local-qa-grant-remediation.sql).
+Confirm `partial_revokes` is still `0`, inspect only the three named QA
+accounts, and run each generated `SHOW GRANTS` command for an account row that
+exists. Any global grant, role grant, grant option, unexpected database,
+unexpected host, or broader wildcard (including `bingo_qa_%`) is a hard stop:
+do not run the repair templates; have the DBA review the full exact scope
+because changing it could affect access beyond the intended schema.
+
+If and only if a `SHOW GRANTS` row for one of these dedicated accounts shows
+the exact unescaped target pattern `bingo_qa_test` or
+`bingo_qa_maven_test`, and the DBA approves correcting that account's pattern,
+execute the matching `REVOKE` and escaped `GRANT` templates in the worksheet
+one statement at a time. Do not edit `mysql` grant tables, change
+`partial_revokes`, alter account passwords, create/replace existing accounts,
+or touch any other database/account. Re-run `SHOW GRANTS` and the read-only
+QA provisioning/preflight checks before proceeding. If the observed grant
+scope does not exactly match a template, stop for a separately reviewed
+procedure.
+
+After a successful first-time migration, provision/reuse the separately
+approved read-only verifier accounts and load their DPAPI-protected credentials
+in the same PowerShell process that will run the preflight and backend:
+
+```powershell
+.\scripts\qa\Initialize-LocalQaReadOnlyAccounts.ps1
+.\scripts\qa\Import-LocalQaReadOnlyCredentials.ps1
+.\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope FunctionalInfrastructure -OutputFormat Both
+```
+
+Proceed to guarded startup only when the infrastructure scope is `READY`;
+pass the parent run ID from the readiness report, then use
+`.\scripts\qa\Start-AndroidTestBackend.ps1 -RunId $ParentRunId -ProvisionAndroidTestFixtures`
+only if the ignored Player and Admin fixture files are present and the
+create-only synthetic fixture operation is authorized. Run a fresh readiness
+preflight after startup to establish current backend identity and health.
+
 ## Local preflight and read-only database verification
 
 Run the preflight before any local application interaction:
@@ -114,11 +277,18 @@ Run the preflight before any local application interaction:
 
 The script writes a new run-specific `readiness.json` under
 `docs/qa/evidence/platform-e2e-runs/`. `-RequestedScope` may select
-`Infrastructure`, `Backend`, `Admin`, `Website`, `Player`, `Gateway`,
-`FinancialScenarios`, `ExternalProviderScenarios`, or
-`FullPlatformAcceptance`. The process exit code and requested-scope status
+`FunctionalInfrastructure`, `MavenIntegrationTests`, `Infrastructure`,
+`Backend`, `Admin`, `Website`, `Player`, `Gateway`, `FinancialScenarios`,
+`ExternalProviderScenarios`, or `FullPlatformAcceptance`. The process exit code and requested-scope status
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
-visible in the report. The preflight does not start services, install software,
+visible in the report. `FunctionalInfrastructure` is the guarded
+android-test startup scope; it requires the local MySQL listener/service,
+functional DB V172/checksum compatibility, pinned android-test datasource,
+backend JDK 25, loopback and notification safeguards, but not Maven DB
+readiness. Authentication checks run only for the selected `Admin`,
+`Player`, or `FullPlatformAcceptance` scope; infrastructure-only preflights
+never submit configured application credentials. `MavenIntegrationTests`
+remains separately gated on the Maven database. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
 Player readiness requires a current guarded Android integration run that
 confirms the loaded API and WebSocket destinations. Gateway runtime
@@ -161,8 +331,11 @@ The read-only verifier executes exactly the identity, grant, and complete
 Flyway-history queries shown above for each configured lane. It requires the
 exact schema and authenticated username/host, server port 3306,
 `CURRENT_ROLE() = 'NONE'`, and grants limited to `USAGE ON *.*` plus
-`SELECT ON` that one exact schema. It rejects global or cross-schema grants,
-write privileges, `GRANT OPTION`, role grants, and active roles. It checks every
+`SELECT ON` that one exact escaped-literal schema identifier. With the verified
+`@@GLOBAL.partial_revokes = 0`, any grant pattern with unescaped underscores
+is treated as potentially matching other schemas and rejected. It rejects
+global or cross-schema grants, write privileges, `GRANT OPTION`, role grants,
+and active roles. It checks every
 Flyway history row for success, valid increasing installation ranks, source
 version membership, nonempty SQL checksums, missing source migrations, and the
 expected schema version. The functional backend's guarded startup retains
@@ -173,8 +346,13 @@ guarded Maven runner additionally execute `ReadOnlyFlywayCompatibilityTest`
 with the same process-scoped identity. It configures Flyway with schema
 creation disabled and `clean` disabled, calls `validate()` and `info()`, and
 checks the expected schema version; it does not call `migrate()` or create
-schemas. The Maven guarded runner also reads Flyway's `script` column. The Maven
-reward suite separately requires its V52 test contract.
+schemas. The Maven guarded runner also reads Flyway's `script` column. The current reward suite loads the complete backend entity model, including
+tables introduced after V52. Its guarded compatibility contract is the current
+source schema V172; V52 is a historical contract and is not sufficient for this
+checkout. Keep Maven integration readiness separate from functional startup:
+`FunctionalInfrastructure` does not require the Maven lane, while
+`MavenIntegrationTests`, overall `Infrastructure`, and
+`FullPlatformAcceptance` continue to require Maven readiness.
 
 The preflight requires exactly one listener on `127.0.0.1:3306` and verifies
 that its owning `mysqld.exe` process is either the running `MySQL80` service
@@ -201,7 +379,7 @@ active defaults file, loopback listener, exact schemas, existing grants, and
 authenticated verifier identities. Administrator and existing-account
 passwords are requested only through masked `Read-Host -AsSecureString`
 prompts. The script creates only absent exact accounts with MySQL-generated
-passwords and the proposal's schema-scoped `SELECT` grant. It validates the
+passwords and the escaped-literal schema-scoped `SELECT` grant. It validates the
 generated result's exact `User` and `Host` fields and its password plus optional
 authentication-factor field, then DPAPI-protects the credential before issuing
 the grant. If protection, granting, or verification fails after account

@@ -24,7 +24,7 @@ application targets are:
 - Backend: `http://127.0.0.1:8080`, started only by
   `scripts/qa/Start-AndroidTestBackend.ps1` for functional QA.
 - Website: an explicitly verified loopback Astro preview/development origin,
-  normally `http://localhost:4321`.
+  `http://127.0.0.1:4321`.
 - Player Android: a local debug build. Use only its configured local backend
   through the explicit device's approved ADB reverse tunnel to
   `127.0.0.1:8080`; verify its API and WebSocket destinations.
@@ -206,6 +206,40 @@ guarded prerequisites; this does not authorize other financial posting.
 An isolated database alone is not approval. Record proof or mark BLOCKED.
 Do not create claim fixtures by unauthorized purchases, inject draw numbers,
 fabricate history, or directly alter balances.
+
+### Local synthetic credential policy
+
+The platform owner has authorized ongoing use of dedicated synthetic local QA
+application credentials; do not request renewed approval for routine local
+authentication. This authorization covers only credentials in approved
+Git-ignored local files and only the destinations listed in this policy:
+Admin `http://127.0.0.1:5174`, Backend `http://127.0.0.1:8080`, Website
+`http://127.0.0.1:4321`, the selected Player emulator's approved local
+API/WebSocket route, and Gateway `http://10.0.2.2:8080`. It does not authorize
+real or remote credentials, database administrator authentication, unrelated
+database mutations, financial posting, real notifications, or provider calls.
+
+Credentials may include synthetic Admin usernames/passwords, Player phone
+numbers/passwords/PINs, and Payment Gateway enrollment credentials. Load them
+directly from the approved ignored file into the local runner process and use
+them only after a fresh preflight has verified the destination. Do not put
+credential values in shell/command arguments, prompts, automation logs,
+reports, traces, or screenshots. Redact any evidence that could reveal an
+account identifier or sensitive application data; never capture a
+credential-entry screen with values present.
+
+Before submitting a password, PIN, token, or enrollment credential through an
+MCP tool argument, verify that the specific tool/server's handling and
+retention of arguments, logs, traces, screenshots, and telemetry is acceptable.
+Tool arguments are visible in interaction records; owner authorization alone
+does not establish acceptable MCP retention. If that handling cannot be
+verified, do not pass credentials through MCP. Prefer an existing local
+Playwright, Flutter, or Appium runner that reads the ignored file in-process
+and drives the actual local UI. If no approved safe route is available, mark
+the credentialed scenario BLOCKED. Synthetic negative-auth values are allowed;
+never use real or remote account values. Database administrator authentication
+remains interactive, and database verification credentials remain protected
+using DPAPI.
 
 ### Financial requirement vs current controls
 

@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "attempt_id": "website-regression-retest-02",
+  "source_commit": "5aff9836d25baf86acba3db2dd2f2dfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "module": "website",
+  "status": "BLOCKED",
+  "artifact_ids": [],
+  "scenario_id": [
+    {
+      "scenario_id": "WEB-ENV-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/readiness.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-SCRIPT-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_QA_REPORT.md",
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_TEST_CASES.csv"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-ROUTES-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/evidence/home-desktop-snapshot.yml"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-RULES-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/evidence/home-faq-auto-win-390.png",
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_CONTENT_AND_LINK_REVIEW.md"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-CONT-001",
+      "status": "FAIL",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/evidence/terms-ticket-flow-390.png",
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_DEFECTS.md"
+      ],
+      "blockers": [
+        "Website copy presents Player ticket purchase as available although current product inventory records the UI as preview-only."
+      ]
+    },
+    {
+      "scenario_id": "WEB-LEGAL-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/evidence/terms-ticket-flow-390.png",
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_CONTENT_AND_LINK_REVIEW.md"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-PRIV-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_CONTENT_AND_LINK_REVIEW.md"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-RESP-01",
+      "status": "PASS",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/evidence/home-mobile-390.png",
+        "website-qa/attempts/website-regression-retest-02/evidence/home-desktop.png"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "WEB-APPROVAL-01",
+      "status": "BLOCKED",
+      "attempt": "website-regression-retest-02",
+      "evidence_paths": [
+        "website-qa/attempts/website-regression-retest-02/WEBSITE_CONTENT_AND_LINK_REVIEW.md",
+        "docs/qa/platform-release-readiness-2026-12-26.md"
+      ],
+      "blockers": [
+        "Production legal/product approvals, store destinations/listings, support channels, and canonical/indexing settings are not verified."
+      ]
+    }
+  ],
+  "evidence_paths": [
+    "website-qa/attempts/website-regression-retest-02/WEBSITE_QA_REPORT.md",
+    "website-qa/attempts/website-regression-retest-02/WEBSITE_TEST_CASES.csv",
+    "website-qa/attempts/website-regression-retest-02/WEBSITE_CONTENT_AND_LINK_REVIEW.md",
+    "website-qa/attempts/website-regression-retest-02/WEBSITE_DEFECTS.md",
+    "website-qa/attempts/website-regression-retest-02/readiness.json",
+    "website-qa/attempts/website-regression-retest-02/evidence/home-desktop.png",
+    "website-qa/attempts/website-regression-retest-02/evidence/home-mobile-390.png",
+    "website-qa/attempts/website-regression-retest-02/evidence/home-faq-auto-win-390.png",
+    "website-qa/attempts/website-regression-retest-02/evidence/terms-ticket-flow-390.png",
+    "website-qa/attempts/website-regression-retest-02/evidence/home-desktop-snapshot.yml"
+  ],
+  "blockers": [
+    {
+      "id": "WEB-CONT-001",
+      "status": "FAIL",
+      "detail": "Website presents an unavailable Player ticket purchase flow as available."
+    },
+    {
+      "id": "WEB-APPROVAL-01",
+      "status": "BLOCKED",
+      "detail": "Production public content, support/store destinations, and indexing configuration remain unverified/unapproved."
+    }
+  ],
+  "last_completed_test": "WEB-NET-01 — loopback network, normal-route console, and expected negative-route behavior reviewed; owned preview stopped.",
+  "next_action": "Product/Legal review WEB-CONT-001 and unresolved prize/deposit/withdrawal/provider wording; Operations/Product verify production support/store/canonical/indexing settings. Retest using a new attempt after disposition. Do not update the parent checkpoint."
+}

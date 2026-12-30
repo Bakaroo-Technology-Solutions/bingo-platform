@@ -28,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PrivateGameService {
+  private static final java.util.regex.Pattern PRIVATE_INVITE_CODE =
+      java.util.regex.Pattern.compile("(?:[0-9]{6,24}|[A-Za-z2-9]{12,24})");
   private final SecureRandom random = new SecureRandom();
   private final CommunityRepository repo;
   private final BingoRoomRepository rooms;
@@ -428,20 +430,29 @@ public class PrivateGameService {
         200,
         PrivateGame.class,
         () -> {
-          String digest = hash(normalize(request.code()));
-          Long roomId = repo.invitedRoom(digest).orElseThrow(PrivateGameService::missing);
-          var row = repo.privateGame(roomId, true).orElseThrow(PrivateGameService::missing);
+          String submittedCode = request.code();
+          String normalizedCode = normalize(submittedCode);
+          if (!PRIVATE_INVITE_CODE.matcher(normalizedCode).matches()) {
+            throw invalidInviteCode();
+          }
+          String digest = hash(normalizedCode);
+          Long roomId = repo.invitedRoom(digest).orElseThrow(PrivateGameService::invalidInviteCode);
+          var row = repo.privateGame(roomId, true).orElseThrow(PrivateGameService::invalidInviteCode);
           // Recheck after locking so rotation and join serialize on the invite row.
           if (!MessageDigest.isEqual(
               digest.getBytes(StandardCharsets.US_ASCII),
-              repo.inviteHash(roomId).getBytes(StandardCharsets.US_ASCII))) throw missing();
+              repo.inviteHash(roomId).getBytes(StandardCharsets.US_ASCII))) throw invalidInviteCode();
           if (row.accessMode() == PrivateGameAccessMode.SELECTED_PLAYERS
-              && !repo.invited(roomId, actor.getId())) throw missing();
+              && !repo.member(roomId, actor.getId())
+              && !repo.invited(roomId, actor.getId())) {
+            throw invitationRequired();
+          }
           var session =
-              sessions.findByIdForUpdate(row.sessionId()).orElseThrow(PrivateGameService::missing);
-          if (!session.getRoom().isActive()
-              || !row.expiresAt().isAfter(time.now())
-              || session.getState() != GameSessionState.OPEN) throw missing();
+              sessions.findByIdForUpdate(row.sessionId()).orElseThrow(PrivateGameService::unavailableGame);
+          if (!row.expiresAt().isAfter(time.now())) throw inviteExpired();
+          if (!session.getRoom().isActive() || session.getState() != GameSessionState.OPEN) {
+            throw unavailableGame();
+          }
           if (!repo.member(roomId, actor.getId())) {
             if (repo.members(roomId) >= session.getSessionCapacitySnapshot())
               throw new ConflictException("PRIVATE_GAME_FULL", "This private game is full");
@@ -594,7 +605,10 @@ public class PrivateGameService {
       }
       return List.of();
     }
-    if (supplied == null || supplied.isEmpty()) return List.of();
+    if (supplied == null || supplied.isEmpty()) {
+      throw new BadRequestException(
+          "PRIVATE_GAME_INVITEES_REQUIRED", "Select at least one invited player");
+    }
     LinkedHashSet<String> phones = new LinkedHashSet<>();
     for (String phone : supplied) {
       phones.add(phoneNormalizer.normalize(phone));
@@ -668,8 +682,26 @@ public class PrivateGameService {
     return new NotFoundException("PRIVATE_GAME_NOT_FOUND", "Private game or invitation not found");
   }
 
+  private static NotFoundException invalidInviteCode() {
+    return new NotFoundException("PRIVATE_GAME_INVITE_INVALID", "Invalid private game invitation code");
+  }
+
+  private static ConflictException unavailableGame() {
+    return new ConflictException(
+        "PRIVATE_GAME_UNAVAILABLE", "This private game is no longer available to join");
+  }
+
+  private static ConflictException invitationRequired() {
+    return new ConflictException(
+        "PRIVATE_GAME_INVITATION_REQUIRED", "This private game is limited to invited players");
+  }
+
+  private static ConflictException inviteExpired() {
+    return new ConflictException("PRIVATE_GAME_INVITE_EXPIRED", "This invitation code has expired");
+  }
+
   static String normalize(String code) {
-    return code.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
+    return code == null ? "" : code.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
   }
 
   static String hash(String code) {
