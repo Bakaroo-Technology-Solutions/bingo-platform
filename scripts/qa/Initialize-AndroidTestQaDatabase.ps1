@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [switch]$ResumeEmptySchema
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -8,6 +10,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $envFile = Join-Path $backendRoot '.env.test'
 $testResources = Join-Path $backendRoot 'src\test\resources'
+$androidTestConfig = Join-Path $testResources 'application-android-test.yml'
 $migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 $mysqlModule = Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1'
@@ -74,7 +77,8 @@ if ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name -match 'Codex
     throw 'Run this script from the normal interactive VS Code PowerShell session under your Windows user account.'
 }
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $testResources -PathType Container)) {
+    -not (Test-Path -LiteralPath $testResources -PathType Container) -or
+    -not (Test-Path -LiteralPath $androidTestConfig -PathType Leaf)) {
     throw 'Ignored local backend configuration or android-test resources are missing.'
 }
 
@@ -156,7 +160,11 @@ while (Test-Path -LiteralPath (Join-Path $rawEvidenceRoot $runId)) {
 $rawEvidenceDirectory = Join-Path $rawEvidenceRoot $runId
 $bootstrapOutputDirectory = Join-Path $rawEvidenceDirectory 'database-bootstrap'
 New-Item -ItemType Directory -Path $bootstrapOutputDirectory -Force | Out-Null
-Write-Host "Verified first-time bootstrap target: 127.0.0.1:3306/$($datasource.Schema); run $runId."
+if ($ResumeEmptySchema) {
+    Write-Host "Verified guarded empty-schema resume target: 127.0.0.1:3306/$($datasource.Schema); run $runId."
+} else {
+    Write-Host "Verified first-time bootstrap target: 127.0.0.1:3306/$($datasource.Schema); run $runId."
+}
 Write-Host "Verified MySQL80 listener and service identity; active config: $($serviceIdentity.ActiveConfigPath)."
 
 $commit = (& $git.Source -C $repoRoot rev-parse HEAD)
@@ -246,13 +254,17 @@ try {
         -AdminUsername $adminUsername -ApplicationUsername $applicationUsername `
         -AdminQueryInvoker $adminQueryInvoker -ApplicationQueryInvoker $applicationQueryInvoker `
         -CreateDatabase $createDatabase -RunFlywayAndJpaValidation $flywayRunner `
-        -ExpectedVersions $expectedVersions
-    Write-Host "PASS: created only $($bootstrapResult.Schema) with $($bootstrapResult.CharacterSet)/$($bootstrapResult.Collation), applied and validated Flyway V$($bootstrapResult.CurrentFlywayVersion) ($($bootstrapResult.SuccessfulMigrations) migrations), and completed Hibernate schema validation."
+        -ExpectedVersions $expectedVersions -ResumeEmptySchema:$ResumeEmptySchema
+    if ($bootstrapResult.ResumedExistingSchema) {
+        Write-Host "PASS: resumed existing empty $($bootstrapResult.Schema) with $($bootstrapResult.CharacterSet)/$($bootstrapResult.Collation), applied and validated Flyway V$($bootstrapResult.CurrentFlywayVersion) ($($bootstrapResult.SuccessfulMigrations) migrations), and completed Hibernate schema validation."
+    } else {
+        Write-Host "PASS: created only $($bootstrapResult.Schema) with $($bootstrapResult.CharacterSet)/$($bootstrapResult.Collation), applied and validated Flyway V$($bootstrapResult.CurrentFlywayVersion) ($($bootstrapResult.SuccessfulMigrations) migrations), and completed Hibernate schema validation."
+    }
     Write-Host "Source commit: $(([string]$commit).Trim()); source fingerprint: $sourceFingerprint; artifact SHA-256: $artifactSha256."
     Write-Host "No fixtures, read-only accounts, existing databases, application accounts, or grants were changed. Sanitized raw bootstrap logs: $bootstrapOutputDirectory."
 } catch {
     if (Test-Path -LiteralPath $bootstrapOutputDirectory) {
-        Write-Warning "Bootstrap stopped without cleanup or repair. Existing databases and all created schema/history are preserved. Run-specific local logs: $bootstrapOutputDirectory."
+        Write-Warning "Bootstrap/resume stopped without cleanup or repair. Existing databases and all schema/history are preserved. Run-specific local logs: $bootstrapOutputDirectory."
     }
     throw
 } finally {

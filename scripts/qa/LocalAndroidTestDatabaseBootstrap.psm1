@@ -79,7 +79,10 @@ function Assert-AndroidTestBootstrapCreatePrivilege {
 
 function ConvertFrom-AndroidTestBootstrapSchemaRows {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows)
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+        [switch]$ResumeExistingTarget
+    )
 
     $parsed = @(ConvertFrom-AndroidTestBootstrapRows -Rows $Rows -FieldCount 3 `
         -Description 'Local MySQL schema inventory')
@@ -97,10 +100,62 @@ function ConvertFrom-AndroidTestBootstrapSchemaRows {
     if (-not $inventory.ContainsKey($script:MavenSchema)) {
         throw 'The separately isolated bingo_qa_maven_test schema is missing; functional bootstrap is refused.'
     }
-    if ($inventory.ContainsKey($script:TargetSchema)) {
+    if ($ResumeExistingTarget) {
+        $targetMetadata = "$($script:TargetCharacterSet)`t$($script:TargetCollation)"
+        if (-not $inventory.ContainsKey($script:TargetSchema) -or
+            $inventory[$script:TargetSchema] -cne $targetMetadata) {
+            throw 'Empty-schema resume requires the existing bingo_qa_test with the approved character set and collation.'
+        }
+    } elseif ($inventory.ContainsKey($script:TargetSchema)) {
         throw 'bingo_qa_test already exists; first-time bootstrap refuses to migrate, reset, or alter an existing schema.'
     }
     return $inventory
+}
+
+function Assert-AndroidTestBootstrapEmptySchemaObjects {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows)
+
+    $parsed = @(ConvertFrom-AndroidTestBootstrapRows -Rows $Rows -FieldCount 4 `
+        -Description 'Existing functional QA schema object inventory')
+    if ($parsed.Count -ne 1 -or
+        @($parsed[0].Fields | Where-Object { $_ -notmatch '^\d+$' -or $_ -cne '0' }).Count -gt 0) {
+        throw 'Existing bingo_qa_test is not empty; unexpected tables/views, routines, triggers, or events prevent resume.'
+    }
+    return [pscustomobject]@{
+        Tables = 0
+        Routines = 0
+        Triggers = 0
+        Events = 0
+    }
+}
+
+function Assert-AndroidTestBootstrapSchemaInventoryUnchanged {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Before,
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$AfterRows
+    )
+
+    $after = @(ConvertFrom-AndroidTestBootstrapRows -Rows $AfterRows -FieldCount 3 `
+        -Description 'Post-migration local MySQL schema inventory')
+    if ($after.Count -ne $Before.Count) {
+        throw 'Migration changed the number of schemas on the local MySQL server.'
+    }
+    $afterByName = [System.Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+    foreach ($row in $after) {
+        $fields = $row.Fields
+        if ($afterByName.ContainsKey($fields[0])) {
+            throw 'Post-migration schema inventory contains a duplicate schema.'
+        }
+        $afterByName.Add($fields[0], "$($fields[1])`t$($fields[2])")
+    }
+    foreach ($name in $Before.Keys) {
+        if (-not $afterByName.ContainsKey([string]$name) -or
+            $afterByName[[string]$name] -cne [string]$Before[$name]) {
+            throw "Schema inventory changed during the guarded resume: $name."
+        }
+    }
 }
 
 function Assert-AndroidTestBootstrapSchemaPreserved {
@@ -250,14 +305,15 @@ function Start-AndroidTestMigrationValidation {
             [ref]$ReadTask,
             [System.Collections.Generic.List[string]]$Lines
         )
-        if ($null -eq $ReadTask.Value -or -not $ReadTask.Value.IsCompleted) { return }
-        $line = $ReadTask.Value.GetAwaiter().GetResult()
-        if ($null -eq $line) {
-            $ReadTask.Value = $null
-            return
+        while ($null -ne $ReadTask.Value -and $ReadTask.Value.IsCompleted) {
+            $line = $ReadTask.Value.GetAwaiter().GetResult()
+            if ($null -eq $line) {
+                $ReadTask.Value = $null
+                return
+            }
+            $Lines.Add($line)
+            $ReadTask.Value = $Reader.ReadLineAsync()
         }
-        $Lines.Add($line)
-        $ReadTask.Value = $Reader.ReadLineAsync()
     }.GetNewClosure()
     try {
         $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($DatabasePassword)
@@ -275,8 +331,10 @@ function Start-AndroidTestMigrationValidation {
             '--spring.profiles.active=android-test',
             '--spring.main.web-application-type=none',
             '--spring.main.keep-alive=false',
-            '--spring.datasource.url=' + $JdbcUrl,
-            '--spring.datasource.username=' + $DatabaseUsername,
+            "--spring.datasource.url=$JdbcUrl",
+            "--spring.datasource.username=$DatabaseUsername",
+            "--spring.flyway.schemas=$($script:TargetSchema)",
+            "--spring.flyway.default-schema=$($script:TargetSchema)",
             '--spring.flyway.enabled=true',
             '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
             '--spring.flyway.create-schemas=false',
@@ -376,7 +434,7 @@ function Start-AndroidTestMigrationValidation {
             $safeTail = @($logText -split '\r?\n' | Select-Object -Last 30)
             $diagnosticPath = Join-Path $OutputDirectory 'flyway-startup-failure-sanitized.txt'
             [System.IO.File]::WriteAllLines($diagnosticPath, $safeTail, [System.Text.Encoding]::UTF8)
-            throw "$failureReason The new bingo_qa_test schema was preserved without cleanup; inspect sanitized local diagnostics at $diagnosticPath."
+            throw "$failureReason bingo_qa_test was preserved without cleanup; inspect sanitized local diagnostics at $diagnosticPath."
         }
         return [pscustomobject]@{
             StartupVerified = $true
@@ -417,7 +475,8 @@ function Invoke-AndroidTestFirstTimeDatabaseBootstrap {
         [Parameter(Mandatory)][scriptblock]$ApplicationQueryInvoker,
         [Parameter(Mandatory)][scriptblock]$CreateDatabase,
         [Parameter(Mandatory)][scriptblock]$RunFlywayAndJpaValidation,
-        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$ExpectedVersions
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$ExpectedVersions,
+        [switch]$ResumeEmptySchema
     )
 
     if ($ApplicationUsername -notmatch '^[A-Za-z0-9_]+$') {
@@ -427,8 +486,10 @@ function Invoke-AndroidTestFirstTimeDatabaseBootstrap {
         'SELECT @@port,@@hostname,CURRENT_USER(),@@character_set_server,@@collation_server,@@global.log_bin,@@global.log_bin_trust_function_creators')
     $identity = Assert-AndroidTestBootstrapServerIdentity -Rows $identityRows `
         -AdminUsername $AdminUsername
-    $adminGrants = @(& $AdminQueryInvoker 'SHOW GRANTS FOR CURRENT_USER()')
-    Assert-AndroidTestBootstrapCreatePrivilege -Grants $adminGrants
+    if (-not $ResumeEmptySchema) {
+        $adminGrants = @(& $AdminQueryInvoker 'SHOW GRANTS FOR CURRENT_USER()')
+        Assert-AndroidTestBootstrapCreatePrivilege -Grants $adminGrants
+    }
 
     $beforeRows = @(& $AdminQueryInvoker @"
 SELECT schema_name,default_character_set_name,default_collation_name
@@ -436,7 +497,19 @@ FROM information_schema.schemata
 WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys')
 ORDER BY schema_name
 "@)
-    $before = ConvertFrom-AndroidTestBootstrapSchemaRows -Rows $beforeRows
+    $before = ConvertFrom-AndroidTestBootstrapSchemaRows -Rows $beforeRows `
+        -ResumeExistingTarget:$ResumeEmptySchema
+
+    if ($ResumeEmptySchema) {
+        $objectRows = @(& $AdminQueryInvoker @"
+SELECT
+ (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.events WHERE event_schema='bingo_qa_test')
+"@)
+        $null = Assert-AndroidTestBootstrapEmptySchemaObjects -Rows $objectRows
+    }
 
     $accountRows = @(& $AdminQueryInvoker (
         "SELECT User,Host,account_locked FROM mysql.user WHERE User='$ApplicationUsername' ORDER BY Host"
@@ -455,14 +528,32 @@ ORDER BY schema_name
     Assert-AndroidTestBootstrapApplicationGrants -Grants $applicationGrants `
         -Username $ApplicationUsername -HostName $applicationHost
 
-    $null = & $CreateDatabase (Get-AndroidTestBootstrapCreateSql)
-    $afterRows = @(& $AdminQueryInvoker @"
+    if ($ResumeEmptySchema) {
+        $afterRows = @(& $AdminQueryInvoker @"
 SELECT schema_name,default_character_set_name,default_collation_name
 FROM information_schema.schemata
 WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys')
 ORDER BY schema_name
 "@)
-    Assert-AndroidTestBootstrapSchemaPreserved -Before $before -AfterRows $afterRows
+        Assert-AndroidTestBootstrapSchemaInventoryUnchanged -Before $before -AfterRows $afterRows
+        $preMigrationObjects = @(& $AdminQueryInvoker @"
+SELECT
+ (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='bingo_qa_test'),
+ (SELECT COUNT(*) FROM information_schema.events WHERE event_schema='bingo_qa_test')
+"@)
+        $null = Assert-AndroidTestBootstrapEmptySchemaObjects -Rows $preMigrationObjects
+    } else {
+        $null = & $CreateDatabase (Get-AndroidTestBootstrapCreateSql)
+        $afterRows = @(& $AdminQueryInvoker @"
+SELECT schema_name,default_character_set_name,default_collation_name
+FROM information_schema.schemata
+WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys')
+ORDER BY schema_name
+"@)
+        Assert-AndroidTestBootstrapSchemaPreserved -Before $before -AfterRows $afterRows
+    }
 
     $applicationIdentityRows = @(& $ApplicationQueryInvoker `
         'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()')
@@ -498,6 +589,15 @@ ORDER BY installed_rank
 "@)
     $history = Assert-AndroidTestBootstrapFlywayHistory -Rows $historyRows `
         -ExpectedVersions $ExpectedVersions
+    if ($ResumeEmptySchema) {
+        $postMigrationRows = @(& $AdminQueryInvoker @"
+SELECT schema_name,default_character_set_name,default_collation_name
+FROM information_schema.schemata
+WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys')
+ORDER BY schema_name
+"@)
+        Assert-AndroidTestBootstrapSchemaInventoryUnchanged -Before $before -AfterRows $postMigrationRows
+    }
 
     return [pscustomobject]@{
         ServerIdentity = $identity
@@ -507,6 +607,7 @@ ORDER BY installed_rank
         Collation = $script:TargetCollation
         SuccessfulMigrations = $history.SuccessfulMigrations
         CurrentFlywayVersion = $history.CurrentVersion
+        ResumedExistingSchema = [bool]$ResumeEmptySchema
     }
 }
 
@@ -518,7 +619,9 @@ Export-ModuleMember -Function @(
     'Assert-AndroidTestBootstrapApplicationGrants',
     'Assert-AndroidTestBootstrapCreatePrivilege',
     'Assert-AndroidTestBootstrapFlywayHistory',
+    'Assert-AndroidTestBootstrapEmptySchemaObjects',
     'Assert-AndroidTestBootstrapSchemaPreserved',
+    'Assert-AndroidTestBootstrapSchemaInventoryUnchanged',
     'Assert-AndroidTestBootstrapServerIdentity',
     'ConvertFrom-AndroidTestBootstrapSchemaRows',
     'Start-AndroidTestMigrationValidation',

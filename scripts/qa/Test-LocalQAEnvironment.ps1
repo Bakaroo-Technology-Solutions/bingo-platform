@@ -913,6 +913,19 @@ if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
     Add-Result 'Notification routing' 'FAIL' 'Local test profile or guarded launcher does not enforce loopback-only mail and disabled external delivery.'
 }
 
+if ($androidTestConfigText -match '(?m)^\s+url:\s*\$\{BINGO_TEST_MYSQL_URL\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+username:\s*\$\{BINGO_TEST_MYSQL_USERNAME\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+password:\s*\$\{BINGO_TEST_MYSQL_PASSWORD\}\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+schemas:\s*bingo_qa_test\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+default-schema:\s*bingo_qa_test\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+create-schemas:\s*false\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+ddl-auto:\s*validate\s*$' -and
+    $androidTestConfigText -match '(?m)^\s+clean-disabled:\s*true\s*$') {
+    Add-Result 'Android-test datasource and Flyway scope' 'PASS' 'The android-test profile requires explicit QA datasource credentials and pins Flyway to bingo_qa_test without schema creation or cleanup.'
+} else {
+    Add-Result 'Android-test datasource and Flyway scope' 'FAIL' 'The android-test profile does not fail closed on missing datasource credentials or pin safe Flyway/Hibernate behavior to bingo_qa_test.'
+}
+
 $databaseListeners = @(Get-LocalListeners -Port 3306)
 $databaseListenerVerified = $false
 if ($databaseListeners.Count -eq 0) {

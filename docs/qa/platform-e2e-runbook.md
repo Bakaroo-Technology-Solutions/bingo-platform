@@ -147,6 +147,36 @@ repair, drop, retry, or recreate it, and a second first-time invocation refuses
 the now-existing schema. Stop and follow an explicitly approved DBA recovery
 procedure rather than bypassing the normal launcher.
 
+## Resume an existing empty functional QA schema
+
+Use this separate mode only when `bingo_qa_test` already exists and is intended
+to be initialized in place. The procedure never creates, drops, truncates, or
+recreates the database and never runs Flyway repair. It verifies the approved
+character set/collation and checks `information_schema` for tables/views,
+routines, triggers, and events; any existing object stops the procedure before
+application authentication or Flyway. It also confirms the full non-system
+schema inventory is unchanged before and after migration.
+
+After the focused bootstrap policy tests and clean-process production entry
+point integration tests pass, run this from the normal interactive Windows
+user's PowerShell session:
+
+```powershell
+.\scripts\qa\Initialize-AndroidTestQaDatabase.ps1 -ResumeEmptySchema
+```
+
+The procedure preserves the existing `bingo_qa_test_runner` account,
+credentials, grants, and schema; it does not require global `CREATE`
+privileges. Spring Boot is explicitly configured for the local
+`bingo_qa_test` datasource and pins Flyway's schema/default schema to that
+database, with schema creation and cleanup disabled and Hibernate in
+`validate` mode. It applies only the repository's common and test Flyway
+migrations, then verifies complete migration history and Hibernate validation.
+It retains the database and logs on failure. It does not change
+`log_bin_trust_function_creators`; if the verified server settings are
+incompatible with repository migrations, it stops for DBA review rather than
+changing a global setting.
+
 ### Interactive DBA grant review and remediation
 
 The procedure is an approval worksheet, not an automatic privilege repair.

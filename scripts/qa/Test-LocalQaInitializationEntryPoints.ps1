@@ -12,7 +12,7 @@ $jar = Get-Command jar.exe -ErrorAction Stop
 $pwsh = Get-Command pwsh.exe -ErrorAction Stop
 $runToken = [guid]::NewGuid().ToString('N')
 $runDirectory = Join-Path $repoRoot "test-results\qa-runs\QA_PLATFORM_20991231_$runToken"
-$scenarios = @('bootstrap', 'account-create', 'account-existing')
+$scenarios = @('bootstrap', 'resume-empty', 'resume-objects', 'account-create', 'account-existing')
 
 $childSource = @'
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,7 @@ if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'The integration child must r
 $mockState = @{
     Calls = [System.Collections.Generic.List[string]]::new()
     ReadHostPrompts = [System.Collections.Generic.List[string]]::new()
-    SchemaCreated = $false
+    SchemaCreated = $env:QA_SCENARIO -like 'resume-*'
     Accounts = @{}
     Grants = @{}
 }
@@ -158,7 +158,7 @@ $mockQueryInvoker = {
     $output = @()
     $kind = 'unclassified'
 
-    if ($env:QA_SCENARIO -eq 'bootstrap') {
+    if ($env:QA_SCENARIO -in @('bootstrap', 'resume-empty', 'resume-objects')) {
         if ($Sql -like 'SELECT @@port,*') {
             $kind = 'bootstrap-admin-identity'
             $output = @("3306`tqa-local-host`troot@localhost`tutf8mb4`tutf8mb4_0900_ai_ci`t0`t0")
@@ -171,6 +171,13 @@ $mockQueryInvoker = {
             if ($mockState.SchemaCreated) {
                 $output += "bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci"
             }
+        } elseif ($Sql -match 'information_schema\.tables') {
+            $kind = 'bootstrap-object-inventory'
+            $output = if ($env:QA_SCENARIO -eq 'resume-objects') {
+                @("1`t0`t0`t0")
+            } else {
+                @("0`t0`t0`t0")
+            }
         } elseif ($Sql -like 'SELECT User,Host,account_locked FROM mysql.user*') {
             $kind = 'bootstrap-application-account'
             $output = @("bingo_qa_test_runner`t127.0.0.1`tN")
@@ -181,6 +188,9 @@ $mockQueryInvoker = {
                 "GRANT ALL PRIVILEGES ON ``bingo\_qa\_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
             )
         } elseif ($Sql -like 'CREATE DATABASE *') {
+            if ($env:QA_SCENARIO -ne 'bootstrap') {
+                throw 'Empty-schema resume unexpectedly attempted CREATE DATABASE.'
+            }
             $kind = 'bootstrap-create-database'
             $mockState.SchemaCreated = $true
         } elseif ($Sql -eq 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()') {
@@ -294,7 +304,7 @@ function Import-Module {
         if ([System.IO.Path]::GetFileName($module.Path) -ceq 'LocalQaMySqlClient.psm1') {
             Set-Item -Path Function:\script:Invoke-LocalQaMySqlQuery `
                 -Value $mockQueryInvoker -Force
-            if ($env:QA_SCENARIO -eq 'bootstrap') {
+            if ($env:QA_SCENARIO -in @('bootstrap', 'resume-empty', 'resume-objects')) {
                 Set-Item -Path Function:\script:Get-Content -Value $mockGetContent -Force
             }
         }
@@ -334,6 +344,42 @@ try {
             Assert-Child (-not $stdout.Contains($env:QA_SYNTHETIC_APP_PASSWORD)) 'A synthetic password was written to the migration log.'
             Assert-Child ($mockState.SchemaCreated) 'The mocked database creation callback was not executed.'
             Write-Output 'PASS bootstrap clean-process production entry point'
+        }
+        'resume-empty' {
+            $entryPoint = Join-Path $env:QA_REPO_ROOT 'scripts\qa\Initialize-AndroidTestQaDatabase.ps1'
+            & $entryPoint -ResumeEmptySchema
+            foreach ($kind in @(
+                'bootstrap-admin-identity',
+                'bootstrap-schema-after',
+                'bootstrap-object-inventory',
+                'bootstrap-application-account',
+                'bootstrap-application-grants',
+                'bootstrap-application-runtime-identity',
+                'bootstrap-application-runtime-grants',
+                'bootstrap-flyway-history'
+            )) {
+                Assert-Child ($mockState.Calls -contains $kind) "Resume production callback did not reach its mocked dependency: $kind"
+            }
+            Assert-Child (-not ($mockState.Calls -contains 'bootstrap-admin-grants')) 'Resume unnecessarily required global CREATE privilege.'
+            Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Resume attempted to create the existing schema.'
+            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'
+            $stdout = Microsoft.PowerShell.Management\Get-Content -LiteralPath $stdoutPath -Raw
+            Assert-Child ($stdout -match 'QA_MIGRATION_STDOUT') 'Resume migration stdout was not collected.'
+            Assert-Child ($stdout -match '\[REDACTED\]') 'Resume migration output did not redact the synthetic application password.'
+            Assert-Child (-not $stdout.Contains($env:QA_SYNTHETIC_APP_PASSWORD)) 'Resume migration log exposed a synthetic password.'
+            Assert-Child ($mockState.SchemaCreated) 'The resume mock did not begin with the existing schema.'
+            Write-Output 'PASS empty-schema resume clean-process production entry point'
+        }
+        'resume-objects' {
+            $entryPoint = Join-Path $env:QA_REPO_ROOT 'scripts\qa\Initialize-AndroidTestQaDatabase.ps1'
+            $resumeError = ''
+            try { & $entryPoint -ResumeEmptySchema } catch { $resumeError = $_.Exception.Message }
+            Assert-Child ($resumeError -match 'unexpected tables/views, routines, triggers, or events') 'Resume did not refuse a schema with unexpected objects.'
+            Assert-Child ($mockState.Calls -contains 'bootstrap-object-inventory') 'Resume did not inspect schema objects before refusal.'
+            Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Refused resume attempted to create a schema.'
+            Assert-Child (-not ($mockState.Calls -contains 'bootstrap-application-runtime-identity')) 'Refused resume reached application migration validation.'
+            Assert-Child (-not (Test-Path -LiteralPath (Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'))) 'Refused resume started Flyway.'
+            Write-Output 'PASS unexpected-object resume refusal clean-process production entry point'
         }
         'account-create' {
             $entryPoint = Join-Path $env:QA_REPO_ROOT 'scripts\qa\Initialize-LocalQaReadOnlyAccounts.ps1'
@@ -376,7 +422,7 @@ try {
     exit 1
 }
 
-if ($env:QA_SCENARIO -eq 'bootstrap') {
+if ($env:QA_SCENARIO -in @('bootstrap', 'resume-empty', 'resume-objects')) {
     $runDirectory = $env:QA_RUN_DIRECTORY
     if (Test-Path -LiteralPath $runDirectory -PathType Container) {
         Remove-Item -LiteralPath $runDirectory -Recurse -Force
@@ -484,6 +530,9 @@ public final class QaMigrationProbe {
     public static void main(String[] args) throws Exception {
         System.out.println("QA_MIGRATION_PID=" + ProcessHandle.current().pid());
         System.out.println("QA_MIGRATION_SECRET=" + System.getenv("BINGO_TEST_MYSQL_PASSWORD"));
+        for (String arg : args) {
+            System.out.println("QA_MIGRATION_ARG=" + arg);
+        }
         System.out.flush();
         System.err.println("QA_MIGRATION_STDERR");
         System.err.flush();
@@ -525,10 +574,16 @@ public final class QaMigrationProbe {
     $migrationPassword = ConvertTo-SecureString -String 'QA-ProcessSecret!$;''[]"' -AsPlainText -Force
     try {
         $env:QA_MIGRATION_MODE = 'success'
-        $success = Start-AndroidTestMigrationValidation -JavaExecutable (Join-Path (Split-Path -Parent $javac.Source) 'java.exe') `
-            -JarPath $migrationJar -TestResourcesUri ([Uri]::new(($repoRoot.TrimEnd('\') + '\')).AbsoluteUri) `
-            -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo_qa_test' -DatabaseUsername 'synthetic' `
-            -DatabasePassword $migrationPassword -OutputDirectory $migrationOutput -TimeoutSeconds 10
+        try {
+            $success = Start-AndroidTestMigrationValidation -JavaExecutable (Join-Path (Split-Path -Parent $javac.Source) 'java.exe') `
+                -JarPath $migrationJar -TestResourcesUri ([Uri]::new(($repoRoot.TrimEnd('\') + '\')).AbsoluteUri) `
+                -JdbcUrl 'jdbc:mysql://127.0.0.1:3306/bingo_qa_test' -DatabaseUsername 'synthetic' `
+                -DatabasePassword $migrationPassword -OutputDirectory $migrationOutput -TimeoutSeconds 10
+        } catch {
+            $diagnostic = Microsoft.PowerShell.Management\Get-Content `
+                -LiteralPath (Join-Path $migrationOutput 'flyway-startup-failure-sanitized.txt') -Raw
+            throw "$($_.Exception.Message) Sanitized startup output: $diagnostic"
+        }
         if (-not $success.StartupVerified -or -not $success.JpaValidationVerified -or
             -not $success.ProcessStoppedByBootstrap) {
             throw 'Migration helper did not verify startup and clean up the harmless process.'
@@ -542,6 +597,21 @@ public final class QaMigrationProbe {
             $successStdout.Contains('QA-ProcessSecret') -or
             $successStderr.Contains('QA-ProcessSecret')) {
             throw 'Migration helper did not safely collect and redact both output streams.'
+        }
+        foreach ($requiredArgument in @(
+            '--spring.profiles.active=android-test',
+            '--spring.datasource.url=jdbc:mysql://127.0.0.1:3306/bingo_qa_test',
+            '--spring.datasource.username=synthetic',
+            '--spring.flyway.schemas=bingo_qa_test',
+            '--spring.flyway.default-schema=bingo_qa_test',
+            '--spring.flyway.create-schemas=false',
+            '--spring.flyway.clean-disabled=true',
+            '--spring.flyway.validate-on-migrate=true',
+            '--spring.jpa.hibernate.ddl-auto=validate'
+        )) {
+            if (-not $successStdout.Contains("QA_MIGRATION_ARG=$requiredArgument")) {
+                throw "Migration helper did not explicitly pin a required android-test datasource/Flyway setting: $requiredArgument"
+            }
         }
         $successCount++
 

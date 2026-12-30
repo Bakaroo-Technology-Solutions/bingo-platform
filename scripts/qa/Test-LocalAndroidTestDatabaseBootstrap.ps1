@@ -79,6 +79,35 @@ Assert-Throws {
         "bingo`tutf8mb4`tutf8mb4_0900_ai_ci"
     )
 } 'A missing Maven QA schema was accepted.'
+$resumeInventory = ConvertFrom-AndroidTestBootstrapSchemaRows `
+    -Rows ($beforeSchemas + @("bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci")) `
+    -ResumeExistingTarget
+if ($resumeInventory.Count -ne 4) {
+    throw 'Guarded resume did not accept the existing schema with approved metadata.'
+}
+Assert-Throws {
+    ConvertFrom-AndroidTestBootstrapSchemaRows -Rows @($beforeSchemas) -ResumeExistingTarget
+} 'Resume accepted a missing functional QA schema.'
+Assert-Throws {
+    ConvertFrom-AndroidTestBootstrapSchemaRows `
+        -Rows ($beforeSchemas + @("bingo_qa_test`tlatin1`tlatin1_swedish_ci")) `
+        -ResumeExistingTarget
+} 'Resume accepted functional QA schema metadata outside the approved configuration.'
+Assert-AndroidTestBootstrapEmptySchemaObjects -Rows @("0`t0`t0`t0") | Out-Null
+foreach ($unexpectedObjectCounts in @("1`t0`t0`t0", "0`t1`t0`t0", "0`t0`t1`t0", "0`t0`t0`t1")) {
+    Assert-Throws {
+        Assert-AndroidTestBootstrapEmptySchemaObjects -Rows @($unexpectedObjectCounts)
+    } 'Resume accepted a schema containing unexpected objects.'
+}
+Assert-AndroidTestBootstrapSchemaInventoryUnchanged -Before $resumeInventory `
+    -AfterRows ($beforeSchemas + @("bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci"))
+Assert-Throws {
+    Assert-AndroidTestBootstrapSchemaInventoryUnchanged -Before $resumeInventory `
+        -AfterRows ($beforeSchemas + @(
+            "bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci",
+            "unexpected`tutf8mb4`tutf8mb4_0900_ai_ci"
+        ))
+} 'Resume accepted a changed server schema inventory.'
 Assert-Throws {
     Assert-AndroidTestBootstrapSchemaPreserved -Before $inventory -AfterRows @(
         $afterSchemas | Where-Object { $_ -notmatch '^bingo_qa_maven_test' }
@@ -201,6 +230,78 @@ if (-not $state.Created -or $state.CreateCalls -ne 1 -or
     throw 'Mocked first-time bootstrap did not create only the isolated schema and validate migrations.'
 }
 
+$resumeState = @{ MigrationStarted = $false; CreateCalls = 0; MigrationCalls = 0 }
+$resumeAdminQuery = {
+    param([string]$Sql)
+    if ($Sql -match 'SELECT @@port') {
+        return "3306`tEQUAR-DELL-XPS1`troot@localhost`tutf8mb4`tutf8mb4_0900_ai_ci`t0`t0"
+    }
+    if ($Sql -match 'information_schema\.schemata') {
+        return ($beforeSchemas + @("bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci"))
+    }
+    if ($Sql -match 'information_schema\.tables') { return "0`t0`t0`t0" }
+    if ($Sql -match 'FROM mysql\.user') { return "bingo_qa_test_runner`t127.0.0.1`tN" }
+    if ($Sql -match 'SHOW GRANTS FOR') { return $validApplicationGrants }
+    throw 'Mock resume administrator query received an unexpected statement.'
+}.GetNewClosure()
+$resumeApplicationQuery = {
+    param([string]$Sql)
+    if ($Sql -match 'SELECT DATABASE\(\)') {
+        return "bingo_qa_test`tbingo_qa_test_runner@127.0.0.1`tEQUAR-DELL-XPS1`t3306`tNONE"
+    }
+    if ($Sql -match 'SHOW GRANTS FOR CURRENT_USER') { return $validApplicationGrants }
+    if ($Sql -match 'flyway_schema_history') {
+        if (-not $resumeState.MigrationStarted) { throw 'Flyway history was read before resume migrations ran.' }
+        return $validHistory
+    }
+    throw 'Mock resume application query received an unexpected statement.'
+}.GetNewClosure()
+$resumeCreate = { throw 'Empty-schema resume attempted database creation.' }.GetNewClosure()
+$resumeMigration = {
+    if ($resumeState.CreateCalls -ne 0 -or $resumeState.MigrationCalls -ne 0) {
+        throw 'Resume attempted database DDL or repeated migrations.'
+    }
+    $resumeState.MigrationCalls++
+    $resumeState.MigrationStarted = $true
+    return [pscustomobject]@{ StartupVerified = $true; JpaValidationVerified = $true }
+}.GetNewClosure()
+$resumed = Invoke-AndroidTestFirstTimeDatabaseBootstrap `
+    -AdminUsername 'root' -ApplicationUsername 'bingo_qa_test_runner' `
+    -AdminQueryInvoker $resumeAdminQuery -ApplicationQueryInvoker $resumeApplicationQuery `
+    -CreateDatabase $resumeCreate -RunFlywayAndJpaValidation $resumeMigration `
+    -ExpectedVersions $expectedVersions -ResumeEmptySchema
+if (-not $resumed.ResumedExistingSchema -or $resumeState.CreateCalls -ne 0 -or
+    $resumeState.MigrationCalls -ne 1 -or $resumed.CurrentFlywayVersion -cne '152.1') {
+    throw 'Guarded resume did not migrate the existing empty schema without creation.'
+}
+
+$unexpectedObjectMigrationCalls = 0
+$unexpectedObjectAdminQuery = {
+    param([string]$Sql)
+    if ($Sql -match 'SELECT @@port') {
+        return "3306`tEQUAR-DELL-XPS1`troot@localhost`tutf8mb4`tutf8mb4_0900_ai_ci`t0`t0"
+    }
+    if ($Sql -match 'information_schema\.schemata') {
+        return ($beforeSchemas + @("bingo_qa_test`tutf8mb4`tutf8mb4_0900_ai_ci"))
+    }
+    if ($Sql -match 'information_schema\.tables') { return "1`t0`t0`t0" }
+    throw 'Resume queried beyond a nonempty target object inventory.'
+}.GetNewClosure()
+$unexpectedObjectBlocked = $false
+try {
+    Invoke-AndroidTestFirstTimeDatabaseBootstrap `
+        -AdminUsername 'root' -ApplicationUsername 'bingo_qa_test_runner' `
+        -AdminQueryInvoker $unexpectedObjectAdminQuery -ApplicationQueryInvoker $resumeApplicationQuery `
+        -CreateDatabase { throw 'Resume attempted database creation.' } `
+        -RunFlywayAndJpaValidation { $unexpectedObjectMigrationCalls++ } `
+        -ExpectedVersions $expectedVersions -ResumeEmptySchema | Out-Null
+} catch {
+    $unexpectedObjectBlocked = $_.Exception.Message -match 'unexpected tables/views, routines, triggers, or events'
+}
+if (-not $unexpectedObjectBlocked -or $unexpectedObjectMigrationCalls -ne 0) {
+    throw 'Resume did not reject unexpected database objects before any migration.'
+}
+
 $blockedState = @{ CreateCalls = 0; Created = $false }
 $existingSchemaAdminQuery = {
     param([string]$Sql)
@@ -272,4 +373,4 @@ if (-not $failureState.Created -or $failureState.CreateCalls -ne 1 -or
     throw 'A post-create migration failure unexpectedly retried or removed the isolated database.'
 }
 
-Write-Output 'PASS: isolated first-time database bootstrap policy and mocked entry-point workflow.'
+Write-Output 'PASS: isolated first-time bootstrap and guarded empty-schema resume policy/workflow.'
