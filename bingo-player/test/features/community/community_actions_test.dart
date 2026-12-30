@@ -19,7 +19,10 @@ class CommunityServer implements HttpClientAdapter {
   bool host = true, active = true, claimed = false, visible = false;
   bool invitationPending = false;
   bool failList = false, failClaim = false, failPolicy = false;
+  String? joinFailureCode;
+  int joinFailureStatus = 404;
   bool tiedRanks = false;
+  int ticketedPlayerCount = 0;
   String state = 'OPEN', alias = 'BingoStar';
   String startMode = 'MANUAL';
   final savedInviteGroups = <Map<String, dynamic>>[];
@@ -193,7 +196,19 @@ class CommunityServer implements HttpClientAdapter {
         if (holdJoin != null) {
           await holdJoin!.future;
         }
-        data = game;
+        if (joinFailureCode != null) {
+          status = joinFailureStatus;
+          data = {
+            'code': joinFailureCode,
+            'message': 'Private game invitation not found',
+            if (joinFailureCode == 'VALIDATION_ERROR')
+              'details': [
+                {'field': 'code', 'message': 'Invalid invitation code'},
+              ],
+          };
+        } else {
+          data = game;
+        }
       case 'GET /api/v1/private-games/7':
         if (holdDetails != null) {
           await holdDetails!.future;
@@ -203,7 +218,7 @@ class CommunityServer implements HttpClientAdapter {
           'session': session,
           'room': room,
           'invitees': const [],
-          'ticketedPlayerCount': 0,
+          'ticketedPlayerCount': ticketedPlayerCount,
           'myTicketCount': 0,
         };
       case 'POST /api/v1/private-games/7/invite':
@@ -449,6 +464,86 @@ void main() {
     expect(find.byType(PrivateGameScreen), findsOneWidget);
   });
 
+  testWidgets('invalid invite code shows a field-specific retry message', (
+    t,
+  ) async {
+    final s = CommunityServer()
+      ..joinFailureCode = 'VALIDATION_ERROR'
+      ..joinFailureStatus = 400;
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Join with code');
+    final codeField = find.byType(TextField);
+    await t.enterText(codeField, '424235325');
+    await t.pump();
+    await tap(t, 'Join with code');
+    await t.pumpAndSettle();
+
+    expect(find.text('Invalid code, please try again.'), findsOneWidget);
+    expect(t.widget<TextField>(codeField).controller!.text, '424235325');
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('unknown invite code uses the same retry message', (t) async {
+    final s = CommunityServer()
+      ..joinFailureCode = 'PRIVATE_GAME_INVITE_INVALID';
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Join with code');
+    await t.enterText(find.byType(TextField), '123456');
+    await t.pump();
+    await tap(t, 'Join with code');
+    await t.pumpAndSettle();
+
+    expect(find.text('Invalid code, please try again.'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets(
+    'valid code for a game that cannot be joined is not called invalid',
+    (t) async {
+      final s = CommunityServer()
+        ..joinFailureCode = 'PRIVATE_GAME_UNAVAILABLE'
+        ..joinFailureStatus = 409;
+      await mount(t, s, const PrivateGamesScreen());
+      await tap(t, 'Join with code');
+      await t.enterText(find.byType(TextField), '424235');
+      await t.pump();
+      await tap(t, 'Join with code');
+      await t.pumpAndSettle();
+
+      expect(find.text('This game has started or closed.'), findsOneWidget);
+      expect(find.text('Invalid code, please try again.'), findsNothing);
+    },
+  );
+
+  testWidgets('invite-only and expired-code messages give a next step', (
+    t,
+  ) async {
+    final failures = [
+      (
+        'PRIVATE_GAME_INVITATION_REQUIRED',
+        'This game is invite-only. Ask the host to invite you.',
+      ),
+      (
+        'PRIVATE_GAME_INVITE_EXPIRED',
+        'This code has expired. Ask the host for a new one.',
+      ),
+    ];
+    for (final failure in failures) {
+      final s = CommunityServer()
+        ..joinFailureCode = failure.$1
+        ..joinFailureStatus = 409;
+      await mount(t, s, const PrivateGamesScreen());
+      await tap(t, 'Join with code');
+      await t.enterText(find.byType(TextField), '320595');
+      await t.pump();
+      await tap(t, 'Join with code');
+      await t.pumpAndSettle();
+
+      expect(find.text(failure.$2), findsOneWidget);
+      expect(find.text('Invalid code, please try again.'), findsNothing);
+    }
+  });
+
   testWidgets('pending invite opens details and acceptance opens the room', (
     t,
   ) async {
@@ -515,7 +610,7 @@ void main() {
       expect(r.data['winningPattern'], 'FULL_HOUSE');
       expect(r.data['startMode'], 'MANUAL');
       expect(r.data['scheduledStartAt'], isNull);
-      expect(r.data['accessMode'], 'SELECTED_PLAYERS');
+      expect(r.data['accessMode'], 'INVITE_CODE');
       expect(r.data['invitedPlayerPhoneNumbers'], isEmpty);
       expect(r.headers['Idempotency-Key'], isNotEmpty);
       expect(s.calls('POST', '/api/v1/private-games/7/invite'), hasLength(1));
@@ -553,6 +648,7 @@ void main() {
       final s = CommunityServer();
       await mount(t, s, const PrivateGamesScreen());
       await tap(t, 'Create game');
+      await tap(t, 'Invited players only');
       await tap(t, 'Invite players');
 
       expect(find.byType(PrivateGameInviteePickerScreen), findsOneWidget);
@@ -611,12 +707,45 @@ void main() {
     },
   );
 
+  testWidgets('private game access choice keeps code sharing consistent', (
+    t,
+  ) async {
+    final s = CommunityServer();
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Create game');
+    expect(find.byKey(const ValueKey('private-access-code')), findsOneWidget);
+    await tap(t, 'Invited players only');
+    expect(
+      find.byKey(const ValueKey('private-choose-invitees')),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const ValueKey('private-access-code')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('private-access-code')), findsOneWidget);
+    expect(find.byKey(const ValueKey('private-choose-invitees')), findsNothing);
+  });
+
+  testWidgets('invite-only games require at least one selected player', (
+    t,
+  ) async {
+    final s = CommunityServer();
+    await mount(t, s, const PrivateGamesScreen());
+    await tap(t, 'Create game');
+    await tap(t, 'Invited players only');
+    await t.enterText(find.byType(TextField).first, 'Small group');
+    await tap(t, 'Create game');
+
+    expect(find.text('Add at least one invited player.'), findsOneWidget);
+    expect(s.calls('POST', '/api/v1/private-games'), isEmpty);
+  });
+
   testWidgets('searching your own phone explains why it cannot be invited', (
     t,
   ) async {
     final s = CommunityServer();
     await mount(t, s, const PrivateGamesScreen());
     await tap(t, 'Create game');
+    await tap(t, 'Invited players only');
     await tap(t, 'Invite players');
 
     await t.enterText(
@@ -769,10 +898,10 @@ void main() {
       await mount(t, CommunityServer(), const PrivateGamesScreen());
       await tap(t, 'Create game');
       await t.pumpAndSettle();
-      expect(find.text('Access method'), findsNothing);
-      expect(find.text('Invitation code'), findsNothing);
+      expect(find.text('Access method'), findsOneWidget);
+      expect(find.text('Invitation code'), findsWidgets);
       expect(find.text('Inherited from selected room'), findsNothing);
-      expect(find.text('Invite players'), findsOneWidget);
+      expect(find.text('Invite players'), findsNothing);
       expect(find.text('Ticket price'), findsOneWidget);
       expect(find.text('Capacity'), findsOneWidget);
       expect(find.text('Tickets per player'), findsOneWidget);
@@ -802,7 +931,7 @@ void main() {
   testWidgets(
     'start invokes start only and removes host controls after reload',
     (t) async {
-      final s = CommunityServer();
+      final s = CommunityServer()..ticketedPlayerCount = 2;
       await mount(t, s, const PrivateGameScreen(roomId: 7));
       expect(
         find.byKey(const ValueKey('private-buy-tickets-9')),
@@ -816,6 +945,14 @@ void main() {
       expect(find.byType(SessionDetailScreen), findsOneWidget);
     },
   );
+  testWidgets('start stays disabled until two players have tickets', (t) async {
+    await mount(t, CommunityServer(), const PrivateGameScreen(roomId: 7));
+    expect(action(t, 'Start game').onPressed, isNull);
+    expect(
+      find.text('Two players need tickets before the game can start.'),
+      findsOneWidget,
+    );
+  });
   testWidgets(
     'manual-start games hide the placeholder date and unstarted prize',
     (t) async {
