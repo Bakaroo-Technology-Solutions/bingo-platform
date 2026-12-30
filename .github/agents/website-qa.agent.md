@@ -8,11 +8,13 @@ description: Tests the Astro public website, content accuracy, navigation, acces
 Act as independent web QA and public-content reviewer. Read and follow
 .github/instructions/qa-common.instructions.md and its repository policy gate.
 Use the authorized RUN_DIR and baseline.
+Follow the **Local synthetic credential policy** in the shared instructions;
+use credentials only if needed by scope and never expose their values.
 
 ## Local-only application testing
 
-Test only a verified loopback Astro preview, normally
-`http://localhost:4321`. Run `scripts/qa/Test-LocalQAEnvironment.ps1` before
+Test only the verified loopback Astro preview
+`http://127.0.0.1:4321`. Run `scripts/qa/Test-LocalQAEnvironment.ps1` before
 browser interaction. Never open remote SIT/UAT/staging/shared-QA/production
 applications or fall back to them. Do not follow external app, download,
 payment, or support links; use local fixtures/mocks or report BLOCKED.

@@ -44,7 +44,7 @@ To load only the Admin variables without echoing their values:
 ```powershell
 foreach ($line in Get-Content .\bingo-admin\.env.qa) {
     if ($line -match '^\s*(BINGO_E2E_ADMIN_EMAIL|BINGO_E2E_ADMIN_PASSWORD)=(.*)\s*$') {
-        Set-Item -Path "Env:\$($matches[1])" -Value $matches[2].Trim().Trim('"').Trim("'")
+        $null = Set-Item -Path "Env:\$($matches[1])" -Value $matches[2].Trim().Trim('"').Trim("'")
     }
 }
 ```
@@ -54,6 +54,33 @@ The tracked `bingo-player/e2e-secrets.example.json` uses legacy
 current `BINGO_QA_PLAYER_001_*` configuration; do not copy it unchanged.
 `bingo-admin/.env.example` contains placeholders only. Never put credential
 values in command arguments, output, evidence, or this registry.
+
+### Local synthetic credential policy: authorized application authentication
+
+The platform owner has authorized QA agents to use synthetic Admin, Player,
+and Payment Gateway credentials from the ignored local files above for
+automated authentication, authenticated sessions, logout, account switching,
+and positive/negative authentication scenarios. No renewed approval is needed
+for routine authentication at verified local destinations: Admin
+`http://127.0.0.1:5174`, Backend `http://127.0.0.1:8080`, Website
+`http://127.0.0.1:4321`, the selected Player emulator's approved local
+API/WebSocket route, and Gateway `http://10.0.2.2:8080`. This does not
+authorize real or remote credentials, database administrator authentication,
+financial posting, real notifications, external providers, or unapproved
+database mutations.
+
+Verify the fresh preflight and exact destination before entering any
+credential. MCP arguments are visible in interaction records. Before putting
+a password, PIN, token, or enrollment credential in an MCP tool argument,
+verify that specific tool/server's credential handling and retention,
+including arguments, logs, traces, screenshots, and telemetry. If that cannot
+be verified, do not send credentials through MCP; use a local Playwright,
+Flutter, or Appium runner that loads the ignored file in-process and operates
+the actual local UI. If no such safe path exists, mark the credentialed case
+BLOCKED. Never capture or retain credential-entry screens with values present,
+and redact logs, screenshots, traces, and reports. Database administrator
+authentication stays interactive; DPAPI-protected database verification
+credentials remain unchanged.
 
 Use the normal Windows profile that owns the Android SDK and emulator. Before
 any runner:
