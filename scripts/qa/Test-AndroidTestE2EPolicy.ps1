@@ -4,6 +4,55 @@ Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 
 $validJdbcUrl = 'jdbc:mysql://127.0.0.1:3306/bingo_qa_test?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
+$validRuntimeJobSettings = [pscustomobject]@{
+    activeProfile = 'android-test'
+    globalScheduledJobsEnabled = $false
+    appJobsEnabled = $false
+    springTaskSchedulingEnabled = $false
+    stateChangingJobs = [pscustomobject]@{
+        'game-live-draw' = $false
+        'scheduled-session-start' = $false
+        'policy-activation' = $false
+        'automatic-claim-sweep' = $false
+        'overdue-win-report' = $false
+        'scheduled-reports' = $false
+        'payment-gateway-matching-recovery' = $false
+        'payment-gateway-financial-reconciliation' = $false
+        'payment-gateway-retention' = $false
+        'notification-dispatch' = $false
+        'game-reminders' = $false
+    }
+    unexpectedEnabledJobs = @()
+    financialPostingState = [pscustomobject]@{
+        depositSimulationEnabled = $false
+        adjustmentSimulationEnabled = $false
+        syntheticFinancialTestsEnabled = $false
+        scheduledJobsMayPostFunds = $false
+    }
+    externalProviderState = [pscustomobject]@{
+        paymentProviderOutboundCalls = 'not-configured'
+        notificationExternalDeliveryEnabled = $false
+        fcmEnabled = $false
+    }
+    notificationDeliveryState = [pscustomobject]@{
+        scheduledDispatchEnabled = $false
+        gameRemindersEnabled = $false
+        externalDeliveryEnabled = $false
+        fcmEnabled = $false
+        emailProvider = 'smtp'
+        emailHost = '127.0.0.1'
+        emailPort = 1025
+        emailAuthenticationEnabled = $false
+        emailStartTlsEnabled = $false
+        emailStartTlsRequired = $false
+    }
+    database = 'bingo_qa_test'
+    jdbcHost = '127.0.0.1'
+    jdbcPort = 3306
+    sourceCommit = '0123456789abcdef0123456789abcdef01234567'
+    artifactSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    sourceSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+}
 $validIdentity = [pscustomobject]@{
     profile = 'android-test'
     database = 'bingo_qa_test'
@@ -19,9 +68,10 @@ $validIdentity = [pscustomobject]@{
     artifactSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
     sourceSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
     adminOrigin = 'http://127.0.0.1:5174'
+    runtimeJobSettings = $validRuntimeJobSettings
 }
 $validRuntimeLine = 'QA_TEST_RUNTIME_IDENTITY pid=20588 profiles=android-test database=bingo_qa_test jdbcHost=127.0.0.1 jdbcPort=3306 flyway=22 commit=0123456789abcdef0123456789abcdef01234567 artifactSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef sourceSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
-$validGuardsLine = 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
+$validGuardsLine = 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
 
 function Assert-Rejected([string]$Name, [scriptblock]$Action) {
     try {
@@ -100,6 +150,19 @@ Assert-RuntimeRejected 'wrong runtime schema' {
 $unsafeIdentity = $validIdentity.PSObject.Copy()
 $unsafeIdentity.financialPostingAndSimulation = 'enabled'
 Assert-RuntimeRejected 'financial controls enabled' {
+    Assert-AndroidTestBackendRuntimeIdentity -BackendIdentity $unsafeIdentity -RuntimeIdentityLine $validRuntimeLine -RuntimeGuardsLine $validGuardsLine -ListenerProcessId 20588 -BackendHealth 'UP' -DatabaseHealth 'UP' -BackendJarMatches $true -BackendSourceMatches $true
+}
+$unsafeIdentity = $validIdentity.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings = $validRuntimeJobSettings.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings.stateChangingJobs = $validRuntimeJobSettings.stateChangingJobs.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings.stateChangingJobs.'scheduled-session-start' = $true
+Assert-RuntimeRejected 'scheduled session start enabled' {
+    Assert-AndroidTestBackendRuntimeIdentity -BackendIdentity $unsafeIdentity -RuntimeIdentityLine $validRuntimeLine -RuntimeGuardsLine $validGuardsLine -ListenerProcessId 20588 -BackendHealth 'UP' -DatabaseHealth 'UP' -BackendJarMatches $true -BackendSourceMatches $true
+}
+$unsafeIdentity = $validIdentity.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings = $validRuntimeJobSettings.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings.appJobsEnabled = $true
+Assert-RuntimeRejected 'contradictory global scheduling controls' {
     Assert-AndroidTestBackendRuntimeIdentity -BackendIdentity $unsafeIdentity -RuntimeIdentityLine $validRuntimeLine -RuntimeGuardsLine $validGuardsLine -ListenerProcessId 20588 -BackendHealth 'UP' -DatabaseHealth 'UP' -BackendJarMatches $true -BackendSourceMatches $true
 }
 Assert-RuntimeRejected 'listener PID mismatch' {

@@ -1,0 +1,99 @@
+{
+  "runId": "QA_PLATFORM_20261230_134537",
+  "attemptId": "scheduler-live-backend",
+  "readiness": "READY",
+  "capturedFrom": "backend-identity.json and QA_TEST_RUNTIME_JOB_SETTINGS startup log",
+  "capturedAt": "2026-12-30T13:58:03.115-05:00",
+  "activeProfile": "android-test",
+  "globalScheduling": {
+    "app.jobs.enabled": false,
+    "spring.task.scheduling.enabled": false,
+    "effective": false
+  },
+  "stateChangingJobs": {
+    "game-live-draw": {
+      "property": "app.jobs.live-draw-enabled",
+      "enabled": false
+    },
+    "scheduled-session-start": {
+      "property": "app.jobs.scheduled-session-start-enabled",
+      "enabled": false
+    },
+    "policy-activation": {
+      "property": "app.jobs.policy-activation-enabled",
+      "enabled": false
+    },
+    "automatic-claim-sweep": {
+      "property": "app.jobs.automatic-claim-sweep-enabled",
+      "enabled": false
+    },
+    "overdue-win-report": {
+      "property": "app.jobs.unclaimed-win-report-enabled",
+      "enabled": false
+    },
+    "scheduled-reports": {
+      "property": "app.reporting.schedules-enabled",
+      "enabled": false
+    },
+    "payment-gateway-matching-recovery": {
+      "property": "app.payment-gateway.matching-recovery-enabled",
+      "enabled": false
+    },
+    "payment-gateway-financial-reconciliation": {
+      "property": "app.payment-gateway.financial-reconciliation-enabled",
+      "enabled": false
+    },
+    "payment-gateway-retention": {
+      "property": "app.payment-gateway.retention-enabled",
+      "enabled": false
+    },
+    "notification-dispatch": {
+      "property": "app.notifications.scheduled-dispatch-enabled",
+      "enabled": false
+    },
+    "game-reminders": {
+      "property": "app.notifications.game-reminders-enabled",
+      "enabled": false
+    }
+  },
+  "unexpectedEnabledJobs": [],
+  "financialPostingState": {
+    "scheduledJobsMayPostFunds": false,
+    "syntheticFinancialTestsEnabled": false,
+    "adjustmentSimulationEnabled": false,
+    "depositSimulationEnabled": false
+  },
+  "externalProviderState": {
+    "fcmEnabled": false,
+    "notificationExternalDeliveryEnabled": false,
+    "paymentProviderOutboundCalls": "not-configured"
+  },
+  "notificationDeliveryState": {
+    "scheduledDispatchEnabled": false,
+    "gameRemindersEnabled": false,
+    "externalDeliveryEnabled": false,
+    "fcmEnabled": false,
+    "emailProvider": "smtp",
+    "emailHost": "127.0.0.1",
+    "emailPort": 1025,
+    "emailAuthenticationEnabled": false,
+    "emailStartTlsEnabled": false,
+    "emailStartTlsRequired": false
+  },
+  "database": {
+    "schema": "bingo_qa_test",
+    "jdbcHost": "127.0.0.1",
+    "jdbcPort": 3306,
+    "flywayVersion": 172
+  },
+  "backend": {
+    "processId": 32628,
+    "processStartedAt": "2026-12-30T18:57:37.6331584Z",
+    "bindAddress": "127.0.0.1",
+    "url": "http://127.0.0.1:8080",
+    "sourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+    "sourceFingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7",
+    "artifactSha256": "F6C79905A1DB6050949104D448DEE6DAE9FBE98B504D932FB48C4097DFB6E5FF",
+    "sourceSha256": "8A15493F06B05F366B23553EC29E3F8F8AD8449B3396DFDB60D428964B440F4A"
+  }
+}

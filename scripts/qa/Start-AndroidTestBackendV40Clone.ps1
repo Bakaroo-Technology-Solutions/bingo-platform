@@ -210,6 +210,19 @@ $stderr = Join-Path $logRoot 'backend.stderr.log'
     $javaArgs = @(
     '-jar', "`"$($jar.FullName)`"", "--spring.config.additional-location=$resourceUri",
     '--spring.profiles.active=android-test', '--server.address=127.0.0.1', '--server.port=8080',
+        '--app.jobs.enabled=false', '--spring.task.scheduling.enabled=false',
+        '--app.jobs.live-draw-enabled=false', '--app.jobs.scheduled-session-start-enabled=false',
+        '--app.jobs.policy-activation-enabled=false', '--app.jobs.automatic-claim-sweep-enabled=false',
+        '--app.jobs.unclaimed-win-report-enabled=false', '--app.reporting.schedules-enabled=false',
+        '--app.payment-gateway.matching-recovery-enabled=false',
+        '--app.payment-gateway.financial-reconciliation-enabled=false',
+        '--app.payment-gateway.retention-enabled=false',
+        '--app.notifications.scheduled-dispatch-enabled=false', '--app.notifications.game-reminders-enabled=false',
+        '--app.notifications.external-delivery-enabled=false', '--app.notifications.fcm.enabled=false',
+        '--app.email.provider=smtp', '--spring.mail.host=127.0.0.1', '--spring.mail.port=1025',
+        '--spring.mail.properties.mail.smtp.auth=false',
+        '--spring.mail.properties.mail.smtp.starttls.enable=false',
+        '--spring.mail.properties.mail.smtp.starttls.required=false',
     "--app.qa.test-runtime-expected-database=$Database", '--app.qa.test-runtime-identity-reporting-enabled=true',
     '--app.qa.android-test-fixtures-bootstrap-enabled=false',
     '--app.wallet.deposit-simulation-enabled=false', '--app.wallet.adjustment-simulation-enabled=false',
@@ -230,6 +243,8 @@ try {
 }
 
 $verified = $false
+$runtimeJobSettings = $null
+$runtimeSettingsRejected = $false
 $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $process.Id + ' profiles=android-test database=' +
     [regex]::Escape($Database) + ' jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=40 '
 for ($attempt = 0; $attempt -lt 90; $attempt++) {
@@ -238,8 +253,29 @@ for ($attempt = 0; $attempt -lt 90; $attempt++) {
     $captured = @()
     if (Test-Path -LiteralPath $stdout) { $captured += Get-Content -LiteralPath $stdout -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $stderr) { $captured += Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue }
+    $jobSettingsLine = [string]($captured | Where-Object {
+        $_ -match 'QA_TEST_RUNTIME_JOB_SETTINGS \{.*\}$'
+    } | Select-Object -First 1)
+    $jobSettingsMatch = [regex]::Match($jobSettingsLine, 'QA_TEST_RUNTIME_JOB_SETTINGS (?<json>\{.*\})$')
+    if ($jobSettingsMatch.Success) {
+        try {
+            $runtimeJobSettings = $jobSettingsMatch.Groups['json'].Value | ConvertFrom-Json
+            $null = Assert-AndroidTestScheduledJobsDisabled -Settings $runtimeJobSettings `
+                -ExpectedDatabase $Database
+            if ([string]$runtimeJobSettings.sourceCommit -cne ([string]$commit).Trim() -or
+                [string]$runtimeJobSettings.artifactSha256 -cne $jarHash -or
+                [string]$runtimeJobSettings.sourceSha256 -cne $sourceFingerprint) {
+                throw 'Runtime scheduled-job evidence does not match the clone artifact identity.'
+            }
+        } catch {
+            $runtimeJobSettings = $null
+            $runtimeSettingsRejected = $true
+            break
+        }
+    }
     if (($captured -join "`n") -match $runtimePattern -and
-        ($captured -join "`n") -match 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled') {
+        ($captured -join "`n") -match 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled' -and
+        $null -ne $runtimeJobSettings) {
         try {
             $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/actuator/health' -TimeoutSec 3
             if ($health.status -eq 'UP') { $verified = $true; break }
@@ -248,7 +284,12 @@ for ($attempt = 0; $attempt -lt 90; $attempt++) {
 }
 if (-not $verified) {
     if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-    throw "Clone backend identity/health verification failed. Preserve logs at $logRoot; do not retry automatically."
+    $failureReason = if ($runtimeSettingsRejected) {
+        'Clone backend reported unsafe, malformed, or source-mismatched scheduler settings.'
+    } else {
+        'Clone backend identity/health verification failed.'
+    }
+    throw "$failureReason Preserve logs at $logRoot; do not retry automatically."
 }
 
 $status = [ordered]@{
@@ -268,6 +309,7 @@ $status = [ordered]@{
     artifactSha256 = $jarHash
     sourceSha256 = $sourceFingerprint
     sourceCommit = ([string]($commit | Select-Object -First 1)).Trim()
+    runtimeJobSettings = $runtimeJobSettings
 }
 $status | ConvertTo-Json | Set-Content -LiteralPath $identityFile -Encoding utf8
 Write-Host "Verified isolated V40 clone backend at http://127.0.0.1:8080; no migration was run."

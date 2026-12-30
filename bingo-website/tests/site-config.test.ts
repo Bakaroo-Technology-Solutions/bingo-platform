@@ -101,3 +101,16 @@ test("homepage phone preview uses a section heading and APK metadata docs match 
   assert.doesNotMatch(websiteReadme, /PUBLIC_ANDROID_APK_URL|PUBLIC_APP_VERSION|PUBLIC_ANDROID_APK_SIZE|PUBLIC_ANDROID_RELEASE_DATE|PUBLIC_ANDROID_APK_SHA256/);
   assert.match(websiteReadme, /no configuration variables for those fields are supported/i);
 });
+
+test("Download page labels platform links and app preview before their subsection headings", () => {
+  const download = readSource("../src/pages/download.astro");
+  const platformPanels = readSource("../src/components/PlatformPanels.astro");
+  const phonePreview = readSource("../src/components/PhonePreview.astro");
+
+  assert.match(
+    download,
+    /<section class="download-grid" aria-labelledby="download-section-heading">\s*<h2 id="download-section-heading" class="visually-hidden">Platform links and app preview<\/h2>[\s\S]*?<PlatformPanels \/>[\s\S]*?<PhonePreview variant="download" \/>/,
+  );
+  assert.match(platformPanels, /<h3>\{platform\.title\}<\/h3>/);
+  assert.match(phonePreview, /<h2 class="phone-preview__title">[\s\S]*?<h3 class="phone-preview__title">/);
+});

@@ -263,6 +263,55 @@ if ((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema 'bingo_qa_maven_v26_v40_
 }
 
 $freshStart = [DateTimeOffset]::UtcNow
+$freshRuntimeJobSettings = [pscustomobject]@{
+    activeProfile = 'android-test'
+    globalScheduledJobsEnabled = $false
+    appJobsEnabled = $false
+    springTaskSchedulingEnabled = $false
+    stateChangingJobs = [pscustomobject]@{
+        'game-live-draw' = $false
+        'scheduled-session-start' = $false
+        'policy-activation' = $false
+        'automatic-claim-sweep' = $false
+        'overdue-win-report' = $false
+        'scheduled-reports' = $false
+        'payment-gateway-matching-recovery' = $false
+        'payment-gateway-financial-reconciliation' = $false
+        'payment-gateway-retention' = $false
+        'notification-dispatch' = $false
+        'game-reminders' = $false
+    }
+    unexpectedEnabledJobs = @()
+    financialPostingState = [pscustomobject]@{
+        depositSimulationEnabled = $false
+        adjustmentSimulationEnabled = $false
+        syntheticFinancialTestsEnabled = $false
+        scheduledJobsMayPostFunds = $false
+    }
+    externalProviderState = [pscustomobject]@{
+        paymentProviderOutboundCalls = 'not-configured'
+        notificationExternalDeliveryEnabled = $false
+        fcmEnabled = $false
+    }
+    notificationDeliveryState = [pscustomobject]@{
+        scheduledDispatchEnabled = $false
+        gameRemindersEnabled = $false
+        externalDeliveryEnabled = $false
+        fcmEnabled = $false
+        emailProvider = 'smtp'
+        emailHost = '127.0.0.1'
+        emailPort = 1025
+        emailAuthenticationEnabled = $false
+        emailStartTlsEnabled = $false
+        emailStartTlsRequired = $false
+    }
+    database = 'bingo_qa_test'
+    jdbcHost = '127.0.0.1'
+    jdbcPort = 3306
+    sourceCommit = '0123456789abcdef0123456789abcdef01234567'
+    artifactSha256 = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'
+    sourceSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+}
 $freshIdentity = [pscustomobject]@{
     runId = 'QA_PLATFORM_20261229_120000'
     parentRunId = 'QA_PLATFORM_20261229_120000'
@@ -274,9 +323,10 @@ $freshIdentity = [pscustomobject]@{
     stdoutLogPath = 'C:\Temp\QA_PLATFORM_20261229_120000\backend.stdout.log'
     stderrLogPath = 'C:\Temp\QA_PLATFORM_20261229_120000\backend.stderr.log'
     flyway = '52'
+    runtimeJobSettings = $freshRuntimeJobSettings
 }
 $freshRuntimeLine = 'QA_TEST_RUNTIME_IDENTITY pid=20588 profiles=android-test database=bingo_qa_test jdbcHost=127.0.0.1 jdbcPort=3306 flyway=52 commit=0123456789abcdef0123456789abcdef01234567 artifactSha256=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 sourceSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
-$freshGuardsLine = 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
+$freshGuardsLine = 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
 $freshArgs = @{
     BackendIdentity = $freshIdentity
     ListenerProcessId = 20588
@@ -302,6 +352,16 @@ function Assert-StaleIdentityRejected([string]$Name, [scriptblock]$Action) {
     $rejected = $false
     try { & $Action | Out-Null } catch { $rejected = $true }
     if (-not $rejected) { throw "Stale or mismatched backend identity evidence was accepted: $Name." }
+}
+$unsafeRuntimeSettings = $freshRuntimeJobSettings.PSObject.Copy()
+$unsafeRuntimeSettings.stateChangingJobs = $freshRuntimeJobSettings.stateChangingJobs.PSObject.Copy()
+$unsafeRuntimeSettings.stateChangingJobs.'policy-activation' = $true
+$unsafeIdentity = $freshIdentity.PSObject.Copy()
+$unsafeIdentity.runtimeJobSettings = $unsafeRuntimeSettings
+$unsafeArgs = $freshArgs.Clone()
+$unsafeArgs.BackendIdentity = $unsafeIdentity
+Assert-StaleIdentityRejected 'enabled policy-activation job' {
+    Assert-AndroidTestBackendIdentityFreshness @unsafeArgs
 }
 $staleIdentity = $freshIdentity.PSObject.Copy()
 $staleIdentity.processStartedAt = $freshStart.AddMinutes(-1).ToString('o')

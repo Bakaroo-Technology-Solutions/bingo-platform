@@ -1,4 +1,7 @@
 spring:
+  task:
+    scheduling:
+      enabled: false
   datasource:
     url: ${BINGO_TEST_MYSQL_URL}
     username: ${BINGO_TEST_MYSQL_USERNAME}
@@ -29,12 +32,28 @@ spring:
             required: false
 
 app:
+  jobs:
+    enabled: false
+    live-draw-enabled: false
+    scheduled-session-start-enabled: false
+    policy-activation-enabled: false
+    automatic-claim-sweep-enabled: false
+    unclaimed-win-report-enabled: false
+  reporting:
+    schedules-enabled: false
+  payment-gateway:
+    matching-recovery-enabled: false
+    financial-reconciliation-enabled: false
+    retention-enabled: false
   qa:
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: false
     android-test-fixtures-bootstrap-enabled: false
+  email:
+    provider: smtp
   notifications:
     scheduled-dispatch-enabled: false
+    game-reminders-enabled: false
     external-delivery-enabled: false
     fcm:
       enabled: false

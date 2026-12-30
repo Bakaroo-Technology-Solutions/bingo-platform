@@ -1,6 +1,7 @@
 package com.bakaroo.bingo.backend.feature.audit.aspect;
 
 import com.bakaroo.bingo.backend.feature.auth.permission.StaffRoleTemplate;
+import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -20,6 +21,7 @@ import com.bakaroo.bingo.backend.feature.auth.permission.StaffRole;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import ch.qos.logback.classic.Logger;
@@ -101,6 +103,42 @@ class AuditLogAspectTest {
         when(signature.getMethod()).thenReturn(method);
         when(signature.getParameterNames()).thenReturn(new String[0]);
         when(joinPoint.proceed()).thenReturn(java.util.List.of());
+
+        aspect.recordMutations(joinPoint);
+
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void doesNotAuditExplicitlyExcludedScheduledPollers() throws Throwable {
+        ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+        MethodSignature signature = mock(MethodSignature.class);
+        Method method = MutationService.class.getMethod("activateDuePolicies", Instant.class);
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(joinPoint.getTarget()).thenReturn(new MutationService());
+        when(joinPoint.getArgs()).thenReturn(new Object[] { Instant.now() });
+        when(signature.getMethod()).thenReturn(method);
+        when(joinPoint.proceed()).thenReturn(null);
+
+        aspect.recordMutations(joinPoint);
+
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void doesNotAuditInMemoryAutomaticClaimHealthSnapshots() throws Throwable {
+        ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
+        MethodSignature signature = mock(MethodSignature.class);
+        Method method = ScheduledProcessHealthRegistry.class.getMethod(
+                "recordAutomaticClaimSweep", int.class, int.class, int.class, int.class,
+                long.class, Long.class, int.class, int.class, long.class, Instant.class, Instant.class);
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(joinPoint.getTarget()).thenReturn(new ScheduledProcessHealthRegistry());
+        when(joinPoint.getArgs()).thenReturn(new Object[] {
+                1, 1, 0, 0, 0L, 0L, 0, 0, 1L, Instant.now(), Instant.now()
+        });
+        when(signature.getMethod()).thenReturn(method);
+        when(joinPoint.proceed()).thenReturn(null);
 
         aspect.recordMutations(joinPoint);
 
@@ -248,6 +286,10 @@ class AuditLogAspectTest {
         }
 
         public void deleteSession(Long sessionId) {
+        }
+
+        @AuditLogExcluded
+        public void activateDuePolicies(Instant now) {
         }
 
         public ChangeResult adjustPlayerWallet(Long playerId) {

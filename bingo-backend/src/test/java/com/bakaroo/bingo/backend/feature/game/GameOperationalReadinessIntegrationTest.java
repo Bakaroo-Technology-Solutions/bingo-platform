@@ -795,7 +795,8 @@ class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
         BigDecimal balanceBefore = wallets.findByOwnerId(one.getId()).orElseThrow().getAvailableBalance();
 
         GameScheduledJobs restartedScheduler = new GameScheduledJobs(
-                games, liveDraws, gameDrawPolicyService, new ScheduledProcessHealthRegistry());
+                games, liveDraws, gameDrawPolicyService, new ScheduledProcessHealthRegistry(),
+                true, true, true, true, true);
         restartedScheduler.runAutomaticClaimSweep();
         assertEquals(1, claims.countBySessionId(session));
         assertEquals(WinClaimStatus.PENDING_REVIEW, claims.findById(playerClaim.id()).orElseThrow().getStatus());

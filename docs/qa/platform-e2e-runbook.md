@@ -106,13 +106,26 @@ any runner:
 
    It validates the fixed `127.0.0.1:3306/bingo_qa_test` target, authenticated
    identity/grants, Flyway version, source fingerprint, and `android-test`
-   settings. It serializes lifecycle operations, reuses only a fully verified
+   settings. Android-test disables both global scheduling switches and every
+   state-changing job by default; startup verifies the effective per-job
+   settings, local SMTP sink, financial controls, and source/artifact identity.
+   The single game-sweep loop has separate controls for live draws, scheduled
+   session starts, and policy activation. Do not enable a job for ordinary
+   functional QA. A specifically authorized isolated scheduler scenario must
+   set both global switches, name the exact parent run and isolated database,
+   and provide an allowlist equal to the enabled job set; missing or
+   contradictory settings fail closed.
+
+   The launcher serializes lifecycle operations, reuses only a fully verified
    backend for the same parent run, and refuses startup on a source/database
    migration mismatch. A different run's listener may be stopped only by
    passing its exact run ID as `-RestartOwnedRunId` after verifying the live
    PID, owner, executable, listener, profile, schema, artifact, logs, health,
-   and current functional database readiness. Never use a historical PID or
-   restart a listener whose identity cannot be verified.
+   and current functional database readiness. For a stop without replacement,
+   use `-StopOnly` with a fresh source-bound parent run and the exact
+   `-RestartOwnedRunId`; the launcher records stop-only evidence and exits
+   without building or starting another backend. Never use a historical PID
+   or restart a listener whose identity cannot be verified.
 
    Specialist attempts use separate attempt IDs under the parent run and must
    verify that same backend identity. They must not start, stop, or replace the

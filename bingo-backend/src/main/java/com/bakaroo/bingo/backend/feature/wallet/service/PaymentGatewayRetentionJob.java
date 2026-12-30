@@ -3,12 +3,18 @@ package com.bakaroo.bingo.backend.feature.wallet.service;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
+@ConditionalOnProperty(
+        name = { "app.jobs.enabled", "spring.task.scheduling.enabled",
+                "app.payment-gateway.retention-enabled" },
+        havingValue = "true",
+        matchIfMissing = true)
 public class PaymentGatewayRetentionJob {
     private final JdbcTemplate jdbc;
 

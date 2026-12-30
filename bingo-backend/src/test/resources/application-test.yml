@@ -1,4 +1,7 @@
 spring:
+  task:
+    scheduling:
+      enabled: false
   datasource:
     url: ${BINGO_MAVEN_MYSQL_URL:}
     username: ${BINGO_MAVEN_MYSQL_USERNAME:}
@@ -30,6 +33,10 @@ app:
   admin-account-email:
     activation-url: http://localhost:5173/activate-account
   payment-gateway:
+    # The integration test invokes this bean directly; global scheduling stays disabled.
+    matching-recovery-enabled: true
+    financial-reconciliation-enabled: false
+    retention-enabled: false
     # Keep the recovery bean callable by integration tests without racing the
     # persistent lease assertions with its background scheduler.
     matching-initial-delay: 86400000
@@ -40,10 +47,16 @@ app:
       retention-days: 30
   jobs:
     enabled: false
+    live-draw-enabled: false
+    scheduled-session-start-enabled: false
+    policy-activation-enabled: false
+    automatic-claim-sweep-enabled: false
+    unclaimed-win-report-enabled: false
   reporting:
     schedules-enabled: false
   notifications:
     scheduled-dispatch-enabled: false
+    game-reminders-enabled: false
     external-delivery-enabled: false
     fcm:
       enabled: false
