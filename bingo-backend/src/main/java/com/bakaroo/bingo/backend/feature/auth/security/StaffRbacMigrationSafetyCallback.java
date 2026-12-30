@@ -1574,6 +1574,12 @@ public final class StaffRbacMigrationSafetyCallback implements Callback {
     }
 
     private static boolean hasPendingBootstrapAdministrator(Connection connection) throws SQLException {
+        // The bootstrap evidence table is introduced by V164. Migration callbacks
+        // also run after V158, V160, and V162, so an absent table at those versions
+        // means there cannot yet be a pending bootstrap administrator.
+        if (!tableExists(connection, "staff_admin_initial_bootstrap")) {
+            return false;
+        }
         return count(connection, """
                 select count(distinct u.id)
                 from users u
