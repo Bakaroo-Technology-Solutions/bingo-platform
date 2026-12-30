@@ -267,7 +267,7 @@ $report = [ordered]@{
     comparedAt = (Get-Date).ToString('o')
 }
 
-$outputDirectory = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\api-qa"
+$outputDirectory = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\backend\$AttemptId"
 $outputPath = Join-Path $outputDirectory "openapi-drift-$AttemptId.json"
 if (Test-Path -LiteralPath $outputPath) { throw 'Refusing to overwrite an existing OpenAPI comparison report.' }
 $null = New-Item -ItemType Directory -Path $outputDirectory -Force

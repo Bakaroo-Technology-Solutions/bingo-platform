@@ -16,7 +16,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $envFile = Join-Path $backendRoot '.env.test'
 $testResources = Join-Path $backendRoot 'src\test\resources'
-$evidenceRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
+$evidenceRoot = Join-Path $repoRoot 'test-results\qa-runs'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 Import-Module $policyModule -Force
 Import-Module (Join-Path $PSScriptRoot 'LocalAndroidTestDatabaseBootstrap.psm1') -Force

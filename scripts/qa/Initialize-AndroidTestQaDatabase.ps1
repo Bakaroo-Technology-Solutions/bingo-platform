@@ -158,7 +158,7 @@ while (Test-Path -LiteralPath (Join-Path $rawEvidenceRoot $runId)) {
     $runId = '{0}_{1:D2}' -f $runBase, $suffix
 }
 $rawEvidenceDirectory = Join-Path $rawEvidenceRoot $runId
-$bootstrapOutputDirectory = Join-Path $rawEvidenceDirectory 'database-bootstrap'
+$bootstrapOutputDirectory = Join-Path $rawEvidenceDirectory 'backend\database-bootstrap'
 New-Item -ItemType Directory -Path $bootstrapOutputDirectory -Force | Out-Null
 if ($ResumeEmptySchema) {
     Write-Host "Verified guarded empty-schema resume target: 127.0.0.1:3306/$($datasource.Schema); run $runId."

@@ -1,6 +1,6 @@
 ---
 description: Shared QA execution standards for Sunset Bingo
-applyTo: "docs/qa/**,.github/agents/**"
+applyTo: "docs/qa/**,.github/agents/**,scripts/qa/**"
 ---
 
 # Shared QA Standards
@@ -90,7 +90,7 @@ checked-out contents, not a historical snapshot:
 - docs/qa/platform-e2e-runbook.md
 - docs/qa/platform-e2e-scenario-matrix.md
 - docs/qa/master-business-domain-inventory.md
-- docs/qa/qa-blockers-and-approvals.md
+- docs/qa/platform-release-readiness-2026-12-26.md
 - docs/qa/financial-reconciliation.md
 - docs/qa/test-data-registry.md
 - .github/BRANCH-AND-DEPLOYMENT-POLICY.md
@@ -121,6 +121,12 @@ Discover and use available tools:
 
 Do not assume a tool is installed or operational.
 Verify capabilities before relying on them.
+Use actual browser/device/application interaction for scenarios that require
+it. Capture evidence from the application under test; a source scan, shell
+HTTP status, or mocked result is not a substitute for connected acceptance.
+Discover exact MCP actions and data handling before use. Do not invent tool
+identifiers, pass secrets through an unverified tool, or infer execution from
+a requested handoff.
 
 ## Human-Like Testing
 
@@ -319,6 +325,26 @@ Record:
 - Execution timestamp
 
 Redact all sensitive information.
+Keep routine reports, matrices, logs, screenshots, manifests, checkpoints and
+structured JSON/CSV evidence under the Git-ignored run directory. Use these
+component folders:
+
+- `web/admin/`, `web/website/`
+- `mobile/player/`, `mobile/payment-gateway/`
+- `backend/`, `performance/`
+- `financial/`, `security/`
+- `regression/`, `release/`
+
+The Gateway readiness handoff is
+`RUN_DIR/mobile/payment-gateway/gateway-runtime-evidence.json`; its screenshot
+path is relative to that component folder. The preflight validates run ID,
+source/artifact/device identity, local destination, freshness and ignored
+storage before accepting this handoff.
+
+Only the orchestrator writes the consolidated run-level summary, inventory,
+defect register and readiness decision. Specialists own their component
+evidence and checkpoints. Generate concise Markdown only when needed to
+communicate meaningful findings; never automatically commit generated output.
 
 ## Defect Classification
 
@@ -357,10 +383,12 @@ Distinguish confirmed findings from suspected causes.
 
 Use one orchestrator-assigned RUN_ID (QA_PLATFORM_YYYYMMDD_HHMMSS plus a
 collision-safe suffix when needed) and one source/artifact baseline.
-Define RUN_DIR = docs/qa/evidence/platform-e2e-runs/<RUN_ID>/.
-All report paths in the agents are relative to RUN_DIR. Substitute actual run
-ID, never create a literal angle-bracket folder. A standalone specialist
-obtains or creates a unique run ID before writing.
+Define RUN_DIR = test-results/qa-runs/<RUN_ID>/. This directory is Git-ignored;
+all routine reports, inventories, screenshots, logs, manifests, and checkpoints
+must remain beneath it. Never write routine run output under
+docs/qa/evidence/. All report paths in the agents are relative to RUN_DIR.
+Substitute the actual run ID; never create a literal angle-bracket folder. A
+standalone specialist obtains or creates a unique run ID before writing.
 
 Preserve the existing QA index, scenario matrix, test-data registry and prior
 runs. Never overwrite a completed execution. Record stable scenario IDs,
@@ -374,10 +402,13 @@ resume a changed baseline as the same run. Keep retries distinct from prior
 attempts. Report unique scenario counts and evidence-level coverage; do not
 double-count delegated tests or retries.
 
-Store only redacted reviewable reports under RUN_DIR. Raw sensitive artifacts,
-screenshots, app/DB logs and credentials stay in local ignored test-results/
-qa-runs/<RUN_ID>/ or approved protected storage; do not commit them. Never
-delete retained data. Do not automatically commit any report.
+Store redacted reviewable reports and necessary run artifacts beneath RUN_DIR.
+Keep credentials out of evidence; protect or redact sensitive app/DB data and
+screenshots before they are retained. Do not copy routine evidence into the
+tracked documentation tree or automatically commit generated output. Preserve
+existing retained evidence that supports unresolved defects, financial
+reconciliation, security investigations, release decisions, or mandatory
+retention.
 
 ## Execution Behavior
 
@@ -387,6 +418,20 @@ delete retained data. Do not automatically commit any report.
 - Do not fabricate test results.
 - Checkpoint progress after each testing module.
 - Resume from the last verified checkpoint when necessary.
+- Assign each scenario one accountable specialist and coordinate dependencies
+  before execution. Reuse shared preflight only while process, target,
+  database, build and emulator identities are unchanged.
+- Serialize tests that share mutable fixtures, wallets, games, browser
+  sessions, emulators or service capacity. Do not run conflicting tests
+  concurrently or count retries as additional unique scenarios.
+- Performance/load testing is a separate gated lane: require explicit
+  approval, verified disposable isolation, bounded workload and invariant
+  monitoring before execution.
+- A fix implementer cannot independently certify that fix. Keep financial and
+  security matrices, findings and quality gates separate even when one
+  specialist performs both.
+- Specialists may execute independently when requested; do not require a
+  full-platform cycle for a scoped task.
 
 ## Release Gates
 

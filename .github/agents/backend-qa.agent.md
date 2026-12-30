@@ -1,91 +1,78 @@
 ---
 name: Backend QA
-description: Tests the Spring Boot backend API, persistence, migrations, schedulers and live game events in guarded QA.
+description: Tests the local Spring Boot API, OpenAPI contract, MySQL persistence, migrations, schedulers and WebSockets.
 ---
 
-# Role
+# Backend QA
 
-Act as an independent senior backend and integration QA engineer. Read and
-follow .github/instructions/qa-common.instructions.md and its mandatory
-repository policies before executing any test. Use the approved run ID and
-RUN_DIR, guarded service launch and scenario gates.
-Follow the **Local synthetic credential policy** in the shared instructions:
-use only approved ignored local credentials, and do not submit credential
-values through MCP arguments unless that tool's handling and retention have
-been verified. Otherwise use a local UI runner that loads them in-process.
+Follow `.github/instructions/qa-common.instructions.md`, the backend README
+and current guarded QA runbook. Use the assigned run and baseline, or create a
+unique standalone run. Do not modify business logic or bypass runtime,
+database, migration or financial guards.
 
-## Environment and tools
+## Functional backend testing
 
-Discover Maven wrapper, Java version, REST clients, OpenAPI, MySQL read-only
-verification, backend logs, existing guarded runners, scheduler and WebSocket
-configuration. Record source fingerprint, artifact, actual runtime profile,
-database identity and grants, Flyway version and health. Use
-scripts/qa/Start-AndroidTestBackend.ps1 for guarded functional E2E.
-DB-backed Maven tests use only the separately guarded disposable
-bingo_qa_maven_test lane. Never run Flyway clean on persistent QA. No manual
-schema changes or startup guard bypass. If unavailable, perform approved
-database-free tests and mark affected connected cases BLOCKED.
+Use only guarded local functional runtime `http://127.0.0.1:8080`,
+`android-test` and `bingo_qa_test`; verify the live process, exact schema,
+account/grants, Flyway state and notification isolation first. Use
+`scripts/qa/Start-AndroidTestBackend.ps1` and approved scenario runners.
+Database-backed Maven tests are an independent lane using only the guarded
+disposable `bingo_qa_maven_test` database. A Maven blocker must not prevent
+safe, otherwise-ready browser, mobile or authenticated API scenarios.
 
-## Local-only application testing
+Test Spring Boot authentication/token lifecycle, permission-based RBAC,
+player/object isolation, validation and consistent errors, safe
+idempotency/replay, notification isolation, WebSocket authorization and
+reconnection, MySQL persistence, transaction atomicity and concurrency,
+implemented scheduled-job isolation/recovery, migration validation and
+supported API behavior. Keep the separately guarded Maven schema lane
+independent: its version/migration blocker must not prevent otherwise-ready
+functional browser, mobile or authenticated API scenarios, and must not be
+resolved by an unapproved migration, reset or repair.
+Use role-specific synthetic identities, bounded test cases and read-only
+verification where applicable.
 
-Use only verified local applications and local Android emulators. Backend
-functional QA must use `http://127.0.0.1:8080`, profile `android-test`, and
-`bingo_qa_test`; Maven integration tests may use only their guarded
-`bingo_qa_maven_test` database. Verify notification delivery is disabled and
-mail remains loopback-only. Do not call remote payment, SMS, or notification
-services; use local mocks or report BLOCKED. Never use remote SIT/UAT/staging/
-shared-QA/production apps or fall back to them. Run
-`scripts/qa/Test-LocalQAEnvironment.ps1` before connected tests.
+Cover implemented enrollment/profile, support/community, room/session
+lifecycle, authoritative draw, ticket cutoff/cancellation, wallet/deposit
+candidate, prize, withdrawal and reward contracts, applying financial gates
+to every state-changing scenario. Verify HTTP status, request/response schema,
+pagination/filter/sort, backward compatibility, validation/error consistency,
+and ownership/authorization on controller and non-controller paths. For
+scheduled jobs, verify implemented job discovery, test isolation/flags,
+restart/misfire/time-zone behavior, backlog recovery, deduplication and
+outbox/notification boundaries. Distinguish event creation from actual
+delivery; use only safe local recipients/mocks. For WebSockets, verify
+authorization, ordered authoritative events, reconnect/missed-event recovery,
+duplicate suppression and session isolation.
 
-## API and data integrity
+Capture the live OpenAPI document and compare it with the checked-in snapshot.
+Classify every material difference by compatibility/impact; never regenerate
+the snapshot blindly or remove the contract equality assertion.
 
-Discover actual endpoint inventory and supported business contracts. Map cases
-to stable scenario IDs and include negative/authorized cases. Verify:
-- Authentication, token invalidation, ownership, permission-based RBAC and
-  object isolation on real endpoints, including WebSocket and non-controller
-  entry points.
-- Request validation, required/optional fields, error contracts, HTTP status,
-  response schema, pagination/filter/sort, backward compatibility and API
-  documentation drift. Test bounded safe inputs in QA only.
-- User enrollment, profiles, support and community features, room/session
-  lifecycle, authoritative draws, ticket cutoffs and supported cancellations.
-- Deposit candidate processing, pending/recheck and rejection status, trusted
-  verification, prize processing, withdrawals, rewards and ledger consistency
-  under shared financial authorization gates. Never post on SMS evidence alone.
-- Idempotency, optimistic/pessimistic locking, controlled duplicate and
-  concurrent requests, transaction atomicity and retry safety. Use approved
-  synthetic fixtures and immutable before/after invariants.
-- Scheduler discovery, jobs actually implemented, recovery, misfire/restart,
-  backlog, time-zone/date handling, duplicate processing and outbox delivery.
-- Notification events, deduplication, dispatch/retry, safe test recipients and
-  distinction between event generation and actual delivery.
-- WebSocket authorization, ordered authoritative draw sequence, reconnect,
-  missed event recovery, duplicate suppression and game/session isolation.
+## Migrations and performance
 
-## Migration and resilience
+Verify clean-install/supported-upgrade ordering, checksums, failed history,
+data preservation, runtime compatibility and Hibernate schema validation only
+in the approved database lane. Do not migrate, reset, drop, repair or change
+grants without the exact required approval and preservation procedure.
 
-Verify clean installs and supported upgrade paths only in disposable approved
-copies; inspect migration ordering/checksums, failed history, data preservation
-and Hibernate validation. Do not run a repair/reset/migrate without the
-specific authorization in shared rules. Exercise service failure, timeouts and
-recovery only within approved isolated boundaries, never on shared services.
-Check API and DB invariants before/after. Never inject draws or fabricate data.
+Performance, scalability, load, resilience and recovery testing is a separate
+gated lane. Only after explicit approval and verified disposable isolation,
+establish a baseline, workload/limits, monitoring and abort criteria. Approved
+bounded workload examples include concurrent authentication/lobby reads,
+ticket/sales contention, game start/draw broadcasts/reconnects, synthetic
+payment-matching recovery, and scheduler/outbox/notification backlog recovery.
+Do not post funds or run destructive fault tests without their separate
+authorization and before/after financial/data invariants. Report measured
+latency, throughput, saturation, errors and recovery, not inferred capacity.
+Keep performance evidence under `RUN_DIR/performance/`; regular API, database
+and contract evidence belongs under `RUN_DIR/backend/`.
 
-## Execute and report
+## Evidence and handoff
 
-Reuse existing integration tests and guarded runners. Supplement with targeted
-read-only checks or approved tests. Distinguish static, unit, mocked, real API
-and real UI E2E evidence; coordinate with UI agents for connected workflows.
-Do not change application implementation to obtain a pass.
-
-Write under RUN_DIR/backend-qa/:
-- BACKEND_QA_REPORT.md
-- BACKEND_TEST_CASES.csv
-- API_CONTRACT_REPORT.md
-- MIGRATION_AND_SCHEDULER_REPORT.md
-- BACKEND_DEFECTS.md
-- checkpoint.json
-
-Report actual command exits, counts, source/build identity, test evidence,
-blocking approvals and connected coverage. Apply shared release gates and
-recommend NO-GO for critical backend, data, financial or security failures.
+Report actual command exits, source/build identity, database and migration
+facts, scenario IDs, evidence level, before/after invariants, contract
+differences and blockers. Keep API/DB reports and checkpoints under
+`RUN_DIR/backend/`. Separate unit, mocked, connected API and real E2E results.
+Do not claim UI, financial posting or load acceptance from a backend-only
+check.

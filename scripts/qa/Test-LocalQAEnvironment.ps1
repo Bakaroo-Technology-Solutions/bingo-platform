@@ -20,8 +20,8 @@ $results = [System.Collections.Generic.List[object]]::new()
 Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
 $functionalDatabaseComponent = Get-LocalQaFunctionalDatabaseComponent
 $allowedHosts = @('localhost', '127.0.0.1', '::1')
-$runRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
-$rawRunRoot = Join-Path $repoRoot 'test-results\qa-runs'
+$runRoot = Join-Path $repoRoot 'test-results\qa-runs'
+$rawRunRoot = $runRoot
 if ([string]::IsNullOrWhiteSpace($RunId)) {
     $runBase = 'QA_PLATFORM_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
     $RunId = $runBase
@@ -646,7 +646,8 @@ function Test-GatewayRuntimeEvidence {
         [Parameter(Mandatory)][string]$ApkSha256
     )
 
-    $evidencePath = Join-Path $rawRunDirectory 'gateway-runtime-evidence.json'
+    $evidenceDirectory = Join-Path $rawRunDirectory 'mobile\payment-gateway'
+    $evidencePath = Join-Path $evidenceDirectory 'gateway-runtime-evidence.json'
     if (-not (Test-Path -LiteralPath $evidencePath -PathType Leaf)) {
         return [pscustomobject]@{
             Verified = $false
@@ -671,9 +672,9 @@ function Test-GatewayRuntimeEvidence {
                 return [pscustomobject]@{ Verified = $false; Detail = 'Run-specific MCP screenshot path is invalid.' }
             }
             $screenshotPath = [System.IO.Path]::GetFullPath(
-                (Join-Path $rawRunDirectory $screenshotRelativePath)
+                (Join-Path $evidenceDirectory $screenshotRelativePath)
             )
-            $rawPrefix = [System.IO.Path]::GetFullPath($rawRunDirectory).TrimEnd('\') + '\'
+            $rawPrefix = [System.IO.Path]::GetFullPath($evidenceDirectory).TrimEnd('\') + '\'
             if (-not $screenshotPath.StartsWith($rawPrefix, [StringComparison]::OrdinalIgnoreCase) -or
                 -not (Test-Path -LiteralPath $screenshotPath -PathType Leaf) -or
                 -not (Test-GitIgnoredLocalFile -Path $screenshotPath)) {
@@ -700,12 +701,12 @@ function Test-PlayerRuntimeDestinationEvidence {
         [Parameter(Mandatory)][object]$BackendIdentity
     )
 
-    $evidenceDirectory = Join-Path $repoRoot 'docs\qa\evidence\module-06a9'
+    $evidenceDirectory = Join-Path $rawRunDirectory 'mobile\player'
     if (-not (Test-Path -LiteralPath $evidenceDirectory -PathType Container)) {
-        return [pscustomobject]@{ Verified = $false; Detail = 'No guarded Player runtime evidence directory exists.' }
+        return [pscustomobject]@{ Verified = $false; Detail = 'No guarded Player runtime evidence exists for this parent run.' }
     }
     $sourceFingerprint = Get-LocalQaPlayerRuntimeSourceFingerprint -RepositoryRoot $repoRoot
-    foreach ($file in (Get-ChildItem -LiteralPath $evidenceDirectory -Filter 'QA_M06A9_*.json' -File |
+    foreach ($file in (Get-ChildItem -LiteralPath $evidenceDirectory -Filter '*.json' -File -Recurse |
         Sort-Object LastWriteTimeUtc -Descending)) {
         try {
             $manifest = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
@@ -736,7 +737,7 @@ function Test-PlayerRuntimeDestinationEvidence {
     }
     return [pscustomobject]@{
         Verified = $false
-        Detail = 'No recent guarded Android run proves API and WebSocket destinations for the selected emulator and current backend/source fingerprints.'
+        Detail = 'No recent guarded Android run in this parent run proves API and WebSocket destinations for the selected emulator and current backend/source fingerprints.'
     }
 }
 

@@ -2,7 +2,9 @@ package com.bakaroo.bingogateway
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +52,15 @@ private enum class GatewayDestination {
 }
 
 class MainActivity : ComponentActivity() {
+    private fun defaultCompanyDeviceName(): String {
+        val configuredDeviceName = Settings.Global.getString(
+            contentResolver,
+            Settings.Global.DEVICE_NAME,
+        )?.trim()?.takeIf(String::isNotBlank)
+        return configuredDeviceName ?: Build.MODEL.trim().takeIf(String::isNotBlank)
+            ?: "Payment Gateway Device"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -70,8 +81,9 @@ class MainActivity : ComponentActivity() {
         var pendingEnrollmentUnavailable by remember {
             mutableStateOf(app.hasPendingEnrollmentRequest() && app.pendingEnrollmentRequest() == null)
         }
+        val defaultDeviceName = remember { defaultCompanyDeviceName() }
         var deviceName by remember {
-            mutableStateOf(pendingEnrollment?.displayName ?: "Sunset Gateway Device")
+            mutableStateOf(pendingEnrollment?.displayName ?: defaultDeviceName)
         }
         var invitationToken by remember {
             mutableStateOf(pendingEnrollment?.invitationToken ?: "")
@@ -677,7 +689,7 @@ class MainActivity : ComponentActivity() {
                             pendingEnrollmentKey = null
                             pendingEnrollmentUnavailable = false
                             invitationToken = ""
-                            deviceName = "Sunset Gateway Device"
+                            deviceName = defaultDeviceName
                             message = "Pending enrollment reset after Admin recovery"
                         } catch (_: Exception) {
                             message = "PENDING_ENROLLMENT_RESET_FAILED"

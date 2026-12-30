@@ -107,7 +107,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
     }
     $processStartedAt = $process.StartTime.ToUniversalTime()
 
-    $evidenceRoot = Join-Path $RepositoryRoot 'docs\qa\evidence\platform-e2e-runs'
+    $evidenceRoot = Join-Path $RepositoryRoot 'test-results\qa-runs'
     if ([string]::IsNullOrWhiteSpace($EvidencePath)) {
         $evidenceFiles = @(
             Get-ChildItem -LiteralPath $evidenceRoot -Filter 'backend-identity.json' -File -Recurse -ErrorAction SilentlyContinue

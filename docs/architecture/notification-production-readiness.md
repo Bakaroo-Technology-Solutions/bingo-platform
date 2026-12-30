@@ -21,7 +21,6 @@ The reviewed working tree includes central in-app notification storage and the t
 
 Flyway migrations `V88` through `V97` add the notification schema and subsequent template, event-default, scheduler, device-session, and player-preference changes. Existing implementation notes and operator guidance are in:
 
-- `player-notification-system.md`
 - `player-notification-implementation.md`
 - `game-notification-events.md`
 - `wallet-notification-events.md`
@@ -81,6 +80,4 @@ Do not deploy or merge to release/main based on this review. No production deplo
 
 The route smoke generated visual artifacts for the Admin Notification Center:
 
-- [Overview](../../bingo-admin/test-results/design-system-routes-all-A-8253b-t-touching-application-data-chromium/notifications-overview.png)
-- [History](../../bingo-admin/test-results/design-system-routes-all-A-8253b-t-touching-application-data-chromium/notifications-history.png)
-- [Templates](../../bingo-admin/test-results/design-system-routes-all-A-8253b-t-touching-application-data-chromium/notifications-templates.png)
+- Screenshot paths recorded by the run but not retained in the current checkout: `bingo-admin/test-results/design-system-routes-all-A-8253b-t-touching-application-data-chromium/notifications-overview.png`, `notifications-history.png`, and `notifications-templates.png`.

@@ -80,7 +80,9 @@ or release certification.
 - Production funding, deposits, wallet adjustments, transfers, ticket sales,
   rewards, prizes, external payments, and payout require
   documented Finance/accounting, Product, Security, and Operations approvals
-  appropriate to that flow. See [current blockers](qa-blockers-and-approvals.md).
+  appropriate to that flow. See the latest run-bound
+  [blocker register](evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/blocker-register.md)
+  and the [QA index](README.md) for later targeted retests.
 
 ## Required reconciliation before release
 

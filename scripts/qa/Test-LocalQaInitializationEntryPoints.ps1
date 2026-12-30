@@ -337,7 +337,7 @@ try {
             foreach ($kind in $required) {
                 Assert-Child ($mockState.Calls -contains $kind) "Bootstrap production callback did not reach its mocked dependency: $kind"
             }
-            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'
+            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'
             $stdout = Microsoft.PowerShell.Management\Get-Content -LiteralPath $stdoutPath -Raw
             Assert-Child ($stdout -match 'QA_MIGRATION_STDOUT') 'Migration stdout was not collected.'
             Assert-Child ($stdout -match '\[REDACTED\]') 'Migration output did not redact the synthetic application password.'
@@ -362,7 +362,7 @@ try {
             }
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-admin-grants')) 'Resume unnecessarily required global CREATE privilege.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Resume attempted to create the existing schema.'
-            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'
+            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'
             $stdout = Microsoft.PowerShell.Management\Get-Content -LiteralPath $stdoutPath -Raw
             Assert-Child ($stdout -match 'QA_MIGRATION_STDOUT') 'Resume migration stdout was not collected.'
             Assert-Child ($stdout -match '\[REDACTED\]') 'Resume migration output did not redact the synthetic application password.'
@@ -378,7 +378,7 @@ try {
             Assert-Child ($mockState.Calls -contains 'bootstrap-object-inventory') 'Resume did not inspect schema objects before refusal.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Refused resume attempted to create a schema.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-application-runtime-identity')) 'Refused resume reached application migration validation.'
-            Assert-Child (-not (Test-Path -LiteralPath (Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'))) 'Refused resume started Flyway.'
+            Assert-Child (-not (Test-Path -LiteralPath (Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'))) 'Refused resume started Flyway.'
             Write-Output 'PASS unexpected-object resume refusal clean-process production entry point'
         }
         'account-create' {

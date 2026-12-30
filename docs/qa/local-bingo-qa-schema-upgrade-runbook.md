@@ -1,4 +1,15 @@
-# Local Bingo QA schema upgrade and recovery runbook (V22 → V40)
+# Historical local Bingo QA schema rehearsal (V22 → V40; superseded)
+
+> **Do not execute this as a current migration procedure.** This document
+> records a 2026-11-13 proposal and approval limited to a V22→V40 isolated
+> clone rehearsal. Current source migrations have advanced beyond V40; the
+> latest retained preflight identified the separate Maven schema at V18 while
+> source required V172. That mismatch remains an independent blocker. The old
+> approval does not authorize migration, repair, reset, or deletion of any
+> current schema. Any future schema write requires fresh, target-specific
+> approval and a reviewed preservation procedure. For current functional QA
+> boundaries, use the [guarded E2E runbook](platform-e2e-runbook.md) and
+> [run-bound blocker register](evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/blocker-register.md).
 
 **Review status (2026-11-13): not authorized or executed.** This replaces the former V23-only procedure. The original guide was insufficient for this checkout; all V23-only commands are retired. This document is the single maintained procedure for the local functional QA schema. No backup, restore, schema creation, grant change, or migration has been run as part of this review.
 

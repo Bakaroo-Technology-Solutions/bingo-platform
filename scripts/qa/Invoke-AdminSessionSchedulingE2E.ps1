@@ -14,7 +14,8 @@ foreach ($name in @(
     'BINGO_QA_READONLY_MYSQL_PASSWORD', 'MYSQL_PWD',
     'VITE_API_BASE_URL', 'BINGO_E2E_BACKEND_URL', 'BINGO_E2E_ADMIN_URL',
     'BINGO_E2E_RUN_ID', 'BINGO_E2E_PARENT_RUN_ID',
-    'BINGO_E2E_MANIFEST_PATH', 'BINGO_E2E_RAW_EVIDENCE_BASE_PATH'
+    'BINGO_E2E_MANIFEST_PATH', 'BINGO_E2E_RAW_EVIDENCE_BASE_PATH',
+    'BINGO_QA_RUN_DIR'
 )) {
     $script:runnerSensitiveEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
@@ -37,8 +38,8 @@ Import-Module (Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1') -Force
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $adminRoot = Join-Path $repoRoot 'bingo-admin'
 $envFile = Join-Path $backendRoot '.env.test'
-$evidenceDir = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\admin-qa"
-$tempLogDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\admin-qa\$AttemptId"
+$evidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\web\admin\$AttemptId"
+$tempLogDir = Join-Path $evidenceDir 'raw'
 $runId = 'QA_M06A5_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
 $manifestPath = Join-Path $evidenceDir "$AttemptId.json"
 $beforePath = Join-Path $tempLogDir "$runId-database-before.json"
@@ -260,6 +261,7 @@ $env:BINGO_E2E_RUN_ID = $runId
 $env:BINGO_E2E_PARENT_RUN_ID = $ParentRunId
 $env:BINGO_E2E_MANIFEST_PATH = $manifestPath
 $env:BINGO_E2E_RAW_EVIDENCE_BASE_PATH = Join-Path $tempLogDir $runId
+$env:BINGO_QA_RUN_DIR = $evidenceDir
 
 # Do not pass Admin credentials to the Vite server process.
 Remove-Item Env:\BINGO_E2E_ADMIN_EMAIL, Env:\BINGO_E2E_ADMIN_PASSWORD -ErrorAction SilentlyContinue

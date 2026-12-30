@@ -6,8 +6,15 @@ database connection, application test, destructive command, or financial
 operation was performed for this inventory. “Implemented” describes source
 functionality, not production readiness or current test certification.
 
+The evidence levels and run labels below are frozen historical inventory
+results. Many underlying run outputs have since been removed from the active
+tree; do not treat these counts as current certification or assume every
+referenced output is still present. Previously committed artifacts remain
+recoverable through Git history.
+
 Use the [current E2E scenario matrix](platform-e2e-scenario-matrix.md) and
-[current blockers](qa-blockers-and-approvals.md) for execution readiness.
+[current run-bound blockers](evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/blocker-register.md)
+and the [QA index](README.md) for later targeted retests and execution readiness.
 
 ## Dashboard
 
@@ -20,8 +27,8 @@ Use the [current E2E scenario matrix](platform-e2e-scenario-matrix.md) and
 | Not found | **1** | D22 standalone refund/reversal workflow. |
 | Unit-test evidence (L2 or higher) | **33** | Sum of L2–L5 levels in the matrix. |
 | Real MySQL integration evidence (L3+) | **27** | Domains with a documented passing real-MySQL result; mocks do not count. |
-| Android E2E evidence | **14** | At least one domain-relevant real emulator run in retained QA evidence; partial journeys still count. |
-| Admin Chromium E2E evidence | **14** | At least one domain-relevant real Chromium journey in retained QA evidence; not inferred from component tests. |
+| Android E2E evidence | **14** | Historical snapshot records at least one domain-relevant real emulator run; partial journeys still count. |
+| Admin Chromium E2E evidence | **14** | Historical snapshot records at least one domain-relevant real Chromium journey; not inferred from component tests. |
 | Complete cross-system E2E with reconciliation (L5) | **8** | D01, D07, D08, D09, D16, D24, D27, D37. These are scoped journeys, not production readiness. |
 | Domains with explicitly blocked critical scenarios | **14** | D04, D05, D06, D09, D13, D15, D16, D18, D19, D20, D21, D24, D26, D31. |
 | No automated test evidence (L0/L1) | **6** | D20, D21, D22, D34, D35, D39. Static source/workflow inspection is not an automated test. |
@@ -35,8 +42,8 @@ Abbreviations: `BE` = backend; `P` = player Flutter; `UI` = Admin React; `DB` = 
 
 | ID / domain | Implementation / purpose | Backend API, service, persistence and migration | Client, config and authorization | Tests, QA evidence, implementation gaps |
 | --- | --- | --- | --- | --- |
-| D01 Player registration and authentication | **IMPLEMENTED** for supported signup/login/session flows. | `AuthController` `/api/v1/auth/{register,login,me}`; `AuthService`, `JwtService`; `users`. V1, V8, V12, V14. | P `features/auth/presentation/auth_screen.dart`, `auth_gate.dart`; `PLAYER` registration/login; JWT; login throttle. | `AuthSecurityIntegrationTest`, throttle tests; `module-03a`, `03b`, `03e`. L5 scoped account journeys. Local logout is client-only; no token revocation endpoint. |
-| D02 Player profile | **PARTIAL**: view/refresh is implemented; edits are an open product gap. | `MeController` `/api/v1/me`; admin player status/activity APIs; `User`; V1, V8. | P `features/profile/presentation/profile_screen.dart`; principal-bound self access; Admin `PlayerDetailPage`. | Profile unit/integration and Android 03C/03E; `module-03c`, `03e`. Editable profile flows not implemented; local logout does not revoke copied JWTs. |
+| D01 Player registration and authentication | **IMPLEMENTED** for supported registration, login, replacement, and logout flows. | `AuthController`, `AuthService`, `JwtService`; player identity/session state in `users`. | P `features/auth/presentation/auth_screen.dart`, `auth_gate.dart`; `PLAYER` registration/login; JWT; login throttle. Server logout invalidates the current Player session/token version. | `AuthSecurityIntegrationTest`, throttle and concurrency tests; historical module 03A/03B/03E evidence. Current controls are in [authentication review](../security/authentication-review.md). |
+| D02 Player profile | **IMPLEMENTED** for principal-bound profile, preference, and Player-only PIN operations; available fields remain API-validated. | `MeController` `/api/v1/me`, `/api/v1/me/profile`, `/api/v1/me/preferences`, `/api/v1/me/pin`; admin player status/activity APIs; `User`. | P `features/profile/presentation/profile_screen.dart`; self-profile/preferences support `ROLE_PLAYER` or `STAFF_IDENTITY`, always bound to the authenticated principal; Admin `PlayerDetailPage`. | Profile and `AuthSecurityIntegrationTest` role-boundary coverage; historical module 03C/03E evidence. See [authentication review](../security/authentication-review.md). |
 | D03 Player wallet and balance | **PARTIAL**: balances, history, initialization and transaction types exist; finance remains guarded. | `WalletController` `/api/v1/wallet/{balance,transactions}`; `WalletService`; `wallets`, `wallet_transactions`. V2, V9. | P `features/wallet/presentation/wallet_screen.dart`; `PLAYER`; `app.wallet.*` flags false by default. Admin player detail exposes balance/history. | `WalletIntegrationTest`; `module-02d`, `03d`, `03e`. Positive persistent credit policy and broad Android financial E2E remain blocked. |
 | D04 Signup rewards and promotions | **IMPLEMENTED**: enabled positive policies grant promotional wallet balance once during new player registration; grants and ledger entries are recorded. | `AdminSignupRewardController`, `SignupRewardService`; `signup_reward_policies`, `signup_reward_grants`, `wallets`, `wallet_transactions`. V10. | P registration/profile/wallet; Admin `WalletPoliciesPage`; `PLAYER` registration, `ADMIN` policy management; start and optional end dates are constrained to the future. | `SignupRewardPostingIntegrationTest`, `WalletIntegrationTest`; `module-03d`, `03e`. |
 | D05 Player-to-player wallet transfers | **PARTIAL**: recipient lookup, transfer controls and ledger behavior exist; persistent detail/policy fixtures are incomplete. | `WalletController` `/transfers/{recipient,}`; `WalletTransferService`; `wallet_transfers`, `wallet_transfer_policies`, `wallet_transactions`, `idempotency_records`. V7, V10. | P wallet API exists but no first-class transfer screen; Admin `WalletTransfersPage`, `WalletPoliciesPage`; PLAYER sends, ADMIN policy/read. | `WalletIntegrationTest`; `module-02h`, `02i`. Transfer details/persistent safe fixture and product limits/zero semantics remain open. |
@@ -79,7 +86,9 @@ Abbreviations: `BE` = backend; `P` = player Flutter; `UI` = Admin React; `DB` = 
 - Financial flags default off. Synthetic positive posting needs explicit isolated Maven opt-in. Prize settlement always fails closed. No claim/domain behavior authorizes production financial posting.
 - `.env.test`, `.env.qa` and Maven secrets are local ignored configuration; existing evidence intentionally redacts values. A prior local test credential exposure and rotation/provisioning blockers are recorded in the 04C-5A/5B reports; never copy values into tracked evidence.
 
-See [blockers and approvals](qa-blockers-and-approvals.md) for current conditions. No source functionality or historical evidence was changed by this inventory.
+See the [current run-bound blocker register](evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/blocker-register.md)
+and [QA index](README.md) for dated status and later targeted retests. No
+source functionality or historical evidence was changed by this inventory.
 
 
 ## Historical E2E evidence map
@@ -91,7 +100,7 @@ Totals reconcile to 39 domain rows: L5 8, L4 12, L3 7, L2 6, L1 5, L0 1. Automat
 | ID | Journey / entry → backend → DB → result | Security, failure and retry concerns | Highest evidence / latest source | Android | Admin Chromium | Full reconciliation |
 | --- | --- | --- | --- |:---:|:---:|:---:|
 | D01 | Register/login → auth API → user/status/roles → secure session/profile. | Invalid/duplicate credentials, role escalation, throttling, suspension, stale JWT and local logout/restart. | **L5** — 03A/03B/03E account journey, DB read-only reconciliation. | Y | Y | Y |
-| D02 | Player opens/refreshes own profile → `/api/v1/me` → `users` → profile view. | Cross-player IDs ignored; non-Player roles denied; stale roles/status; edits have no supported workflow. | **L4** — Android 03C/03E; `module-03e` records 403/401 cases and DB checks. | Y | — | — |
+| D02 | Player/staff opens the caller's profile → `/api/v1/me` → `users` → profile/preferences. | Cross-principal IDs are not accepted; only `ROLE_PLAYER` or `STAFF_IDENTITY` may use these routes; status and token-version checks still apply. | **L4** — historical Android 03C/03E evidence; current role boundary is covered by `AuthSecurityIntegrationTest`. | Y | — | — |
 | D03 | Player opens balance/history → wallet API/service → wallet/transaction rows → balance/history. | Principal ownership, currency/rounding, race-safe wallet writes, rollback and no accidental credit. | **L3** — wallet and financial integrations, `module-02d`/`03e`; no fresh run in 05A. | — | — | — |
 | D04 | Registration → reward policy evaluation → grant/wallet → zero/disabled reward UI. | Positive persistent reward/journal blocked; opt-in only isolated test; idempotent one-grant behavior. | **L4** — 03D/03E Android registration and read-only DB checks; positive posting remains blocked. | Y | — | — |
 | D05 | Sender lookup → transfer request/policy/idempotency → paired wallet transactions/transfer → Admin history. | Limits, same-owner/recipient, overspend concurrency, duplicate key, detail authorization and rollback. | **L4** — 02H Admin Chromium list/search and isolated MySQL detail/unit coverage; persistent detail not run. | — | Y | — |
@@ -128,6 +137,6 @@ Totals reconcile to 39 domain rows: L5 8, L4 12, L3 7, L2 6, L1 5, L0 1. Automat
 - **BLOCKED** means a named approval, policy, environment or safe fixture is missing. **NOT RUN** means it was not executed; **N/A** means the scenario does not apply to the identified implementation.
 - L5 examples are explicitly scoped. They do not close Module 02, 04B, 04C or 04D globally, and they do not imply live financial settlement.
 - Current execution status is in the [scenario matrix](platform-e2e-scenario-matrix.md)
-and [blockers register](qa-blockers-and-approvals.md). The historical module
+and [run-bound blocker register](evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/blocker-register.md). The historical module
 summaries have been consolidated; retained run evidence remains under
 `docs/qa/evidence/`.

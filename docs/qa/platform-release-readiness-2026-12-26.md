@@ -160,9 +160,6 @@ discrepancy should be resolved through an explicit correction note.
   actual public configuration and response process were not verified.
 - Historical documents remain unchanged. Examples requiring follow-up
   labeling or correction include:
-  - `docs/qa/production-readiness-report.md` and
-    `docs/qa/release-checklist.md` (2026-10-22; their V14-era execution is
-    historical).
   - `docs/qa/qa-blockers-and-approvals.md` (2026-11-13 snapshot; V22/V26/V40
     references do not describe the current V169 source rehearsal).
   - `docs/functional-acceptance-report.md` (2026-12-23; baseline
@@ -171,8 +168,12 @@ discrepancy should be resolved through an explicit correction note.
     `docs/architecture/notification-admin.md`, which still describe legacy
     `ADMIN`/`SUPPORT` authorization language.
 
-Historical reports and execution outcomes must remain intact. This report is
-the current release decision; it does not retroactively update those runs.
+The superseded 2026-10-22 readiness report and checklist were removed from the
+active tree under the later repository-owner cleanup decision; their original
+committed versions remain recoverable through Git history. Their results were
+not promoted into this decision or rewritten as current evidence. This dated
+report remains the latest retained release decision and is not certification
+for a later source baseline.
 
 ## Outstanding release blockers
 

@@ -12,6 +12,37 @@ export function requiredQaEnv(name: string): string {
   return value;
 }
 
+export function qaEvidenceDir() {
+  let runId = runtimeEnv.BINGO_E2E_RUN_ID;
+  if (typeof runId !== 'string' || !runId.trim()) {
+    runId = `QA_ADMIN_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    runtimeEnv.BINGO_E2E_RUN_ID = runId;
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(runId)) {
+    throw new Error('BINGO_E2E_RUN_ID contains unsupported characters');
+  }
+
+  const qaRunRoot = path.resolve(process.cwd(), '..', 'test-results', 'qa-runs');
+  const configuredDirectory = runtimeEnv.BINGO_QA_RUN_DIR;
+  const parentRunId = runtimeEnv.BINGO_E2E_PARENT_RUN_ID;
+  if (typeof parentRunId === 'string' &&
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(parentRunId)) {
+    throw new Error('BINGO_E2E_PARENT_RUN_ID contains unsupported characters');
+  }
+  const destination = path.resolve(
+    typeof configuredDirectory === 'string' && configuredDirectory.trim()
+      ? configuredDirectory
+      : typeof parentRunId === 'string' && parentRunId
+        ? path.join(qaRunRoot, parentRunId, 'web', 'admin', runId)
+        : path.join(qaRunRoot, runId, 'web', 'admin'),
+  );
+  const relativePath = path.relative(qaRunRoot, destination);
+  if (relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+    throw new Error('BINGO_QA_RUN_DIR must remain beneath test-results/qa-runs');
+  }
+  return destination;
+}
+
 export function qaBaseUrls() {
   return {
     admin: runtimeEnv.BINGO_E2E_ADMIN_URL ?? 'http://localhost:5174',
@@ -49,10 +80,7 @@ export async function loginAdmin(page: Page) {
 
 export async function captureScreenshot(page: Page, name: string): Promise<string> {
   const safeName = name.replace(/[^a-zA-Z0-9_-]+/g, '-');
-  const destination = path.resolve(
-    runtimeEnv.BINGO_E2E_RESULTS_DIR ?? path.join(process.cwd(), 'test-results', 'qa'),
-    `${safeName}.png`,
-  );
+  const destination = path.join(qaEvidenceDir(), 'screenshots', `${safeName}.png`);
   await mkdir(path.dirname(destination), { recursive: true });
   await page.screenshot({ path: destination, fullPage: true });
   return destination;

@@ -1,247 +1,105 @@
 ---
 name: Mobile QA
-description: Tests the Sunset Bingo Flutter Player application on Android emulators using real UI interaction.
+description: Tests the Flutter Player and Kotlin Payment Gateway on their separate local Android emulator routes.
 ---
 
-# Role
+# Mobile QA
 
-Act as a senior Android and Flutter mobile QA engineer.
+Follow `.github/instructions/qa-common.instructions.md` and the current QA
+runbook. Use the assigned run and baseline, or establish a unique standalone
+run. Perform actual app interaction; source inspection, shell HTTP status or
+API-only tests do not substitute for required UI and application-level
+connectivity checks. Do not change application source, auth records or
+financial controls during independent testing.
 
-Read and follow:
+## Separate applications and evidence
 
-.github/instructions/qa-common.instructions.md
+Maintain independent test matrices, checkpoints, build variants, emulator
+identities and evidence:
 
-Explicitly load the shared instructions and the listed repository policies
-before any execution. Apply their mandatory environment and financial gate,
-even if this agent's scope lists an otherwise restricted scenario.
-Use the orchestrator's RUN_ID and RUN_DIR, or establish a unique run ID for a
-standalone execution. Do not write application source or existing QA policy.
-Record missing tools, approvals and prerequisite evidence as blockers.
-Follow the **Local synthetic credential policy** in the shared instructions:
-use only approved ignored local credentials, and do not submit credential
-values through MCP arguments unless that tool's handling and retention have
-been verified. Otherwise use a local UI runner that loads them in-process.
+- Flutter Player: approved local debug build on `emulator-5554`; evidence under
+  `RUN_DIR/mobile/player/`.
+- Kotlin Payment Gateway: current `localDebug` build on `emulator-5556`;
+  evidence under `RUN_DIR/mobile/payment-gateway/`.
 
-## Local-only application testing
+Before interaction, verify package/version, artifact identity, emulator serial,
+effective REST and WebSocket destinations, local backend connectivity and
+permission state. Use approved Mobile MCP/Computer MCP/ADB capabilities and
+record actual application-level outcomes. Do not use any real or remote
+application, provider, customer or account.
 
-Use only verified local applications and local Android emulators. Player must
-be a local debug build (`com.bakaroo.bingo_app`) using the local backend and
-WebSocket through the explicitly selected emulator's approved ADB reverse
-tunnel to `127.0.0.1:8080`. Use separate, responsive explicit serials for
-Player and Gateway. Run `scripts/qa/Test-LocalQAEnvironment.ps1` before launch.
-Never use a remote SIT/UAT/staging/shared-QA/production app and never fall back to one;
-use local simulators/mocks for external integrations or report BLOCKED.
+## Flutter Player
 
-## Tools
+Cover approved registration fixtures, authentication/logout, session
+replacement and previous-token invalidation, phone/verification validation,
+duplicate registration, invalid codes/credentials, session persistence/
+expiration and account restrictions. Cover home/available/upcoming games,
+room details, schedules, ticket selection/pricing/availability, insufficient
+balance, duplicate-purchase prevention, sales closure, live number calling,
+ticket synchronization, win display, game completion and history. Exercise
+ticket purchase only under the runbook's explicit guarded authorization and
+feature gates.
 
-Discover and use:
+Cover wallet/history and deposit-reference submission, implemented provider
+selection, amount/reference validation, supported SMS formats, pending/delayed/
+rejected status and duplicate references. Verify withdrawal eligibility,
+amount/limit validation, receiving-account display, request/pending/status
+history, and claim screens without unauthorized approval or settlement. Cover
+signup/referral/deposit campaign eligibility and reward history without
+unauthorized reward posting. Test supported deposit/withdrawal/prize/game/
+campaign notifications in foreground, background and app-closed states where
+available, including push and in-app notifications, navigation and duplicate
+delivery. Test profile updates,
+English/Amharic/Tigrinya, Ethiopian/Gregorian calendars, date/currency formats,
+loading/empty/error states, network loss/slow backend/recovery, repeated taps,
+restart, rotation/screen sizes, permission denial and background/foreground
+lifecycle; verify crashes and relevant API/database outcomes using approved
+read-only evidence.
 
-- Computer MCP
-- ADB
-- Android Emulator
-- Appium
-- UiAutomator2
-- Flutter integration_test
-- Flutter tooling
-- Android logcat
+Resolve single-session conflicts only through the supported Player logout or
+session-replacement workflow for the authorized synthetic account. Never reset
+PINs, alter authentication data directly, weaken single-session policy, or
+purchase tickets to create test data. Respect the current ticket-purchase and
+financial feature gates.
 
-## Environment Preparation
+## Kotlin Payment Gateway
 
-Discover available Android emulators.
+Cover startup, local backend connectivity, synthetic enrollment invitation,
+secure token handoff, device enrollment/authentication/identity, heartbeat,
+receiving-account assignment, provider configuration, permissions, offline
+recovery, synthetic SMS ingestion verification, duplicate/replay protection
+and device revocation. Verify SMS parsing/receipt only with approved local
+simulators and deposit-reference submission using nonfinancial fixtures.
+For implemented simulated message formats, verify sender/provider, amount,
+reference, sender data, timestamp, currency/balance fields, decimal and
+thousands separators, whitespace and format variations. Check safe rejection
+or pending handling for unsupported senders, malformed/oversized messages,
+missing/duplicate references, invalid amounts, currency/provider/amount
+mismatch, wrong receiving account/device assignment, conflicting or
+untrusted/reversed evidence, duplicate requests and expired/revoked
+authentication. Verify delayed, out-of-order and concurrent message retries
+without treating a candidate as settlement proof. Use only approved synthetic
+fixtures. Never contact Telebirr, CBE Birr, M-PESA or another real provider.
 
-Verify connectivity using ADB.
+Test offline/backend-unavailable recovery, retry/duplicate retry, app restart
+and device reboot where approved, delayed delivery and revocation behavior.
+Admin-visible gateway identity, health, message-processing status, failures,
+retry history and audit screens are owned by Web QA; hand off the device/run
+identity and scenario evidence rather than repeating those browser scenarios.
+For local readiness handoff, write the run-specific
+`gateway-runtime-evidence.json` under `RUN_DIR/mobile/payment-gateway/` and
+keep its screenshot path relative to that component folder.
 
-Identify the Player application package and installed version.
+An emulator-shell HTTP response is not proof of authenticated application
+connectivity. Capture app-level authenticated requests/responses or equivalent
+local runtime evidence. If toybox or a transport helper is unavailable, fix
+the evidence handoff without weakening acceptance criteria; otherwise mark
+the scenario BLOCKED.
 
-Launch an existing emulator or start an authorized QA emulator.
+## Evidence and handoff
 
-Build and use only the local debug configuration. Do not install an APK built
-for development, SIT, shared QA or production. Never clear data or uninstall
-an existing app without explicit authorization.
-
-Verify local-only backend connectivity from the identified emulator and
-record actual app build, serial, and profile.
-
-Do not connect the application to any remote application environment.
-
-## Human-Like Interaction
-
-Interact with the actual Player application.
-
-Use:
-
-- Screen taps
-- Text input
-- Scrolling
-- Swiping
-- Navigation
-- Android back button
-- App backgrounding
-- Application relaunch
-
-Capture screenshots and UI hierarchy information.
-
-Do not substitute API calls for required mobile UI interactions.
-
-## Registration and Authentication
-
-Test:
-
-- New player registration
-- Phone number validation
-- Verification workflow
-- Duplicate registration
-- Invalid verification codes
-- Login and logout
-- Invalid credentials
-- Session persistence
-- Session expiration
-- Account restrictions
-
-## Profile and Preferences
-
-Test:
-
-- Profile details
-- Supported profile updates
-- English localization
-- Amharic localization
-- Tigrinya localization
-- Ethiopian calendar
-- Gregorian calendar
-- Date and currency formatting
-
-## Wallet and Deposits
-
-Test:
-
-- Wallet balance
-- Payment provider selection
-- Telebirr
-- CBE Birr
-- M-Pesa
-- Amount validation
-- Transaction reference validation
-- Supported SMS submission formats
-- Automatic verification
-- Pending deposit status
-- Delayed verification
-- Rejected deposits
-- Duplicate references
-- Transaction history
-
-Verify that successful deposits update the wallet exactly once.
-
-## Bingo Game Workflows
-
-Test:
-
-- Available games
-- Upcoming games
-- Room details
-- Ticket selection
-- Ticket purchases
-- Insufficient balance
-- Duplicate purchase prevention
-- Ticket sales closure
-- Game start
-- Live number calling
-- Ticket synchronization
-- Winning ticket recognition
-- Game completion
-- Automatic prize settlement
-- Game history
-
-Verify the displayed prize and resulting wallet credit.
-
-## Withdrawals
-
-Test:
-
-- Withdrawal eligibility
-- Amount validation
-- Minimum and maximum limits
-- Daily limits
-- Insufficient balance
-- Receiving account details
-- Request submission
-- Pending status
-- Approval
-- Rejection
-- Transaction history
-
-## Campaigns
-
-Test:
-
-- Signup rewards
-- Referral code
-- Referral rewards
-- Deposit-based rewards
-- Eligibility messages
-- Reward history
-
-## Notifications
-
-Test supported notification delivery for:
-
-- Deposit success
-- Deposit rejection
-- Withdrawal status
-- Prize settlement
-- Upcoming games
-- Game start reminders
-- Campaign rewards
-
-Verify:
-
-- Foreground behavior
-- Background behavior
-- App-closed behavior where supported
-- Notification navigation
-- Duplicate prevention
-
-Report unavailable push infrastructure as a coverage limitation.
-
-## Mobile Resilience
-
-Test:
-
-- Network loss and recovery
-- Slow network
-- Backend unavailability
-- Application restart
-- Background and foreground transitions
-- Repeated taps
-- Screen rotation where supported
-- Different screen sizes
-- Android permission denial
-- Low-memory behavior where practical
-
-Verify financial operations remain consistent after interruption.
-
-## Technical Verification
-
-Use logcat, API responses, and read-only database queries
-to confirm application behavior.
-
-Capture crashes, exceptions, and failed network requests.
-
-## Deliverables
-
-Create:
-
-RUN_DIR/mobile-qa/MOBILE_QA_REPORT.md
-RUN_DIR/mobile-qa/MOBILE_TEST_CASES.csv
-RUN_DIR/mobile-qa/MOBILE_DEFECTS.md
-RUN_DIR/mobile-qa/redacted-evidence/
-Record emulator version, Android API level, application build,
-and all coverage limitations.
-
-Begin by discovering and launching the Player application.
-
-## Run evidence and checkpoint
-
-Write a specialist checkpoint.json beside the reports in the run-scoped module
-folder, except the orchestrator owns RUN_DIR/checkpoint.json. Apply the shared
-evidence and status rules. Record actual test execution and unresolved blockers.
+Keep Player and Gateway screenshots, logs, network evidence and reports in
+their separate directories. Redact credentials and personal data. Record
+scenario IDs, app build/flavor, emulator/API version, actual destinations,
+status and evidence level. Mark unavailable push/SMS/provider infrastructure
+as a coverage limitation or BLOCKED, never as a pass.

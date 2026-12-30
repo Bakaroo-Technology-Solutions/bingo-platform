@@ -46,4 +46,4 @@ The Player App's local winning alerts and live draw sound events remain unchange
 
 Unit coverage exercises safe template rendering for game events in all supported languages. MySQL integration coverage asserts purchase deduplication, manual and automatic claims, validation failure, concurrent approval, expiry, cancellation refunds, owner-specific event creation, and rollback atomicity. The MySQL integration suite requires the guarded isolated test database `bingo_qa_maven_test`.
 
-The current clean backend build compiled production and test sources. Notification renderer, scheduler policy, claim-security, device-token, delivery-worker, preference, realtime publisher, and Admin notification unit suites passed. MySQL integration tests could not initialize because `BINGO_MAVEN_MYSQL_URL` is unset. See the [production-readiness report](./notification-production-readiness.md) for test totals and limitations.
+The latest retained component results and MySQL limitations are in the [2026-12-26 notification production-readiness report](./notification-production-readiness-2026-12-26.md). That dated report is not current-source certification.

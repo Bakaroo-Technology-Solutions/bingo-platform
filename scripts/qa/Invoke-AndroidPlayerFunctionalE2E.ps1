@@ -16,8 +16,8 @@ if ($identity.Name -match 'CodexSandboxOffline') {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $envPath = Join-Path $repoRoot 'bingo-backend\.env.test'
-$evidenceDir = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\player-qa"
-$rawEvidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\player-qa\$AttemptId"
+$evidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\mobile\player\$AttemptId"
+$rawEvidenceDir = Join-Path $evidenceDir 'raw'
 $appRoot = Join-Path $repoRoot 'bingo-player'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'

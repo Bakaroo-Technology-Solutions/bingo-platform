@@ -97,6 +97,34 @@ for cards, called numbers, ownership, claims, and persisted session state.
 See the [backend API/WebSocket guide](../bingo-backend/README.md) and
 [community-feature rules](../docs/community-features.md).
 
+## Financial request safety
+
+Financial mutations retain their idempotency key when the result is unknown.
+The app must recover or retry the same logical request with that key rather
+than create a second request; do not add automatic retries or discard pending
+request state after a timeout. If secure restoration fails, block a new
+submission until the pending request can be recovered.
+
+## Primary navigation
+
+The Player has Home, Games, Wallet, and Profile destinations, each with a
+retained navigation stack. On layouts at least 840 logical pixels wide and
+480 pixels high, the shell uses a side rail; narrower layouts use a bottom
+navigation bar. Navigation is hidden while an active game is open. Selecting
+another destination preserves its prior route; reselecting the current
+destination returns it to its root. System back closes a nested screen first
+and then returns to Home from another destination. The focused regression
+coverage is in [player_navigation_test.dart](test/player_navigation_test.dart).
+
+## Responsive and accessible UI
+
+Preserve system text scaling and reduced-motion behavior. Narrow and short
+viewports must remain scrollable without clipping actions or validation
+messages. Widget coverage includes small phones, large text, landscape and
+tablet layouts, but rendered previews are not physical-device acceptance.
+Before release, verify keyboard and screen-reader navigation on supported
+devices in addition to the automated layout tests.
+
 ## Functional E2E
 
 Use the [guarded real E2E runbook](../docs/qa/platform-e2e-runbook.md) and

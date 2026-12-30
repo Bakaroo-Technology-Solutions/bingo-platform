@@ -63,9 +63,9 @@ The 70/30 example does not change this matrix or the current game economics. Do 
 
 ## Claim and Prize Constraints
 
-- Preserve the current player-submitted, server-validated claim workflow; do not generate or submit player claims automatically.
+- The backend automatically discovers eligible winning tickets and persists claims through the automatic claim sweep; players do not submit winning claims. Claim discovery is not approval, settlement, or wallet credit.
 - Failed server validation is not evidence of an amount payable and must not create a prize liability.
-- Eligible claim approval creates the prize entitlement and the current application credits its wallet in the same service transaction. The ledger records the expense/payable and payable-to-wallet stages atomically with that existing operation.
+- Claim approval is a separate permission-controlled action. When the persisted prize-credit control allows it, entitlement creation, wallet/ledger posting, and the claim decision commit atomically. The scheduled claim sweep does not approve claims or credit wallets. See the [win-liability workflow](./engineering/win-liability-workflow.md) for the current permission mapping and the unresolved Support-approval policy discrepancy.
 - A valid rejected claim or explicit expired-win disposition can remain in `PRIZE_SUSPENSE` until an explicit, audited final decision.
 - A suspense balance must not be silently released or converted to platform revenue. Finance must approve the final-disposition account and permissions.
 

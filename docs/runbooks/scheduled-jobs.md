@@ -1,25 +1,54 @@
 # Backend scheduled game jobs
 
-Recurring game maintenance runs in `bingo-backend` through Spring `@Scheduled` methods. The backend owns the game services, database transactions, and live WebSocket events used by these jobs. No separate batch service, Quartz scheduler, or Spring Batch runtime is required.
+Recurring game maintenance runs in `bingo-backend` through three Spring
+`@Scheduled` methods in `GameScheduledJobs`. The backend owns the game
+services, database transactions, and live WebSocket events used by these jobs.
+Automatic claim evaluation has its own scheduler so it does not extend the
+live-draw sweep. No separate batch service, Quartz scheduler, or Spring Batch
+runtime is required.
 
-| Job | Default delay | Work |
-|---|---:|---|
-| Live draw sweep | 1 second | Starts due scheduled sessions, advances due draws, and submits eligible automatic win claims. |
-| Overdue win report | 5 minutes | Logs counts of overdue unclaimed wins and stuck closed sessions. It does not change claims, wallets, or payouts. |
+| Job | Default interval | Work |
+|---|---|---|
+| Live draw and lifecycle sweep | 1-second fixed delay; initial delay 0 | Activates due draw policies, starts due scheduled sessions, and advances due draws. Each operation has its own feature flag. |
+| Automatic win-claim sweep | 1-second fixed delay; initial delay 1 second | Evaluates eligible wins and creates missing claims on the dedicated `automaticClaimTaskScheduler`. It does not approve claims, settle prizes, or credit wallets. |
+| Overdue win report | 5-minute fixed delay; initial delay 0 | Reads and reports counts of overdue unclaimed wins and stuck closed sessions. It does not change claims, wallets, or payouts. |
 
 ## Execution evidence and operational limits
 
-Both jobs are Spring fixed-delay methods in `GameScheduledJobs`, enabled by `app.jobs.enabled` (default `true`). Fixed delay is measured after a prior invocation completes; initial delay defaults to zero. Each application instance can schedule its own invocation. The jobs do not persist run IDs, start/end timestamps, durations, outcomes, retries, missed-run markers, or configuration history. Their logs are not a queryable reporting source.
+All three methods require the global scheduling configuration
+`app.jobs.enabled=true` and `spring.task.scheduling.enabled=true`. Both
+properties default to `true` when absent in ordinary configuration. The
+live-draw sweep uses `app.jobs.live-draw-enabled`,
+`app.jobs.scheduled-session-start-enabled`, and
+`app.jobs.policy-activation-enabled`; the automatic claim sweep uses
+`app.jobs.automatic-claim-sweep-enabled`; the read-only report uses
+`app.jobs.unclaimed-win-report-enabled`. These feature flags also default to
+enabled when absent. In `android-test`, both global controls and every
+state-changing game flag are explicitly false. The
+`AndroidTestScheduledJobSafetyGuard` fails startup for contradictory or
+unexpectedly enabled state-changing jobs; only a separately authorized,
+run-scoped isolated scheduler scenario can enable an exact allowlist. See the
+[guarded QA runbook](../qa/platform-e2e-runbook.md).
+
+Fixed delay is measured after a prior invocation completes. Each application
+instance can schedule its own invocation. The scheduled-process health registry
+records in-memory start/completion/failure and operation counts, but it resets
+on backend restart; it is not durable execution history.
 
 | Method | Execution path | Concurrency/error/retry evidence |
 |---|---|---|
-| `runLiveDrawSweep` | `BingoGameService.startDueScheduledSessions`, `GameLiveDrawService.advanceDueDraws`, `BingoGameService.submitAutomaticWinClaimsForSweep` | Database transactions/locks and operation idempotency protect underlying game changes. The method has no explicit retry loop or durable failure record. Exceptions are not caught in the method; Spring's scheduler handles/logs the failed invocation. A later fixed-delay run may revisit due work according to the business services' persisted state. |
-| `reportOverdueUnclaimedWins` | `BingoGameService.countOverdueUnclaimedWinsForSweep` | Read-only counts are logged. No durable outcome/duration/retry record or historical snapshot exists. Exceptions are not caught in the method. |
+| `runLiveDrawSweep` | `GameDrawPolicyService.activateDuePolicies`, `BingoGameService.startDueScheduledSessions`, and `GameLiveDrawService.advanceDueDraws`, each gated by its corresponding feature flag | Existing service transactions, session locks/version checks, and draw uniqueness protect state changes. A failure is recorded in the health registry and rethrown; a later fixed-delay run revisits due work from persisted state. |
+| `runAutomaticClaimSweep` | `BingoGameService.processAutomaticWinClaimsForSweep` on `automaticClaimTaskScheduler` | Claim processing has its own bounded evaluation/recovery path. Its health result records evaluated sessions/tickets, created claims, and failed evaluations. It creates claims only; approval and any wallet credit remain separately controlled. |
+| `reportOverdueUnclaimedWins` | `BingoGameService.countOverdueUnclaimedWinsForSweep` | Read-only counts are recorded in the volatile health snapshot and logged. No historical report table is created by this method. |
 
-No execution-history, failed-run, duration, or missed-run report can be produced from current tables. Current logs support operations investigation only; they do not satisfy an auditable history report. No scheduler instrumentation/schema change is included because durable retention, instance identity, operational ownership, and required alerting semantics are not defined in the approved catalog.
+Intervals can be overridden with the matching `APP_JOBS_*` environment
+variables, in milliseconds. The source property names and defaults are
+maintained with `GameScheduledJobs`; do not infer that the claim sweep is part
+of the live-draw interval. The schedules run wherever the backend runs. The
+former `bingo-batch.service` and any legacy batch metadata are separate
+deployment concerns; do not start a second game runner or alter batch tables
+to enable these backend-owned jobs.
 
-Intervals can be overridden with `APP_JOBS_LIVE_DRAW_SWEEP_DELAY` and `APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY`, in milliseconds. Initial delays default to zero and can be changed with `APP_JOBS_LIVE_DRAW_SWEEP_INITIAL_DELAY` and `APP_JOBS_UNCLAIMED_WIN_REPORT_INITIAL_DELAY`. Set `APP_JOBS_ENABLED=false` to disable both jobs. Test and performance-test profiles disable them automatically.
-
-The schedules run wherever the backend runs. Existing game service row locks and transaction rules protect state changes. The report is read-only. Only the production backend deployment disables the former `bingo-batch.service` before starting backend-local jobs. Existing batch metadata tables are left untouched; this migration does not drop database tables. No second service, token pair, or Admin job control is involved.
-
-If a candidate fails without advancing Flyway, rollback stops it and restores the previous backend before restoring the former runner’s saved active/enabled state. Test deployments leave the production runner untouched.
+The current scheduled-process inventory, including notification, reporting,
+and Payment Gateway tasks, is maintained in
+[docs/scheduled-processes.md](../scheduled-processes.md).
