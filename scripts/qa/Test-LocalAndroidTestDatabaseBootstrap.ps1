@@ -17,8 +17,8 @@ $validHistory = @(
     "152.1`t1`t300`t3`tSQL"
 )
 $validApplicationGrants = @(
-    "GRANT USAGE ON *.* TO 'bingo_qa_test_runner'@'127.0.0.1'",
-    "GRANT ALL PRIVILEGES ON ``bingo_qa_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
+    'GRANT USAGE ON *.* TO `bingo_qa_test_runner`@`127.0.0.1`',
+    'GRANT ALL PRIVILEGES ON `bingo\_qa\_test`.* TO `bingo_qa_test_runner`@`127.0.0.1`'
 )
 $beforeSchemas = @(
     "bingo`tutf8mb4`tutf8mb4_0900_ai_ci",
@@ -97,10 +97,15 @@ if ((Get-AndroidTestBootstrapCreateSql) -cne
 }
 Assert-AndroidTestBootstrapApplicationGrants -Grants $validApplicationGrants `
     -Username 'bingo_qa_test_runner' -HostName '127.0.0.1'
+Assert-AndroidTestBootstrapApplicationGrants -Grants @(
+    "GRANT USAGE ON *.* TO 'bingo_qa_test_runner'@'127.0.0.1'",
+    "GRANT ALL PRIVILEGES ON ``bingo\_qa\_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
+) -Username 'bingo_qa_test_runner' -HostName '127.0.0.1'
 foreach ($unsafeGrantSet in @(
     @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON *.* TO 'bingo_qa_test_runner'@'127.0.0.1'"),
-    @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON `bingo_qa`.* TO 'bingo_qa_test_runner'@'127.0.0.1'"),
-    @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON `bingo_qa_test`.* TO 'bingo_qa_test_runner'@'127.0.0.1' WITH GRANT OPTION"),
+    @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON ``bingo\_qa``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"),
+    @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON ``bingo_qa_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"),
+    @($validApplicationGrants[0], "GRANT ALL PRIVILEGES ON ``bingo\_qa\_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1' WITH GRANT OPTION"),
     @($validApplicationGrants[0], "GRANT 'qa_admin'@'localhost' TO 'bingo_qa_test_runner'@'127.0.0.1'")
 )) {
     Assert-Throws {

@@ -15,6 +15,7 @@ $testResources = Join-Path $backendRoot 'src\test\resources'
 $evidenceRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 Import-Module $policyModule -Force
+Import-Module (Join-Path $PSScriptRoot 'LocalAndroidTestDatabaseBootstrap.psm1') -Force
 
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 if ($identity.Name -match 'CodexSandboxOffline') {
@@ -151,12 +152,12 @@ try {
     if ($mysqlUser -cne 'root') {
         $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
         if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
-        foreach ($grant in $grants) {
-            $normalized = $grant.Replace('`', '').ToUpperInvariant()
-            if ($normalized -match '^GRANT USAGE ON \*\.\*') { continue }
-            if ($normalized -match ' ON BINGO_QA_TEST\.\* ' -and $normalized -notmatch 'GRANT OPTION') { continue }
-            throw 'Refusing startup: non-root database account has a global or cross-schema grant.'
+        $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
+        if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
+            throw 'Refusing startup: authenticated QA application account could not be parsed.'
         }
+        Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
+            -Username $mysqlUser -HostName $accountParts[1]
     }
 
     $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type FROM flyway_schema_history ORDER BY installed_rank'

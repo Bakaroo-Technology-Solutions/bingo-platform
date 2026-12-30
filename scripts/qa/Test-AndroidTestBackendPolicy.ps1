@@ -110,7 +110,7 @@ if (-not $wrongIdentityPortRejected) { throw 'Wrong-port MySQL identity was not 
 
 $validReadonlyGrants = @(
     'GRANT USAGE ON *.* TO `qa_verify`@`localhost`',
-    'GRANT SELECT ON `bingo_qa_test`.* TO `qa_verify`@`localhost`'
+    'GRANT SELECT ON `bingo\_qa\_test`.* TO `qa_verify`@`localhost`'
 )
 $readonlyResult = Assert-AndroidTestReadonlyGrants `
     -Grants $validReadonlyGrants -Schema 'bingo_qa_test' -Username 'qa_verify' `
@@ -126,9 +126,10 @@ if (-not $wrongAuthenticatedHostRejected) { throw 'Grant identity for a differen
 
 foreach ($unsafeGrant in @(
     'GRANT SELECT ON *.* TO `qa_verify`@`localhost`',
-    'GRANT SELECT, INSERT ON `bingo_qa_test`.* TO `qa_verify`@`localhost`',
-    'GRANT SELECT ON `bingo_qa`.* TO `qa_verify`@`localhost`',
-    'GRANT SELECT ON `bingo_qa_test`.* TO `qa_verify`@`localhost` WITH GRANT OPTION',
+    'GRANT SELECT, INSERT ON `bingo\_qa\_test`.* TO `qa_verify`@`localhost`',
+    'GRANT SELECT ON `bingo_qa_test`.* TO `qa_verify`@`localhost`',
+    'GRANT SELECT ON `bingo\_qa`.* TO `qa_verify`@`localhost`',
+    'GRANT SELECT ON `bingo\_qa\_test`.* TO `qa_verify`@`localhost` WITH GRANT OPTION',
     'GRANT `qa_admin_role`@`localhost` TO `qa_verify`@`localhost`'
 )) {
     $rejected = $false
@@ -147,6 +148,27 @@ try {
         -AuthenticatedHost 'localhost' -CurrentRole '`qa_readonly_role`@`localhost`' | Out-Null
 } catch { $activeRoleRejected = $true }
 if (-not $activeRoleRejected) { throw 'Active role-based read-only privileges were not rejected.' }
+
+$singleQuotedGrants = @(
+    "GRANT USAGE ON *.* TO 'qa_verify'@'localhost'",
+    "GRANT SELECT ON ``bingo\_qa\_test``.* TO 'qa_verify'@'localhost'"
+)
+$null = Assert-AndroidTestReadonlyGrants -Grants $singleQuotedGrants `
+    -Schema 'bingo_qa_test' -Username 'qa_verify' `
+    -AuthenticatedHost 'localhost' -CurrentRole 'NONE'
+$null = Assert-AndroidTestReadonlyGrants -Grants @(
+    "GRANT USAGE ON *.* TO 'qa_verify'@'localhost'",
+    'GRANT SELECT ON `bingo\_qa\_test`.* TO `qa_verify`@`localhost`'
+) -Schema 'bingo_qa_test' -Username 'qa_verify' `
+    -AuthenticatedHost 'localhost' -CurrentRole 'NONE'
+if ((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema 'bingo_qa_maven_test') -cne
+    '`bingo\_qa\_maven\_test`') {
+    throw 'Literal Maven database grant identifier did not escape every underscore.'
+}
+if ((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema 'bingo_qa_maven_v26_v40_0123456789abcdef0123456789abcdef') -cne
+    '`bingo\_qa\_maven\_v26\_v40\_0123456789abcdef0123456789abcdef`') {
+    throw 'Literal V26 clone grant identifier did not escape every underscore.'
+}
 
 $freshStart = [DateTimeOffset]::UtcNow
 $freshIdentity = [pscustomobject]@{

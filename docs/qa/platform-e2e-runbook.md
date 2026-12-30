@@ -120,8 +120,8 @@ are the local `127.0.0.1:3306` instance, that `bingo_qa_maven_test` already
 exists, that `bingo_qa_test` does not exist, and that every existing schema is
 preserved. It verifies the configured `bingo_qa_test_runner` account before
 DDL; that account must already have only `USAGE ON *.*` and the existing
-`ALL PRIVILEGES ON bingo_qa_test.*` grant, with no roles, cross-schema access,
-or `GRANT OPTION`. It does not create or alter accounts or grants. The
+``ALL PRIVILEGES ON `bingo\_qa\_test`.*`` grant, with no roles, cross-schema
+access, or `GRANT OPTION`. It does not create or alter accounts or grants. The
 administrator password is requested only through masked `Read-Host`; the
 application password comes only from ignored `bingo-backend/.env.test` and is
 passed to child processes through process-scoped environment values.
@@ -146,6 +146,37 @@ migration history are retained for diagnosis; the script does not clean,
 repair, drop, retry, or recreate it, and a second first-time invocation refuses
 the now-existing schema. Stop and follow an explicitly approved DBA recovery
 procedure rather than bypassing the normal launcher.
+
+### Interactive DBA grant review and remediation
+
+The procedure is an approval worksheet, not an automatic privilege repair.
+No grants or passwords are changed by the review. First verify the same local
+MySQL80 instance and open a normal interactive client that prompts for the DBA
+password:
+
+```powershell
+mysql.exe --no-defaults --protocol=TCP --host=127.0.0.1 --port=3306 --user=root --password --database=mysql
+```
+
+Run the read-only statements in
+[local-qa-grant-remediation.sql](approval/local-qa-grant-remediation.sql).
+Confirm `partial_revokes` is still `0`, inspect only the three named QA
+accounts, and run each generated `SHOW GRANTS` command for an account row that
+exists. Any global grant, role grant, grant option, unexpected database,
+unexpected host, or broader wildcard (including `bingo_qa_%`) is a hard stop:
+do not run the repair templates; have the DBA review the full exact scope
+because changing it could affect access beyond the intended schema.
+
+If and only if a `SHOW GRANTS` row for one of these dedicated accounts shows
+the exact unescaped target pattern `bingo_qa_test` or
+`bingo_qa_maven_test`, and the DBA approves correcting that account's pattern,
+execute the matching `REVOKE` and escaped `GRANT` templates in the worksheet
+one statement at a time. Do not edit `mysql` grant tables, change
+`partial_revokes`, alter account passwords, create/replace existing accounts,
+or touch any other database/account. Re-run `SHOW GRANTS` and the read-only
+QA provisioning/preflight checks before proceeding. If the observed grant
+scope does not exactly match a template, stop for a separately reviewed
+procedure.
 
 After a successful first-time migration, provision/reuse the separately
 approved read-only verifier accounts and load their DPAPI-protected credentials
@@ -221,8 +252,11 @@ The read-only verifier executes exactly the identity, grant, and complete
 Flyway-history queries shown above for each configured lane. It requires the
 exact schema and authenticated username/host, server port 3306,
 `CURRENT_ROLE() = 'NONE'`, and grants limited to `USAGE ON *.*` plus
-`SELECT ON` that one exact schema. It rejects global or cross-schema grants,
-write privileges, `GRANT OPTION`, role grants, and active roles. It checks every
+`SELECT ON` that one exact escaped-literal schema identifier. With the verified
+`@@GLOBAL.partial_revokes = 0`, any grant pattern with unescaped underscores
+is treated as potentially matching other schemas and rejected. It rejects
+global or cross-schema grants, write privileges, `GRANT OPTION`, role grants,
+and active roles. It checks every
 Flyway history row for success, valid increasing installation ranks, source
 version membership, nonempty SQL checksums, missing source migrations, and the
 expected schema version. The functional backend's guarded startup retains
@@ -261,7 +295,7 @@ active defaults file, loopback listener, exact schemas, existing grants, and
 authenticated verifier identities. Administrator and existing-account
 passwords are requested only through masked `Read-Host -AsSecureString`
 prompts. The script creates only absent exact accounts with MySQL-generated
-passwords and the proposal's schema-scoped `SELECT` grant. It validates the
+passwords and the escaped-literal schema-scoped `SELECT` grant. It validates the
 generated result's exact `User` and `Host` fields and its password plus optional
 authentication-factor field, then DPAPI-protects the credential before issuing
 the grant. If protection, granting, or verification fails after account

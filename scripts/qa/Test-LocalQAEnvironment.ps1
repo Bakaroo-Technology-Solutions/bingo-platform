@@ -438,7 +438,7 @@ function Test-ReadOnlyDatabase {
                 -Schema $Schema -Username $username -AuthenticatedHost $account[1] `
                 -CurrentRole $identity[4]
         } catch {
-            Add-Result $Component 'FAIL' 'Database account has global, cross-schema, writable, grant-option, or role-based privileges.'
+            Add-Result $Component 'FAIL' 'Database account has an unescaped wildcard, global, cross-schema, writable, grant-option, or role-based privilege; review the exact SHOW GRANTS output.'
             return
         }
 

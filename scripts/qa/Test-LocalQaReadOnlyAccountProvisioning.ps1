@@ -73,6 +73,7 @@ function New-ProvisioningFixture {
         ProviderCallCount = 0
         ProviderStoredCount = 0
         QueryLog = [System.Collections.Generic.List[string]]::new()
+        GrantSqls = [System.Collections.Generic.List[string]]::new()
     }
     $store = @{ credentials = [ordered]@{} }
     $grantRowsProvider = ${function:Get-TestGrantRows}
@@ -112,6 +113,7 @@ function New-ProvisioningFixture {
             $output = @([string]::Join("`t", $fields))
         } elseif ($Sql -like 'GRANT SELECT ON *') {
             $Context.GrantCount++
+            $Context.GrantSqls.Add($Sql)
             $createdUsername = [regex]::Match($Sql, "TO '([^']+)'@'127\.0\.0\.1'").Groups[1].Value
             $lane = if ($createdUsername -eq 'bingo_qa_functional_ro') { 'Functional' } else { 'Maven' }
             if ($Context.FailGrantLane -eq $lane) {
@@ -207,11 +209,16 @@ function Get-TestGrantRows {
     param([hashtable]$Context, [string]$Username)
     if ($Context.InvalidGrantUsername -eq $Username) {
         return @("GRANT USAGE ON *.* TO '$Username'@'127.0.0.1'",
-            "GRANT SELECT ON *.* TO '$Username'@'127.0.0.1'")
+            "GRANT SELECT ON ``bingo_qa_test``.* TO '$Username'@'127.0.0.1'")
     }
     $schema = if ($Username -eq 'bingo_qa_functional_ro') { 'bingo_qa_test' } else { 'bingo_qa_maven_test' }
-    @("GRANT USAGE ON *.* TO '$Username'@'127.0.0.1'",
-        "GRANT SELECT ON $schema.* TO '$Username'@'127.0.0.1'")
+    $grantSchema = ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $schema
+    $usageGrant = if ($Username -eq 'bingo_qa_functional_ro') {
+        "GRANT USAGE ON *.* TO ``$Username``@``127.0.0.1``"
+    } else {
+        "GRANT USAGE ON *.* TO '$Username'@'127.0.0.1'"
+    }
+    @($usageGrant, "GRANT SELECT ON $grantSchema.* TO '$Username'@'127.0.0.1'")
 }
 
 function Invoke-ProvisioningFixture {
@@ -285,6 +292,12 @@ Invoke-TestCase 'no existing verifier accounts creates both accounts' {
     Assert-True ($result.CreatedLanes.Count -eq 2) 'Missing accounts were not created.'
     Assert-True ($fixture.Store.credentials.Contains('Functional') -and
         $fixture.Store.credentials.Contains('Maven')) 'Generated credentials were not protected.'
+    Assert-True ($fixture.State.GrantSqls -contains
+        'GRANT SELECT ON `bingo\_qa\_test`.* TO ''bingo_qa_functional_ro''@''127.0.0.1''') `
+        'Functional verifier grant did not escape database-name underscores.'
+    Assert-True ($fixture.State.GrantSqls -contains
+        'GRANT SELECT ON `bingo\_qa\_maven\_test`.* TO ''bingo_qa_maven_ro''@''127.0.0.1''') `
+        'Maven verifier grant did not escape database-name underscores.'
 }
 
 Invoke-TestCase 'one existing account creates only its missing peer' {
@@ -417,7 +430,7 @@ Invoke-TestCase 'excessive privileges on existing account block before credentia
     $fixture = New-ProvisioningFixture -AccountRows @("bingo_qa_functional_ro`t127.0.0.1`tN")
     $fixture.State.InvalidGrantUsername = 'bingo_qa_functional_ro'
     $message = Assert-Throws { Invoke-ProvisioningFixture $fixture } 'Excessive existing privileges unexpectedly passed.'
-    Assert-True ($message -like '*global, cross-schema*') 'Privilege rejection was unclear.'
+    Assert-True ($message -like '*unescaped wildcard*') 'Privilege rejection did not identify the unsafe wildcard grant.'
     Assert-True ($fixture.State.ProviderCallCount -eq 0) 'Credential prompt occurred before privilege validation.'
     Assert-True ($fixture.State.CreateCount -eq 0) 'A verifier account was created after unsafe grants were found.'
 }

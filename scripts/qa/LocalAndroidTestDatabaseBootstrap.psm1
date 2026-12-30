@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -ErrorAction Stop
 
 $script:TargetSchema = 'bingo_qa_test'
 $script:MavenSchema = 'bingo_qa_maven_test'
@@ -146,24 +147,25 @@ function Assert-AndroidTestBootstrapApplicationGrants {
     if ($Username -notmatch '^[A-Za-z0-9_]+$' -or $Username -ceq 'root') {
         throw 'Functional QA migrations require the existing dedicated non-root application account.'
     }
-    $expectedAccount = [regex]::Escape("'$Username'@'$HostName'")
-    $lines = @($Grants | ForEach-Object { ([string]$_).Replace('`', '').Trim() })
+    $accountPattern = Get-AndroidTestGrantAccountPattern -Username $Username -HostName $HostName
+    $schemaPattern = [regex]::Escape((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $script:TargetSchema))
+    $lines = @($Grants | ForEach-Object { ([string]$_).Trim() })
     if ($lines.Count -ne 2) {
         throw 'Functional QA application account must have only USAGE and the approved schema-scoped grant.'
     }
     $hasUsage = $false
     $hasTarget = $false
     foreach ($line in $lines) {
-        if ($line -match '(?i)^GRANT USAGE ON \*\.\* TO ' + $expectedAccount + '$') {
+        if ($line -match '(?i)^GRANT USAGE ON \*\.\* TO ' + $accountPattern + '$') {
             $hasUsage = $true
             continue
         }
-        if ($line -match '(?i)^GRANT ALL PRIVILEGES ON `?bingo_qa_test`?\.\* TO ' +
-            $expectedAccount + '$') {
+        if ($line -match '(?i)^GRANT ALL PRIVILEGES ON ' + $schemaPattern + '\.\* TO ' +
+            $accountPattern + '$') {
             $hasTarget = $true
             continue
         }
-        throw 'Functional QA application account has a global, cross-schema, role-based, writable-extra, or grant-option privilege.'
+        throw 'Functional QA application account has an unescaped wildcard, global, cross-schema, role-based, writable-extra, or grant-option privilege.'
     }
     if (-not $hasUsage -or -not $hasTarget) {
         throw 'Functional QA application account lacks its exact bingo_qa_test schema grant.'

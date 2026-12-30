@@ -177,8 +177,8 @@ $mockQueryInvoker = {
         } elseif ($Sql -eq "SHOW GRANTS FOR 'bingo_qa_test_runner'@'127.0.0.1'") {
             $kind = 'bootstrap-application-grants'
             $output = @(
-                "GRANT USAGE ON *.* TO 'bingo_qa_test_runner'@'127.0.0.1'",
-                "GRANT ALL PRIVILEGES ON ``bingo_qa_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
+                'GRANT USAGE ON *.* TO `bingo_qa_test_runner`@`127.0.0.1`',
+                "GRANT ALL PRIVILEGES ON ``bingo\_qa\_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
             )
         } elseif ($Sql -like 'CREATE DATABASE *') {
             $kind = 'bootstrap-create-database'
@@ -193,7 +193,7 @@ $mockQueryInvoker = {
             $kind = 'bootstrap-application-runtime-grants'
             $output = @(
                 "GRANT USAGE ON *.* TO 'bingo_qa_test_runner'@'127.0.0.1'",
-                "GRANT ALL PRIVILEGES ON ``bingo_qa_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
+                "GRANT ALL PRIVILEGES ON ``bingo\_qa\_test``.* TO 'bingo_qa_test_runner'@'127.0.0.1'"
             )
         }
     } else {
@@ -214,11 +214,11 @@ $mockQueryInvoker = {
                     $mockState.Accounts['bingo_qa_maven_ro'] = $true
                     $mockState.Grants['bingo_qa_functional_ro'] = @(
                         "GRANT USAGE ON *.* TO 'bingo_qa_functional_ro'@'127.0.0.1'",
-                        "GRANT SELECT ON bingo_qa_test.* TO 'bingo_qa_functional_ro'@'127.0.0.1'"
+                        "GRANT SELECT ON ``bingo\_qa\_test``.* TO 'bingo_qa_functional_ro'@'127.0.0.1'"
                     )
                     $mockState.Grants['bingo_qa_maven_ro'] = @(
                         "GRANT USAGE ON *.* TO 'bingo_qa_maven_ro'@'127.0.0.1'",
-                        "GRANT SELECT ON bingo_qa_maven_test.* TO 'bingo_qa_maven_ro'@'127.0.0.1'"
+                        "GRANT SELECT ON ``bingo\_qa\_maven\_test``.* TO 'bingo_qa_maven_ro'@'127.0.0.1'"
                     )
             }
         } elseif ($Sql -like 'CREATE USER *IDENTIFIED BY RANDOM PASSWORD*') {
@@ -234,9 +234,10 @@ $mockQueryInvoker = {
             if (-not $match.Success) { throw 'Mock received an unexpected GRANT statement.' }
             $username = $match.Groups[1].Value
             $schema = if ($username -eq 'bingo_qa_functional_ro') { 'bingo_qa_test' } else { 'bingo_qa_maven_test' }
+            $grantSchema = ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $schema
             $mockState.Grants[$username] = @(
                 "GRANT USAGE ON *.* TO '$username'@'127.0.0.1'",
-                "GRANT SELECT ON $schema.* TO '$username'@'127.0.0.1'"
+                "GRANT SELECT ON $grantSchema.* TO '$username'@'127.0.0.1'"
             )
         } elseif ($Sql -like 'SHOW GRANTS FOR *') {
             $kind = 'account-show-grants'

@@ -1,5 +1,6 @@
 Set-StrictMode -Version Latest
 Import-Module (Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1') -ErrorAction Stop
+Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -ErrorAction Stop
 
 function ConvertTo-LocalQaProvisioningPlainText {
     param([Parameter(Mandatory)][securestring]$Password)
@@ -310,7 +311,8 @@ function Invoke-LocalQaReadOnlyAccountProvisioning {
             }
             $createResult = $null
 
-            $grantSql = "GRANT SELECT ON $($definition.Schema).* TO '$($definition.Username)'@'127.0.0.1'"
+            $schemaIdentifier = ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $definition.Schema
+            $grantSql = "GRANT SELECT ON $schemaIdentifier.* TO '$($definition.Username)'@'127.0.0.1'"
             $null = Get-LocalQaProvisioningQueryResult -QueryInvoker $QueryInvoker `
                 -Context $Context -Username $AdminUsername -Database 'mysql' `
                 -Sql $grantSql -Password $AdminPassword `

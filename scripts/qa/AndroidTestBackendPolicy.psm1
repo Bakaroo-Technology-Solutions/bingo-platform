@@ -470,6 +470,34 @@ function Assert-AndroidTestMysqlIdentity {
     }
 }
 
+function ConvertTo-AndroidTestGrantSchemaIdentifier {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Schema)
+
+    if ($Schema -notmatch '^(?:bingo_qa_test|bingo_qa_maven_test|bingo_qa_v22_v40_[0-9a-f]{32}|bingo_qa_maven_v26_v40_[0-9a-f]{32})$') {
+        throw 'Database grant target is not an approved local QA schema.'
+    }
+    # With partial_revokes=OFF, underscores are grant-pattern wildcards.
+    return '`' + $Schema.Replace('_', '\_') + '`'
+}
+
+function Get-AndroidTestGrantAccountPattern {
+    param(
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)][string]$HostName
+    )
+
+    if ($Username -notmatch '^[A-Za-z0-9_]+$' -or
+        $HostName -notmatch '^(?:localhost|127\.0\.0\.1)$') {
+        throw 'Database grant identity is not an approved local QA account.'
+    }
+    $user = [regex]::Escape($Username)
+    $host = [regex]::Escape($HostName)
+    $quotedUser = "(?:'$user'|``$user``)"
+    $quotedHost = "(?:'$host'|``$host``)"
+    return $quotedUser + '@' + $quotedHost
+}
+
 function Assert-AndroidTestReadonlyGrants {
     [CmdletBinding()]
     param(
@@ -488,23 +516,29 @@ function Assert-AndroidTestReadonlyGrants {
         throw 'Read-only database account has an active role; role-based privileges are not accepted.'
     }
 
-    $quotedUser = "(?:'$([regex]::Escape($Username))'|$([regex]::Escape($Username)))"
-    $quotedHost = "(?:'$([regex]::Escape($AuthenticatedHost))'|$([regex]::Escape($AuthenticatedHost)))"
-    $usagePattern = '^GRANT USAGE ON \*\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
-    $selectPattern = '^GRANT SELECT ON ' + [regex]::Escape($Schema) + '\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
+    $accountPattern = Get-AndroidTestGrantAccountPattern -Username $Username -HostName $AuthenticatedHost
+    $schemaIdentifier = [regex]::Escape((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $Schema))
+    $usagePattern = '(?i)^GRANT USAGE ON \*\.\* TO ' + $accountPattern + '$'
+    $selectPattern = '(?i)^GRANT SELECT ON ' + $schemaIdentifier + '\.\* TO ' + $accountPattern + '$'
     $hasScopedSelect = $false
+    $hasUsage = $false
 
     foreach ($grant in $Grants) {
-        $normalized = ([string]$grant).Replace('`', '').Trim().ToUpperInvariant()
-        if ($normalized -match $usagePattern) { continue }
+        $normalized = ([string]$grant).Trim()
+        if ($normalized -match $usagePattern) {
+            if ($hasUsage) { throw 'Read-only database account has duplicate global USAGE grants.' }
+            $hasUsage = $true
+            continue
+        }
         if ($normalized -match $selectPattern) {
+            if ($hasScopedSelect) { throw 'Read-only database account has duplicate schema SELECT grants.' }
             $hasScopedSelect = $true
             continue
         }
-        throw 'Read-only database account has a global, cross-schema, writable, grant-option, or role privilege.'
+        throw 'Read-only database account has an unescaped wildcard, global, cross-schema, writable, grant-option, or role privilege.'
     }
-    if (-not $hasScopedSelect) {
-        throw 'Read-only database account lacks a schema-scoped SELECT grant.'
+    if (-not $hasUsage -or -not $hasScopedSelect) {
+        throw 'Read-only database account lacks its exact USAGE and escaped schema-scoped SELECT grants.'
     }
 
     return [pscustomobject]@{
@@ -682,4 +716,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
