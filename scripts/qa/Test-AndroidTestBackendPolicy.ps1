@@ -291,6 +291,12 @@ $freshArgs = @{
 if (-not (Assert-AndroidTestBackendIdentityFreshness @freshArgs)) {
     throw 'Valid run-specific backend identity evidence regression failed.'
 }
+$jsonIdentity = $freshIdentity | ConvertTo-Json -Compress | ConvertFrom-Json
+$jsonFreshArgs = $freshArgs.Clone()
+$jsonFreshArgs.BackendIdentity = $jsonIdentity
+if (-not (Assert-AndroidTestBackendIdentityFreshness @jsonFreshArgs)) {
+    throw 'JSON-deserialized UTC process-start timestamps must preserve backend identity freshness.'
+}
 function Assert-StaleIdentityRejected([string]$Name, [scriptblock]$Action) {
     $rejected = $false
     try { & $Action | Out-Null } catch { $rejected = $true }

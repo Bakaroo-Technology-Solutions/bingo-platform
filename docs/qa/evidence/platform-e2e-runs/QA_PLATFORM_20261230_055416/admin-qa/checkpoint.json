@@ -1,0 +1,20 @@
+{
+  "run_id": "QA_PLATFORM_20261230_055416",
+  "source_commit": "deb896b736d4d21de6654fc4933e5767a40291a6",
+  "source_fingerprint": "2E509856E4E03B8864D435C871D9A045B7B91BE073FC69846B457EB63F5A933C",
+  "artifact_ids": [],
+  "scenario_id": "AUTH-04",
+  "status": "BLOCKED",
+  "attempt": 2,
+  "module": "admin-qa",
+  "evidence_paths": [
+    "admin-qa/ADMIN_QA_REPORT.md",
+    "admin-qa/ADMIN_TEST_CASES.csv",
+    "admin-qa/ADMIN_DEFECTS.md"
+  ],
+  "blockers": [
+    "Playwright MCP sandbox cannot access the approved ignored local credential file; credential values cannot be supplied in tool arguments."
+  ],
+  "last_completed_test": "Local Admin sign-in page smoke only; authenticated flow not completed.",
+  "next_action": "Resume only with approved secret injection into Playwright MCP, using a distinct attempt; do not use alternate environments."
+}

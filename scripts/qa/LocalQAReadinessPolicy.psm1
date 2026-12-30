@@ -78,6 +78,14 @@ function Get-LocalQaReadiness {
         'Gateway runtime configuration', 'Gateway API connectivity'
     )
     $requirements = [ordered]@{
+        FunctionalInfrastructure = @(
+            'Backend JDK 25', 'Android-test datasource and Flyway scope',
+            'Database listener binding', 'MySQL service identity', $functionalDatabase,
+            'Notification routing', 'QA health and bind policy'
+        )
+        MavenIntegrationTests = @(
+            'Backend JDK 25', 'Maven DB configuration', 'Maven DB isolation'
+        )
         Infrastructure = @(
             'Node.js runtime', 'Backend JDK 25', 'Gateway Java runtime',
             'Flutter Android toolchain', 'Android SDK components',

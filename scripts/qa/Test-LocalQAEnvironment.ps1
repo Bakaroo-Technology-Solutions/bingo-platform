@@ -2,7 +2,7 @@
 param(
     [string]$PlayerSerial,
     [string]$GatewaySerial,
-    [ValidateSet('Infrastructure', 'Backend', 'Admin', 'Website', 'Player', 'Gateway', 'FinancialScenarios', 'ExternalProviderScenarios', 'FullPlatformAcceptance')]
+    [ValidateSet('FunctionalInfrastructure', 'MavenIntegrationTests', 'Infrastructure', 'Backend', 'Admin', 'Website', 'Player', 'Gateway', 'FinancialScenarios', 'ExternalProviderScenarios', 'FullPlatformAcceptance')]
     [string]$RequestedScope = 'FullPlatformAcceptance',
     [ValidateSet('Console', 'Json', 'Both')]
     [string]$OutputFormat = 'Both',
@@ -1370,6 +1370,8 @@ $remediationLines.Add('No result is promoted from static configuration to runtim
 if ($OutputFormat -in @('Console', 'Both')) {
     $results | Format-Table -Property Component, Status, Detail -Wrap -AutoSize
     Write-Output "Infrastructure readiness: $($componentReadiness.Infrastructure.Status)"
+    Write-Output "Functional infrastructure readiness: $($componentReadiness.FunctionalInfrastructure.Status)"
+    Write-Output "Maven integration-test readiness: $($componentReadiness.MavenIntegrationTests.Status)"
     Write-Output "Backend readiness: $($componentReadiness.Backend.Status)"
     Write-Output "Admin readiness: $($componentReadiness.Admin.Status)"
     Write-Output "Website readiness: $($componentReadiness.Website.Status)"

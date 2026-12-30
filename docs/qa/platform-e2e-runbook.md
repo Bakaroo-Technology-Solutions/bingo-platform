@@ -215,7 +215,7 @@ in the same PowerShell process that will run the preflight and backend:
 ```powershell
 .\scripts\qa\Initialize-LocalQaReadOnlyAccounts.ps1
 .\scripts\qa\Import-LocalQaReadOnlyCredentials.ps1
-.\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope Infrastructure -OutputFormat Both
+.\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope FunctionalInfrastructure -OutputFormat Both
 ```
 
 Proceed to the normal guarded startup only when the infrastructure scope is
@@ -235,11 +235,16 @@ Run the preflight before any local application interaction:
 
 The script writes a new run-specific `readiness.json` under
 `docs/qa/evidence/platform-e2e-runs/`. `-RequestedScope` may select
-`Infrastructure`, `Backend`, `Admin`, `Website`, `Player`, `Gateway`,
-`FinancialScenarios`, `ExternalProviderScenarios`, or
-`FullPlatformAcceptance`. The process exit code and requested-scope status
+`FunctionalInfrastructure`, `MavenIntegrationTests`, `Infrastructure`,
+`Backend`, `Admin`, `Website`, `Player`, `Gateway`, `FinancialScenarios`,
+`ExternalProviderScenarios`, or `FullPlatformAcceptance`. The process exit code and requested-scope status
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
-visible in the report. The preflight does not start services, install software,
+visible in the report. `FunctionalInfrastructure` is the guarded
+android-test startup scope; it requires the local MySQL listener/service,
+functional DB V172/checksum compatibility, pinned android-test datasource,
+backend JDK 25, loopback and notification safeguards, but not Maven DB
+readiness. `MavenIntegrationTests` remains separately gated on the Maven
+database. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
 Player readiness requires a current guarded Android integration run that
 confirms the loaded API and WebSocket destinations. Gateway runtime
@@ -297,8 +302,13 @@ guarded Maven runner additionally execute `ReadOnlyFlywayCompatibilityTest`
 with the same process-scoped identity. It configures Flyway with schema
 creation disabled and `clean` disabled, calls `validate()` and `info()`, and
 checks the expected schema version; it does not call `migrate()` or create
-schemas. The Maven guarded runner also reads Flyway's `script` column. The Maven
-reward suite separately requires its V52 test contract.
+schemas. The Maven guarded runner also reads Flyway's `script` column. The current reward suite loads the complete backend entity model, including
+tables introduced after V52. Its guarded compatibility contract is the current
+source schema V172; V52 is a historical contract and is not sufficient for this
+checkout. Keep Maven integration readiness separate from functional startup:
+`FunctionalInfrastructure` does not require the Maven lane, while
+`MavenIntegrationTests`, overall `Infrastructure`, and
+`FullPlatformAcceptance` continue to require Maven readiness.
 
 The preflight requires exactly one listener on `127.0.0.1:3306` and verifies
 that its owning `mysqld.exe` process is either the running `MySQL80` service

@@ -5,7 +5,7 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $environmentFile = Join-Path $backendRoot '.env.maven-test'
 $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
-$requiredSchemaVersion = '52'
+$requiredSchemaVersion = '172'
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 
 if (-not (Test-Path -LiteralPath $environmentFile -PathType Leaf)) {

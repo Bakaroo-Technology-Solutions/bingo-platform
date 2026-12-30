@@ -113,7 +113,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
                 $candidate = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
                 if ([int]$candidate.processId -eq $listenerPid -and
                     -not [string]::IsNullOrWhiteSpace([string]$candidate.processStartedAt)) {
-                    $candidateStartedAt = [DateTimeOffset]::Parse([string]$candidate.processStartedAt)
+                    $candidateStartedAt = ConvertTo-AndroidTestEvidenceTimestamp $candidate.processStartedAt
                     if ([Math]::Abs(($candidateStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -le 2) {
                         [pscustomobject]@{ File = $file; Identity = $candidate }
                     }
@@ -156,7 +156,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
         throw 'Current backend identity is outside the approved local android-test target.'
     }
 
-    $evidenceStartedAt = [DateTimeOffset]::Parse([string]$identity.processStartedAt)
+    $evidenceStartedAt = ConvertTo-AndroidTestEvidenceTimestamp $identity.processStartedAt
     if ([Math]::Abs(($evidenceStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -gt 2) {
         throw 'Saved process start time does not match the live backend process.'
     }
@@ -680,6 +680,23 @@ function Assert-AndroidTestReadonlyGrants {
     }
 }
 
+function ConvertTo-AndroidTestEvidenceTimestamp {
+    param([Parameter(Mandatory)][object]$Value)
+
+    if ($Value -is [DateTimeOffset]) { return $Value }
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            throw 'Backend identity timestamp has no timezone information.'
+        }
+        return [DateTimeOffset]::new($Value)
+    }
+    return [DateTimeOffset]::Parse(
+        [string]$Value,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    )
+}
+
 function Assert-AndroidTestBackendIdentityFreshness {
     [CmdletBinding()]
     param(
@@ -710,7 +727,7 @@ function Assert-AndroidTestBackendIdentityFreshness {
         [string]$BackendIdentity.stdoutLogPath -ceq [string]$BackendIdentity.stderrLogPath) {
         throw 'Backend identity evidence does not belong to the current run and listener.'
     }
-    $evidenceStart = [DateTimeOffset]::Parse([string]$BackendIdentity.processStartedAt)
+    $evidenceStart = ConvertTo-AndroidTestEvidenceTimestamp $BackendIdentity.processStartedAt
     if ([Math]::Abs(($evidenceStart.UtcDateTime - $ListenerProcessStartedAt.UtcDateTime).TotalSeconds) -gt 2) {
         throw 'Saved process start time does not match the live backend listener.'
     }
