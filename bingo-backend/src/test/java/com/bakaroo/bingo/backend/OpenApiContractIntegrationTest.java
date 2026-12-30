@@ -42,6 +42,13 @@ class OpenApiContractIntegrationTest extends MySqlIntegrationTest {
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(checkedInSpecPath.toFile(), generatedSpec);
         }
 
+        JsonNode checkedInSpec = objectMapper.readTree(Path.of("openapi.json").toFile());
+        assertEquals(checkedInSpec, generatedSpec,
+                () -> "Generated OpenAPI contract differs from openapi.json. "
+                        + "Review the contract changes and refresh the snapshot through the approved "
+                        + "OpenApiContractIntegrationTest -DupdateOpenApi=true process. "
+                        + "Generated contract: " + diagnosticPath);
+
         var problems = OpenApiContractValidator.problems(generatedSpec);
         assertTrue(problems.isEmpty(), () -> "Invalid generated OpenAPI contract:\n"
                 + String.join("\n", problems.stream().limit(25).toList())

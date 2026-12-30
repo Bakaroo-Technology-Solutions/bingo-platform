@@ -104,9 +104,13 @@ function Restore-AdminRunnerEnvironment {
 
 trap {
     $errorType = if ($null -ne $_.Exception) { $_.Exception.GetType().Name } else { 'UnknownError' }
+    $failureCode = [string]$script:runnerCheckpoint.failureCode
+    if ([string]::IsNullOrWhiteSpace($failureCode)) {
+        $failureCode = "ADMIN_RUNNER_$($script:runnerStage.ToUpperInvariant().Replace('-', '_'))"
+    }
     try {
         Set-AdminRunnerCheckpoint -Stage $script:runnerStage -Status 'BLOCKED' `
-            -FailureCode "ADMIN_RUNNER_$($script:runnerStage.ToUpperInvariant().Replace('-', '_'))"
+            -FailureCode $failureCode
     } catch { }
     if ($null -ne $mysqlSecurePassword) { $mysqlSecurePassword.Dispose() }
     Restore-AdminRunnerEnvironment
@@ -233,8 +237,14 @@ Assert-QaReadonlyIdentity
 $before = Get-QaSnapshot
 $before | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $beforePath -Encoding utf8
 Set-AdminRunnerCheckpoint -Stage 'before-snapshot-captured' -Status 'PASS'
-$existingRoomRows = @($before.rows | Where-Object { $_ -like 'ROOM|*' })
-if ($existingRoomRows.Count -eq 0) { throw 'No existing QA rooms are available; no room fixture was created.' }
+Set-AdminRunnerCheckpoint -Stage 'approved-room-fixture-validation' -Status 'IN_PROGRESS'
+$activeRoomRows = @($before.rows | Where-Object { $_ -match '^ROOM\|\d+\|1$' })
+if ($activeRoomRows.Count -eq 0) {
+    Set-AdminRunnerCheckpoint -Stage 'approved-room-fixture-validation' -Status 'BLOCKED' `
+        -FailureCode 'ADMIN_NO_ACTIVE_ROOM_FIXTURE'
+    throw 'No existing active QA room is available; no room fixture was created.'
+}
+Set-AdminRunnerCheckpoint -Stage 'approved-room-fixture-validation' -Status 'PASS'
 
 $adminPortCheck = [System.Net.Sockets.TcpClient]::new()
 $adminPortBusy = $false
