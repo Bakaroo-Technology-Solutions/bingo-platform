@@ -54,6 +54,7 @@ exit 7
         $argumentList = @($mysqlStartInfo.ArgumentList | ForEach-Object { [string]$_ })
         if ($argumentList[0] -cne '--no-defaults' -or
             '--no-login-paths' -in $argumentList -or
+            '--raw' -notin $argumentList -or
             $argumentList[-2] -cne '--execute' -or $argumentList[-1] -cne $sql) {
             throw 'MySQL invocation options or SQL argument were not constructed safely.'
         }
@@ -72,6 +73,14 @@ exit 7
     if (@($loginPaths | Select-Object -Unique).Count -ne $passwords.Count) {
         throw 'MySQL client invocations reused a login-path override.'
     }
+
+    $escapedGrantOutput = @(
+        "GRANT USAGE ON *.* TO 'qa_verify'@'localhost'",
+        "GRANT SELECT ON ``bingo\_qa\_test``.* TO 'qa_verify'@'localhost'"
+    )
+    $null = Assert-AndroidTestReadonlyGrants -Grants $escapedGrantOutput `
+        -Schema 'bingo_qa_test' -Username 'qa_verify' `
+        -AuthenticatedHost 'localhost' -CurrentRole 'NONE'
 
     $testPassword = $passwords[0]
     $argumentList = @(

@@ -130,6 +130,16 @@ Failures report concise contract problems instead of dumping the full API JSON. 
 `openapi.json` when publishing an API documentation update by running
 `OpenApiContractIntegrationTest` with `-DupdateOpenApi=true` against the
 isolated Maven MySQL test database.
+For read-only functional QA drift checks against the verified shared local
+backend, run:
+
+```powershell
+.\scripts\qa\Compare-LocalOpenApiContract.ps1 -ParentRunId <parent-run-id>
+```
+
+It writes a run- and attempt-specific summary under the QA evidence directory
+and never replaces the checked-in snapshot. Snapshot updates still require the
+isolated Maven integration test above.
 Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Player
 consumes public auth/game/wallet/support operations.
 
