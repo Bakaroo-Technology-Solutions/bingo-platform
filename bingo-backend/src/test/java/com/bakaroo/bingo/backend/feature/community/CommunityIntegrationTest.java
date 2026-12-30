@@ -19,6 +19,8 @@ import com.bakaroo.bingo.backend.feature.user.entity.*;
 import com.bakaroo.bingo.backend.feature.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.*;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
@@ -330,8 +332,38 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                 List.of(member.getNormalizedPhone())));
     var code = privateGames.rotate(room, new BingoUserPrincipal(host));
 
-    postJson("/api/v1/private-games/join", outsider, new JoinPrivateGame(code.code()), 404);
+    postJson("/api/v1/private-games/join", host, new JoinPrivateGame(code.code()), 200);
+    assertThat(
+            postJson(
+                    "/api/v1/private-games/join",
+                    outsider,
+                    new JoinPrivateGame(code.code()),
+                    409)
+                .path("code")
+                .asText())
+        .isEqualTo("PRIVATE_GAME_INVITATION_REQUIRED");
     postJson("/api/v1/private-games/join", member, new JoinPrivateGame(code.code()), 200);
+  }
+
+  @Test
+  void selectedPlayerGamesRequireAtLeastOneInviteeAtCreation() throws Exception {
+    JsonNode error =
+        postJson(
+            "/api/v1/private-games",
+            host,
+            new CreatePrivateGame(
+                "Invite-only",
+                new BigDecimal("10.00"),
+                3,
+                2,
+                BingoPatternType.LINE,
+                PrivateGameStartMode.MANUAL,
+                null,
+                PrivateGameAccessMode.SELECTED_PLAYERS,
+                List.of()),
+            400);
+
+    assertThat(error.path("code").asText()).isEqualTo("PRIVATE_GAME_INVITEES_REQUIRED");
   }
 
   @Test
@@ -348,7 +380,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                 PrivateGameStartMode.MANUAL,
                 null,
                 PrivateGameAccessMode.SELECTED_PLAYERS,
-                List.of()));
+                List.of(member.getNormalizedPhone())));
     Long session = privateSession(room);
     JsonNode invited =
         postJson(
@@ -428,7 +460,7 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
                 PrivateGameStartMode.MANUAL,
                 null,
                 PrivateGameAccessMode.SELECTED_PLAYERS,
-                List.of()));
+                List.of(member.getNormalizedPhone())));
     postJson(
         "/api/v1/private-games/" + room + "/invitees",
         host,
@@ -500,15 +532,44 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
   }
 
   @Test
-  void privateInviteCodeMustBeSixDigits() throws Exception {
-    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("12345"), 400);
-    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("ABCDEF"), 400);
-    postJson("/api/v1/private-games/join", member, new JoinPrivateGame("123456"), 404);
-    postJson(
+  void invalidPrivateInviteCodesUseTheSameNonEnumeratingResponse() throws Exception {
+    assertThat(postJson("/api/v1/private-games/join", member, new JoinPrivateGame("12345"), 404)
+            .path("code").asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_INVALID");
+    assertThat(postJson("/api/v1/private-games/join", member, new JoinPrivateGame("ABCDEF"), 404)
+            .path("code").asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_INVALID");
+    assertThat(postJson("/api/v1/private-games/join", member, new JoinPrivateGame("424235325"), 404)
+            .path("code").asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_INVALID");
+    assertThat(postJson("/api/v1/private-games/join", member, new JoinPrivateGame("123456"), 404)
+            .path("code").asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_INVALID");
+    assertThat(postJson(
         "/api/v1/private-games/join",
         member,
         new JoinPrivateGame("ABCDEFGH234567"),
-        404);
+        404).path("code").asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_INVALID");
+  }
+
+  @Test
+  void acceptsExistingNumericInviteCodesAfterRemovingVisualSeparators() throws Exception {
+    Long room = createPrivate();
+    String normalizedCode = "424235325";
+    jdbc.update(
+        "update private_games set invite_hash=? where room_id=?",
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest(normalizedCode.getBytes(StandardCharsets.UTF_8))),
+        room);
+
+    postJson(
+        "/api/v1/private-games/join",
+        member,
+        new JoinPrivateGame("424-235-325"),
+        200);
   }
 
   private Long privateSession(Long room) {
@@ -662,7 +723,15 @@ class CommunityIntegrationTest extends MySqlIntegrationTest {
         "update private_games set invite_expires_at=? where room_id=?",
         Timestamp.from(time.now().minusSeconds(1)),
         room);
-    postJson("/api/v1/private-games/join", member, new JoinPrivateGame(invite.code()), 404);
+    assertThat(
+            postJson(
+                    "/api/v1/private-games/join",
+                    member,
+                    new JoinPrivateGame(invite.code()),
+                    409)
+                .path("code")
+                .asText())
+        .isEqualTo("PRIVATE_GAME_INVITE_EXPIRED");
     mvc.perform(get("/api/v1/challenges/daily")).andExpect(status().isUnauthorized());
     mvc.perform(get("/api/v1/challenges/daily").header("Authorization", bearer(admin)))
         .andExpect(status().isForbidden());

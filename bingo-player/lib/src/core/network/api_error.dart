@@ -34,6 +34,15 @@ class ApiError implements Exception {
 
   String _baseUserMessage(AppLocalizations localizations) {
     if (cancelled) return '';
+    if (_isPrivateGameJoin &&
+        (code == 'PRIVATE_GAME_INVITE_INVALID' ||
+            (code == 'VALIDATION_ERROR' &&
+                details.any(
+                  (detail) =>
+                      detail.field.toLowerCase().split('.').last == 'code',
+                )))) {
+      return localizations.privateInvalidCode;
+    }
     if (code == 'ACCOUNT_SUSPENDED') return localizations.errorAccountSuspended;
     if (code == 'PLAYER_ALREADY_LOGGED_IN' ||
         code == 'PLAYER_SESSION_REPLACED') {
@@ -113,7 +122,40 @@ class ApiError implements Exception {
       return localizations.errorGameClosed;
     }
     if (code == 'SESSION_NOT_DRAWING') return localizations.errorGameNotOpen;
-    if (code == 'SESSION_CAPACITY_REACHED') return localizations.errorGameFull;
+    if (code == 'PRIVATE_GAME_INVITATION_REQUIRED') {
+      return localizations.privateInvitationRequired;
+    }
+    if (code == 'PRIVATE_GAME_INVITE_EXPIRED') {
+      return localizations.privateInviteExpired;
+    }
+    if (code == 'PRIVATE_GAME_UNAVAILABLE' ||
+        code == 'PRIVATE_GAME_NOT_OPEN' ||
+        code == 'ROOM_INACTIVE') {
+      return localizations.privateGameUnavailable;
+    }
+    if (code == 'PRIVATE_GAME_LIMIT') return localizations.privateGameLimit;
+    if (code == 'PRIVATE_GAME_INVITEES_REQUIRED') {
+      return localizations.privateInviteesRequired;
+    }
+    if (code == 'INVALID_PRIVATE_SCHEDULE') {
+      return localizations.privateInvalidSchedule;
+    }
+    if (code == 'PRIVATE_INVITATION_ALREADY_RESPONDED') {
+      return localizations.privateInvitationAlreadyAnswered;
+    }
+    if (code == 'PRIVATE_GAME_NEEDS_PLAYERS') {
+      return localizations.privateNeedPlayersToStart;
+    }
+    if (code == 'PRIVATE_GAME_CAPACITY_EXCEEDED' ||
+        code == 'TOO_MANY_PRIVATE_GAME_INVITEES') {
+      return localizations.privateCapacityExceeded;
+    }
+    if (code == 'PRIVATE_GAME_INVITEE_NOT_FOUND') {
+      return localizations.privateInviteeUnavailable;
+    }
+    if (code == 'SESSION_CAPACITY_REACHED' || code == 'PRIVATE_GAME_FULL') {
+      return localizations.errorGameFull;
+    }
     if (code == 'PRIVATE_GAME_CANNOT_CANCEL') {
       return localizations.privateCancelWarning;
     }
@@ -233,6 +275,9 @@ class ApiError implements Exception {
   bool get _isLoginPath =>
       (requestPath ?? '').endsWith('/auth/login') ||
       (requestPath ?? '').endsWith('/player/login');
+
+  bool get _isPrivateGameJoin =>
+      (requestPath ?? '').endsWith('/api/v1/private-games/join');
 
   String get message {
     if (cancelled) return '';

@@ -97,9 +97,7 @@ public final class CommunityDtos {
       Instant activatedAt) {}
 
   public record JoinPrivateGame(
-      @NotBlank
-          @Pattern(regexp = "(?:[1-9][0-9]{5}|[A-Za-z2-9\\s-]{12,24})")
-          String code) {}
+      @NotBlank @Size(max = 24) String code) {}
 
   public record PrivateGame(
       Long roomId,
