@@ -61,30 +61,36 @@ if ($adminSecurePassword.Length -eq 0) {
 
 $store = $null
 $mysqlExecutablePath = $script:mysql.Source
+$mysqlQueryCommand = Get-Command Invoke-LocalQaMySqlQuery -CommandType Function -ErrorAction Stop
+$credentialGetterCommand = Get-Command Get-LocalQaReadOnlyCredentialSecureString -CommandType Function -ErrorAction Stop
+$credentialAdderCommand = Get-Command Add-LocalQaReadOnlyCredential -CommandType Function -ErrorAction Stop
+$credentialSaverCommand = Get-Command Save-LocalQaReadOnlyCredentialStore -CommandType Function -ErrorAction Stop
+$readHostCommand = Get-Command Read-Host -CommandType Function -ErrorAction Stop
+$grantValidatorCommand = Get-Command Assert-AndroidTestReadonlyGrants -CommandType Function -ErrorAction Stop
 try {
     $definitions = Get-LocalQaReadOnlyCredentialDefinitions
     $store = Get-LocalQaReadOnlyCredentialStore
     $queryInvoker = {
         param($Context, $Username, $Database, $Sql, $Password)
-        Invoke-LocalQaMySqlQuery -ExecutablePath $mysqlExecutablePath -Username $Username `
+        & $mysqlQueryCommand -ExecutablePath $mysqlExecutablePath -Username $Username `
             -Database $Database -Sql $Sql -Password $Password
     }.GetNewClosure()
     $existingCredentialProvider = {
         param($Context, $Lane, $WasStored, $CredentialStore)
         if ($WasStored) {
-            Get-LocalQaReadOnlyCredentialSecureString -Lane $Lane -Store $CredentialStore
+            & $credentialGetterCommand -Lane $Lane -Store $CredentialStore
         } else {
-            Read-Host "Enter the existing $Lane read-only account password (masked)" -AsSecureString
+            & $readHostCommand "Enter the existing $Lane read-only account password (masked)" -AsSecureString
         }
     }.GetNewClosure()
     $credentialPersistor = {
         param($Context, $Lane, $Password, $CredentialStore)
-        Add-LocalQaReadOnlyCredential -Lane $Lane -Password $Password -Store $CredentialStore
-        Save-LocalQaReadOnlyCredentialStore -Store $CredentialStore
+        & $credentialAdderCommand -Lane $Lane -Password $Password -Store $CredentialStore
+        & $credentialSaverCommand -Store $CredentialStore
     }.GetNewClosure()
     $grantValidator = {
         param($Context, $Grants, $Schema, $Username, $AuthenticatedHost, $CurrentRole)
-        Assert-AndroidTestReadonlyGrants -Grants @($Grants) -Schema $Schema `
+        & $grantValidatorCommand -Grants @($Grants) -Schema $Schema `
             -Username $Username -AuthenticatedHost $AuthenticatedHost -CurrentRole $CurrentRole
     }.GetNewClosure()
     $workflow = Invoke-LocalQaReadOnlyAccountProvisioning `

@@ -215,6 +215,197 @@ function Assert-AndroidTestBootstrapFlywayHistory {
     }
 }
 
+function Start-AndroidTestMigrationValidation {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$JavaExecutable,
+        [Parameter(Mandatory)][string]$JarPath,
+        [Parameter(Mandatory)][string]$TestResourcesUri,
+        [Parameter(Mandatory)][string]$JdbcUrl,
+        [Parameter(Mandatory)][string]$DatabaseUsername,
+        [Parameter(Mandatory)][securestring]$DatabasePassword,
+        [Parameter(Mandatory)][string]$OutputDirectory,
+        [ValidateRange(1, 300)][int]$TimeoutSeconds = 300
+    )
+
+    $stdoutPath = Join-Path $OutputDirectory 'flyway-startup.stdout.log'
+    $stderrPath = Join-Path $OutputDirectory 'flyway-startup.stderr.log'
+    $passwordPointer = [IntPtr]::Zero
+    $plainPassword = $null
+    $process = $null
+    $processStarted = $false
+    $startupVerified = $false
+    $processStoppedByBootstrap = $false
+    $processExitCode = $null
+    $failureReason = $null
+    $stdoutLines = [System.Collections.Generic.List[string]]::new()
+    $stderrLines = [System.Collections.Generic.List[string]]::new()
+    $stdoutReadTask = $null
+    $stderrReadTask = $null
+    $readAvailableLine = {
+        param(
+            [System.IO.StreamReader]$Reader,
+            [ref]$ReadTask,
+            [System.Collections.Generic.List[string]]$Lines
+        )
+        if ($null -eq $ReadTask.Value -or -not $ReadTask.Value.IsCompleted) { return }
+        $line = $ReadTask.Value.GetAwaiter().GetResult()
+        if ($null -eq $line) {
+            $ReadTask.Value = $null
+            return
+        }
+        $Lines.Add($line)
+        $ReadTask.Value = $Reader.ReadLineAsync()
+    }.GetNewClosure()
+    try {
+        $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($DatabasePassword)
+        $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = $JavaExecutable
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        foreach ($argument in @(
+            '-jar',
+            $JarPath,
+            "--spring.config.additional-location=$TestResourcesUri",
+            '--spring.profiles.active=android-test',
+            '--spring.main.web-application-type=none',
+            '--spring.main.keep-alive=false',
+            '--spring.datasource.url=' + $JdbcUrl,
+            '--spring.datasource.username=' + $DatabaseUsername,
+            '--spring.flyway.enabled=true',
+            '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
+            '--spring.flyway.create-schemas=false',
+            '--spring.flyway.clean-disabled=true',
+            '--spring.flyway.validate-on-migrate=true',
+            '--spring.jpa.hibernate.ddl-auto=validate',
+            '--app.qa.test-runtime-identity-reporting-enabled=false',
+            '--app.qa.android-test-fixtures-bootstrap-enabled=false',
+            '--app.qa.synthetic-financial-tests-enabled=false',
+            '--app.wallet.deposit-simulation-enabled=false',
+            '--app.wallet.adjustment-simulation-enabled=false',
+            '--app.notifications.scheduled-dispatch-enabled=false',
+            '--app.notifications.external-delivery-enabled=false',
+            '--CORS_ALLOWED_ORIGINS=http://127.0.0.1:5174'
+        )) {
+            $startInfo.ArgumentList.Add([string]$argument)
+        }
+        $startInfo.Environment['BINGO_TEST_MYSQL_URL'] = $JdbcUrl
+        $startInfo.Environment['BINGO_TEST_MYSQL_USERNAME'] = $DatabaseUsername
+        $startInfo.Environment['BINGO_TEST_MYSQL_PASSWORD'] = $plainPassword
+        $startInfo.Environment['SPRING_PROFILES_ACTIVE'] = 'android-test'
+        $startInfo.Environment['LOG_FILE'] = Join-Path $OutputDirectory 'flyway-startup.log'
+
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) {
+            throw 'The guarded android-test Flyway validation process did not start.'
+        }
+        $processStarted = $true
+        $stdoutReadTask = $process.StandardOutput.ReadLineAsync()
+        $stderrReadTask = $process.StandardError.ReadLineAsync()
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSeconds)
+        while ([DateTimeOffset]::UtcNow -lt $deadline) {
+            & $readAvailableLine $process.StandardOutput ([ref]$stdoutReadTask) $stdoutLines
+            & $readAvailableLine $process.StandardError ([ref]$stderrReadTask) $stderrLines
+            $consoleText = [string]::Join("`n", $stdoutLines.ToArray()) + "`n" +
+                [string]::Join("`n", $stderrLines.ToArray())
+            if ($consoleText -match '(?m)\bStarted\s+\w+\s+in\s+') {
+                $startupVerified = $true
+                break
+            }
+            if ($consoleText -match '(?m)APPLICATION FAILED TO START|Migration .* failed|Schema-validation:') {
+                $failureReason = 'Backend Flyway migration or Hibernate schema validation reported a startup failure.'
+                break
+            }
+            if ($process.HasExited) {
+                $process.WaitForExit()
+                while ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+                    & $readAvailableLine $process.StandardOutput ([ref]$stdoutReadTask) $stdoutLines
+                    & $readAvailableLine $process.StandardError ([ref]$stderrReadTask) $stderrLines
+                    if ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+                        Start-Sleep -Milliseconds 10
+                    }
+                }
+                $processExitCode = $process.ExitCode
+                $consoleText = [string]::Join("`n", $stdoutLines.ToArray()) + "`n" +
+                    [string]::Join("`n", $stderrLines.ToArray())
+                $startupVerified = $consoleText -match '(?m)\bStarted\s+\w+\s+in\s+'
+                break
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not $startupVerified -and -not $process.HasExited -and
+            [DateTimeOffset]::UtcNow -ge $deadline) {
+            $failureReason = 'Timed out waiting for Flyway migration and Hibernate schema validation to complete.'
+        }
+        if (($startupVerified -or -not [string]::IsNullOrWhiteSpace($failureReason)) -and
+            -not $process.HasExited) {
+            $process.Kill($true)
+            $process.WaitForExit()
+            $processStoppedByBootstrap = $true
+        } elseif ($process.HasExited -and $null -eq $processExitCode) {
+            $processExitCode = $process.ExitCode
+        }
+        $process.WaitForExit()
+        while ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+            & $readAvailableLine $process.StandardOutput ([ref]$stdoutReadTask) $stdoutLines
+            & $readAvailableLine $process.StandardError ([ref]$stderrReadTask) $stderrLines
+            if ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+                Start-Sleep -Milliseconds 10
+            }
+        }
+        $stdout = [string]::Join("`n", $stdoutLines.ToArray())
+        $stderr = [string]::Join("`n", $stderrLines.ToArray())
+        if (-not [string]::IsNullOrEmpty($plainPassword)) {
+            $stdout = $stdout.Replace($plainPassword, '[REDACTED]')
+            $stderr = $stderr.Replace($plainPassword, '[REDACTED]')
+        }
+        [System.IO.File]::WriteAllText($stdoutPath, $stdout, [System.Text.Encoding]::UTF8)
+        [System.IO.File]::WriteAllText($stderrPath, $stderr, [System.Text.Encoding]::UTF8)
+        if (-not $startupVerified -or
+            ($null -ne $processExitCode -and $processExitCode -ne 0)) {
+            if ([string]::IsNullOrWhiteSpace($failureReason)) {
+                $failureReason = "Backend migration process exited with code $processExitCode before successful schema validation."
+            }
+            $logText = $stdout + "`n" + $stderr
+            $safeTail = @($logText -split '\r?\n' | Select-Object -Last 30)
+            $diagnosticPath = Join-Path $OutputDirectory 'flyway-startup-failure-sanitized.txt'
+            [System.IO.File]::WriteAllLines($diagnosticPath, $safeTail, [System.Text.Encoding]::UTF8)
+            throw "$failureReason The new bingo_qa_test schema was preserved without cleanup; inspect sanitized local diagnostics at $diagnosticPath."
+        }
+        return [pscustomobject]@{
+            StartupVerified = $true
+            JpaValidationVerified = $true
+            ProcessExitCode = $processExitCode
+            ProcessStoppedByBootstrap = $processStoppedByBootstrap
+        }
+    } finally {
+        if ($processStarted -and $null -ne $process -and -not $process.HasExited) {
+            $process.Kill($true)
+            $process.WaitForExit()
+        }
+        if ($processStarted -and $null -ne $process) {
+            while ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+                & $readAvailableLine $process.StandardOutput ([ref]$stdoutReadTask) $stdoutLines
+                & $readAvailableLine $process.StandardError ([ref]$stderrReadTask) $stderrLines
+                if ($null -ne $stdoutReadTask -or $null -ne $stderrReadTask) {
+                    Start-Sleep -Milliseconds 10
+                }
+            }
+        }
+        if ($null -ne $process) {
+            $process.Dispose()
+        }
+        if ($passwordPointer -ne [IntPtr]::Zero) {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+        }
+        $plainPassword = $null
+    }
+}
+
 function Invoke-AndroidTestFirstTimeDatabaseBootstrap {
     [CmdletBinding()]
     param(
@@ -328,6 +519,7 @@ Export-ModuleMember -Function @(
     'Assert-AndroidTestBootstrapSchemaPreserved',
     'Assert-AndroidTestBootstrapServerIdentity',
     'ConvertFrom-AndroidTestBootstrapSchemaRows',
+    'Start-AndroidTestMigrationValidation',
     'Invoke-AndroidTestFirstTimeDatabaseBootstrap',
     'Get-AndroidTestBootstrapCreateSql'
 )
