@@ -118,9 +118,10 @@ try {
             -AuthenticatedHost ([regex]::Match($identity[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
             -CurrentRole $identity[4]
 
+        $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Maven
         $historyRows = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$readOnlyUsername" --database=bingo_qa_maven_test --batch --raw --skip-column-names `
-            --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type,script FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
+            --execute $flywayHistorySql 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($historyRows).Count -eq 0) {
             throw 'Read-only full Flyway history query failed; refusing integration tests.'
         }
@@ -131,44 +132,16 @@ try {
         $sourceVersions = @(
             foreach ($migrationDirectory in $migrationDirectories) {
                 Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
-                    ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+                    ForEach-Object { if ($_.Name -match '^V(\d+(?:\.\d+)*)__') { $matches[1] } }
             }
         )
-        $lastRank = 0
-        $appliedVersions = @()
-        $baselineVersion = 0
-        foreach ($historyRow in $historyRows) {
-            $parts = ([string]$historyRow).Split([char]9)
-            if ($parts.Count -ne 6 -or $parts[1] -cne '1' -or
-                $parts[3] -notmatch '^\d+$' -or [int]$parts[3] -le $lastRank) {
-                throw 'Flyway history contains a failed, malformed, or unordered migration record; refusing writes.'
-            }
-            $lastRank = [int]$parts[3]
-            if (-not [string]::IsNullOrWhiteSpace($parts[0])) {
-                $appliedVersions += $parts[0]
-                if ($parts[4] -ceq 'BASELINE') {
-                    $baselineVersion = [Math]::Max($baselineVersion, [int]$parts[0])
-                }
-                if ($parts[4] -cne 'BASELINE' -and [int]$parts[0] -notin $sourceVersions) {
-                    throw 'Flyway history contains a version absent from source; refusing writes.'
-                }
-            }
-            if ($parts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($parts[2])) {
-                throw 'Flyway SQL migration history lacks a checksum; refusing writes.'
-            }
-        }
-        if ($appliedVersions.Count -eq 0 -or [int]$appliedVersions[-1] -ne [int]$requiredSchemaVersion) {
-            throw 'Database schema version or full migration history does not match the current V52 integration-test contract.'
-        }
-        $pendingVersions = @(
-            $sourceVersions | Sort-Object -Unique | Where-Object {
-                [int]$_ -le [int]$requiredSchemaVersion -and
-                [int]$_ -gt $baselineVersion -and [string]$_ -notin $appliedVersions
+        $sourceVersions = @(
+            $sourceVersions | Where-Object {
+                (Compare-LocalQaFlywayVersions -Left $_ -Right $requiredSchemaVersion) -le 0
             }
         )
-        if ($pendingVersions.Count -gt 0) {
-            throw 'Maven QA history is missing source migrations required through V52; refusing the integration test.'
-        }
+        $null = Assert-LocalQaFlywayHistory -Rows $historyRows -Lane Maven `
+            -SourceVersions ([string[]]$sourceVersions) -ExpectedVersion ([string]$requiredSchemaVersion)
     } finally {
         if ($null -eq $previousMysqlPwd) {
             Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue

@@ -25,6 +25,98 @@ try { Assert-AndroidTestDatasource 'jdbc:mysql://127.0.0.1:3307/bingo_qa_test?cr
 catch { $wrongPortRejected = $true }
 if (-not $wrongPortRejected) { throw 'Wrong-port datasource was not rejected.' }
 
+$functionalFlywaySql = Get-LocalQaFlywayHistorySql -Lane Functional
+$mavenFlywaySql = Get-LocalQaFlywayHistorySql -Lane Maven
+if ($functionalFlywaySql -cne "SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank" -or
+    $mavenFlywaySql -cne "SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type, script FROM flyway_schema_history ORDER BY installed_rank") {
+    throw 'Flyway history SQL did not preserve SQL empty-string literals or lane-specific columns.'
+}
+
+function Assert-FlywayHistoryRejected {
+    param(
+        [Parameter(Mandatory)][object[]]$Rows,
+        [Parameter(Mandatory)][ValidateSet('Functional', 'Maven')][string]$Lane,
+        [Parameter(Mandatory)][string[]]$SourceVersions,
+        [Parameter(Mandatory)][int]$ExpectedVersion,
+        [Parameter(Mandatory)][string]$Case
+    )
+    $rejected = $false
+    try {
+        $null = Assert-LocalQaFlywayHistory -Rows $Rows -Lane $Lane `
+            -SourceVersions $SourceVersions -ExpectedVersion $ExpectedVersion
+    } catch { $rejected = $true }
+    if (-not $rejected) { throw "Flyway history regression accepted invalid $Case record(s)." }
+}
+
+$functionalSingleHistory = @("1`t1`t12345`t1`tSQL")
+$functionalMultipleHistory = @(
+    "1`t1`t12345`t1`tSQL",
+    "2`t1`t23456`t2`tSQL"
+)
+$mavenMultipleHistory = @(
+    "1`t1`t12345`t1`tSQL`tV1__baseline.sql",
+    "2`t1`t23456`t2`tSQL`tV2__next.sql"
+)
+$singleHistoryResult = Assert-LocalQaFlywayHistory -Rows $functionalSingleHistory `
+    -Lane Functional -SourceVersions @(1) -ExpectedVersion 1
+$functionalHistoryResult = Assert-LocalQaFlywayHistory -Rows $functionalMultipleHistory `
+    -Lane Functional -SourceVersions @(1, 2) -ExpectedVersion 2
+$mavenHistoryResult = Assert-LocalQaFlywayHistory -Rows $mavenMultipleHistory `
+    -Lane Maven -SourceVersions @(1, 2) -ExpectedVersion 2
+$fractionalHistory = @(
+    "152`t1`t15200`t1`tSQL",
+    "152.1`t1`t15201`t2`tSQL",
+    "153`t1`t15300`t3`tSQL",
+    "153.1`t1`t15301`t4`tSQL",
+    "172`t1`t17200`t5`tSQL"
+)
+$fractionalHistoryResult = Assert-LocalQaFlywayHistory -Rows $fractionalHistory `
+    -Lane Functional -SourceVersions @('152', '152.1', '153', '153.1', '172') -ExpectedVersion '172'
+if ((Compare-LocalQaFlywayVersions -Left '152.1' -Right '152') -le 0 -or
+    (Get-LocalQaFlywayVersionMaximum -Versions @('152', '152.1', '153', '153.1', '172')) -cne '172' -or
+    $fractionalHistoryResult.RecordCount -ne 5) {
+    throw 'Fractional Flyway version ordering or history validation regression failed.'
+}
+if ($singleHistoryResult.RecordCount -ne 1 -or $functionalHistoryResult.RecordCount -ne 2 -or
+    $mavenHistoryResult.RecordCount -ne 2 -or $mavenHistoryResult.CurrentVersion -cne '2') {
+    throw 'Single- and multiple-record Flyway history regressions failed for the Functional or Maven lane.'
+}
+
+$baselineHistory = @(
+    "1`t1`t`t1`tBASELINE",
+    "2`t1`t23456`t2`tSQL",
+    "`t1`t34567`t3`tSQL"
+)
+$baselineResult = Assert-LocalQaFlywayHistory -Rows $baselineHistory -Lane Functional `
+    -SourceVersions @(1, 2) -ExpectedVersion 2
+if ($baselineResult.BaselineVersion -ne 1 -or $baselineResult.RecordCount -ne 3) {
+    throw 'Flyway baseline and repeatable migration history was not preserved.'
+}
+Assert-FlywayHistoryRejected -Rows @("1`t0`t12345`t1`tSQL") -Lane Functional `
+    -SourceVersions @(1) -ExpectedVersion 1 -Case 'failed'
+Assert-FlywayHistoryRejected -Rows @("1`t1`t12345`t1") -Lane Functional `
+    -SourceVersions @(1) -ExpectedVersion 1 -Case 'malformed column count'
+Assert-FlywayHistoryRejected -Rows @(
+    "1`t1`t12345`t2`tSQL",
+    "2`t1`t23456`t1`tSQL"
+) -Lane Functional -SourceVersions @(1, 2) -ExpectedVersion 2 -Case 'unordered'
+Assert-FlywayHistoryRejected -Rows @("1`t1`t`t1`tSQL") -Lane Functional `
+    -SourceVersions @(1) -ExpectedVersion 1 -Case 'missing SQL checksum'
+Assert-FlywayHistoryRejected -Rows @("3`t1`t12345`t1`tSQL") -Lane Maven `
+    -SourceVersions @(1, 2) -ExpectedVersion 2 -Case 'unknown version'
+Assert-FlywayHistoryRejected -Rows @("1`t1`t12345`t1`tSQL`tV1.sql") -Lane Maven `
+    -SourceVersions @(1, 2) -ExpectedVersion 2 -Case 'pending migration'
+Assert-FlywayHistoryRejected -Rows @("1`t1`t12345`t1`tSQL`tV1.sql") -Lane Functional `
+    -SourceVersions @(1) -ExpectedVersion 1 -Case 'six-column Functional shape'
+Assert-FlywayHistoryRejected -Rows @("1`t1`t12345`t1`tSQL") -Lane Maven `
+    -SourceVersions @(1) -ExpectedVersion 1 -Case 'five-column Maven shape'
+Assert-FlywayHistoryRejected -Rows @(
+    "152`t1`t15200`t1`tSQL",
+    "153`t1`t15300`t2`tSQL",
+    "172`t1`t17200`t3`tSQL"
+) -Lane Functional -SourceVersions @('152', '152.1', '153', '153.1', '172') `
+    -ExpectedVersion '172' -Case 'unapplied fractional migration'
+
 $mysqlConfigFixture = [System.IO.Path]::GetTempFileName()
 try {
     $mysqlServicePath = '"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe" --defaults-file="' +
@@ -229,4 +321,4 @@ Assert-StaleIdentityRejected 'source fingerprint mismatch' {
     Assert-AndroidTestBackendIdentityFreshness @staleArgs
 }
 
-Write-Host 'PASS: Android-test backend datasource and identity policy regressions (wrong schema/port rejected; local root accepted).'
+Write-Host 'PASS: Android-test datasource, identity, and Functional/Maven Flyway history policy regressions.'

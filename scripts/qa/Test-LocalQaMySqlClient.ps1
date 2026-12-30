@@ -3,6 +3,8 @@ Set-StrictMode -Version Latest
 
 $modulePath = Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1'
 Import-Module $modulePath -Force
+$policyModulePath = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
+Import-Module $policyModulePath -Force
 $module = Get-Module LocalQaMySqlClient
 $testRoot = Join-Path $env:TEMP "BingoQA-MySqlClientTest-$([Guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $testRoot
@@ -98,6 +100,51 @@ exit 7
         @($captured.Arguments).Count -ne 4 -or
         $captured.Arguments[3] -cne $sql) {
         throw 'Native MySQL process execution did not preserve exit code, output, environment, or argument boundaries.'
+    }
+
+    foreach ($lane in @('Functional', 'Maven')) {
+        $database = if ($lane -eq 'Maven') { 'bingo_qa_maven_test' } else { 'bingo_qa_test' }
+        $flywaySql = Get-LocalQaFlywayHistorySql -Lane $lane
+        $expectedFlywaySql = if ($lane -eq 'Maven') {
+            "SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type, script FROM flyway_schema_history ORDER BY installed_rank"
+        } else {
+            "SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank"
+        }
+        if ($flywaySql -cne $expectedFlywaySql) {
+            throw "$lane Flyway history query is missing SQL empty-string literals or lane-specific columns."
+        }
+
+        $historyArguments = @(
+            '--protocol=TCP', '--host=127.0.0.1', '--port=3306',
+            '--user=qa_readonly', "--database=$database",
+            '--batch', '--raw', '--skip-column-names', '--execute', $flywaySql
+        )
+        $historyStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $historyStartInfo.FileName = $pwshPath
+        $historyStartInfo.UseShellExecute = $false
+        $historyStartInfo.CreateNoWindow = $true
+        $historyStartInfo.RedirectStandardOutput = $true
+        $historyStartInfo.RedirectStandardError = $true
+        $historyStartInfo.ArgumentList.Add('-NoLogo')
+        $historyStartInfo.ArgumentList.Add('-NoProfile')
+        $historyStartInfo.ArgumentList.Add('-File')
+        $historyStartInfo.ArgumentList.Add($probePath)
+        foreach ($argument in $historyArguments) { $historyStartInfo.ArgumentList.Add($argument) }
+        $historyStartInfo.Environment['MYSQL_PWD'] = $testPassword
+        $historyStartInfo.Environment['MYSQL_TEST_LOGIN_FILE'] = Join-Path $testRoot 'absent-login.cnf'
+        $historyStartInfo.Environment['QA_MYSQL_PROBE_PATH'] = $capturePath
+
+        $historyProcessResult = & $module {
+            param($StartInfo)
+            Invoke-LocalQaNativeProcess -StartInfo $StartInfo -TimeoutSeconds 15
+        } $historyStartInfo
+        $historyCapture = Get-Content -LiteralPath $capturePath -Raw | ConvertFrom-Json
+        $capturedArguments = @($historyCapture.Arguments)
+        if ($historyProcessResult.ExitCode -ne 7 -or $capturedArguments.Count -ne $historyArguments.Count -or
+            $capturedArguments[-2] -cne '--execute' -or $capturedArguments[-1] -cne $flywaySql) {
+            throw "$lane Flyway SQL was not transmitted as one exact native --execute argument."
+        }
+        $historyStartInfo = $null
     }
 
     $safeDiagnostic = & $module {

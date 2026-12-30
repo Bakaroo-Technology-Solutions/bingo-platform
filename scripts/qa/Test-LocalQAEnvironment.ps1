@@ -361,7 +361,7 @@ function Test-ReadOnlyDatabase {
         [Parameter(Mandatory)][string]$Prefix,
         [Parameter(Mandatory)][string]$Schema,
         [Parameter(Mandatory)][int]$ExpectedFlyway,
-        [Parameter(Mandatory)][int[]]$SourceVersions,
+        [Parameter(Mandatory)][string[]]$SourceVersions,
         [switch]$Functional
     )
 
@@ -442,53 +442,20 @@ function Test-ReadOnlyDatabase {
             return
         }
 
+        $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
         $flywayOutput = @(& $mysql.Source --protocol=TCP --host=127.0.0.1 --port=3306 `
             "--user=$username" "--database=$Schema" --batch --raw --skip-column-names `
-            --execute 'SELECT COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type FROM flyway_schema_history ORDER BY installed_rank' 2>$null)
+            --execute $flywayHistorySql 2>$null)
         if ($LASTEXITCODE -ne 0 -or @($flywayOutput).Count -eq 0) {
             Add-Result $Component 'FAIL' 'Read-only Flyway history query failed.'
             return
         }
 
-        $historyVersions = @()
-        $appliedVersions = @()
-        $baselineVersion = 0
-        $lastRank = 0
-        foreach ($historyRow in $flywayOutput) {
-            $parts = ([string]$historyRow).Split([char]9)
-            if ($parts.Count -ne 5 -or $parts[1] -cne '1' -or
-                $parts[3] -notmatch '^\d+$' -or [int]$parts[3] -le $lastRank) {
-                Add-Result $Component 'FAIL' 'Flyway history contains a failed, malformed, or unordered migration record.'
-                return
-            }
-            $lastRank = [int]$parts[3]
-            if (-not [string]::IsNullOrWhiteSpace($parts[0])) {
-                $historyVersions += $parts[0]
-                $appliedVersions += $parts[0]
-                if ($parts[4] -ceq 'BASELINE') {
-                    $baselineVersion = [Math]::Max($baselineVersion, [int]$parts[0])
-                }
-                if ($parts[4] -cne 'BASELINE' -and [int]$parts[0] -notin $SourceVersions) {
-                    Add-Result $Component 'FAIL' 'Flyway history contains a migration version absent from the current source.'
-                    return
-                }
-            }
-            if ($parts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($parts[2])) {
-                Add-Result $Component 'FAIL' 'Flyway SQL migration history is missing its checksum.'
-                return
-            }
-        }
-        if ($historyVersions.Count -eq 0 -or [int]$historyVersions[-1] -ne $ExpectedFlyway) {
-            Add-Result $Component 'FAIL' 'Current Flyway schema version does not match the expected source version.'
-            return
-        }
-        $pendingVersions = @(
-            $SourceVersions | Sort-Object -Unique | Where-Object {
-                [int]$_ -gt $baselineVersion -and [string]$_ -notin $appliedVersions
-            }
-        )
-        if ($pendingVersions.Count -gt 0) {
-            Add-Result $Component 'FAIL' 'Flyway source migrations are pending; backend startup would attempt an unauthorized schema change.'
+        try {
+            $null = Assert-LocalQaFlywayHistory -Rows $flywayOutput -Lane Functional `
+                -SourceVersions $SourceVersions -ExpectedVersion $ExpectedFlyway
+        } catch {
+            Add-Result $Component 'FAIL' $_.Exception.Message
             return
         }
         $flywayCompatibility = Invoke-ReadOnlyFlywayCompatibility `
@@ -998,19 +965,20 @@ $sourceFlywayVersions = @(
     foreach ($migrationDirectory in $sourceMigrations) {
         if (Test-Path -LiteralPath $migrationDirectory -PathType Container) {
             Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
-                ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+                ForEach-Object { if ($_.Name -match '^V(\d+(?:\.\d+)*)__') { $matches[1] } }
         }
     }
 )
 $expectedFunctionalFlyway = if ($sourceFlywayVersions.Count -gt 0) {
-    ($sourceFlywayVersions | Measure-Object -Maximum).Maximum
+    Get-LocalQaFlywayVersionMaximum -Versions $sourceFlywayVersions
 } else { 0 }
 if (-not $databaseListenerVerified -or -not $databaseServiceVerified) {
     Add-Result $functionalDatabaseComponent 'BLOCKED' 'Database identity/grant/Flyway queries were withheld because the loopback listener is not fully verified as the local MySQL80 service.'
 } elseif ($expectedFunctionalFlyway -gt 0) {
     Test-ReadOnlyDatabase -Component $functionalDatabaseComponent `
         -Prefix 'BINGO_QA_READONLY_MYSQL' -Schema 'bingo_qa_test' `
-        -ExpectedFlyway $expectedFunctionalFlyway -SourceVersions $sourceFlywayVersions -Functional
+        -ExpectedFlyway ([int]$expectedFunctionalFlyway) `
+        -SourceVersions $sourceFlywayVersions -Functional
 } else {
     Add-Result $functionalDatabaseComponent 'BLOCKED' 'Could not determine the current source Flyway version.'
 }
@@ -1051,7 +1019,8 @@ if (-not (Test-Path -LiteralPath $mavenEnv -PathType Leaf)) {
             -Prefix 'BINGO_QA_MAVEN_READONLY_MYSQL' -Schema 'bingo_qa_maven_test' `
             -ExpectedFlyway ([int]$mavenExpectedMatch.Groups['version'].Value) `
             -SourceVersions @($sourceFlywayVersions | Where-Object {
-                $_ -le [int]$mavenExpectedMatch.Groups['version'].Value
+                (Compare-LocalQaFlywayVersions -Left $_ `
+                    -Right $mavenExpectedMatch.Groups['version'].Value) -le 0
             })
     }
 }

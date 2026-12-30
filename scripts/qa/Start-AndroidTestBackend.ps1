@@ -160,7 +160,8 @@ try {
             -Username $mysqlUser -HostName $accountParts[1]
     }
 
-    $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SELECT COALESCE(version,''),success,COALESCE(checksum,''),installed_rank,type FROM flyway_schema_history ORDER BY installed_rank'
+    $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
+    $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute $flywayHistorySql
     if ($LASTEXITCODE -ne 0 -or @($flywayRows).Count -eq 0) { throw 'Could not read the complete Flyway schema history.' }
 } finally {
     Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
@@ -178,45 +179,12 @@ foreach ($migrationDirectory in $migrationDirectories) {
 }
 $migrationVersions = foreach ($migrationDirectory in $migrationDirectories) {
     Get-ChildItem -LiteralPath $migrationDirectory -File -Recurse |
-        ForEach-Object { if ($_.Name -match '^V(\d+)__') { [int]$matches[1] } }
+        ForEach-Object { if ($_.Name -match '^V(\d+(?:\.\d+)*)__') { $matches[1] } }
 }
-$sourceFlyway = ($migrationVersions | Measure-Object -Maximum).Maximum
-$appliedFlywayVersions = @()
-$baselineFlywayVersion = 0
-$lastInstalledRank = 0
-foreach ($historyRow in $flywayRows) {
-    $historyParts = ([string]$historyRow) -split "`t"
-    if ($historyParts.Count -ne 5 -or $historyParts[1] -cne '1' -or
-        $historyParts[3] -notmatch '^\d+$' -or [int]$historyParts[3] -le $lastInstalledRank) {
-        throw 'Refusing startup: Flyway history contains a failed, malformed, or unordered migration.'
-    }
-    $lastInstalledRank = [int]$historyParts[3]
-    if (-not [string]::IsNullOrWhiteSpace($historyParts[0])) {
-        $appliedFlywayVersions += $historyParts[0]
-        if ($historyParts[4] -ceq 'BASELINE') {
-            $baselineFlywayVersion = [Math]::Max($baselineFlywayVersion, [int]$historyParts[0])
-        }
-        if ($historyParts[4] -cne 'BASELINE' -and [int]$historyParts[0] -notin $migrationVersions) {
-            throw 'Refusing startup: Flyway history contains a migration version absent from source.'
-        }
-    }
-    if ($historyParts[4] -eq 'SQL' -and [string]::IsNullOrWhiteSpace($historyParts[2])) {
-        throw 'Refusing startup: Flyway SQL migration history is missing its checksum.'
-    }
-}
-if ($appliedFlywayVersions.Count -eq 0) { throw 'Refusing startup: Flyway history has no successful versioned migration.' }
-$dbFlyway = $appliedFlywayVersions[-1]
-if ([int]$dbFlyway -ne [int]$sourceFlyway) {
-    throw "Refusing startup: database Flyway V$dbFlyway does not match source V$sourceFlyway; do not auto-migrate during E2E preflight."
-}
-$pendingFlywayVersions = @(
-    $migrationVersions | Sort-Object -Unique | Where-Object {
-        [int]$_ -gt $baselineFlywayVersion -and [string]$_ -notin $appliedFlywayVersions
-    }
-)
-if ($pendingFlywayVersions.Count -gt 0) {
-    throw "Refusing startup: source Flyway migrations are pending ($($pendingFlywayVersions -join ', ')); no migration is authorized in functional QA."
-}
+$sourceFlyway = Get-LocalQaFlywayVersionMaximum -Versions ([string[]]$migrationVersions)
+$flywayValidation = Assert-LocalQaFlywayHistory -Rows $flywayRows -Lane Functional `
+    -SourceVersions ([string[]]$migrationVersions) -ExpectedVersion ([string]$sourceFlyway)
+$dbFlyway = $flywayValidation.CurrentVersion
 
 $commit = & $git.Source -c safe.directory=D:/GitHub/bingo-platform -C $repoRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the checked-out source revision.' }

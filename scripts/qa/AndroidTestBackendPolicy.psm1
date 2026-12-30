@@ -375,6 +375,137 @@ function Assert-AndroidTestDatasource {
     return [pscustomobject]@{ Host = '127.0.0.1'; Port = 3306; Schema = 'bingo_qa_test' }
 }
 
+function Get-LocalQaFlywayHistorySql {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][ValidateSet('Functional', 'Maven')][string]$Lane)
+
+    $columns = "COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type"
+    if ($Lane -eq 'Maven') { $columns += ', script' }
+    return "SELECT $columns FROM flyway_schema_history ORDER BY installed_rank"
+}
+
+function Compare-LocalQaFlywayVersions {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Left,
+        [Parameter(Mandatory)][string]$Right
+    )
+
+    foreach ($version in @($Left, $Right)) {
+        if ($version -notmatch '^\d+(?:\.\d+)*$') {
+            throw "Invalid Flyway version: $version"
+        }
+    }
+    $leftParts = @($Left.Split('.') | ForEach-Object { [long]$_ })
+    $rightParts = @($Right.Split('.') | ForEach-Object { [long]$_ })
+    $partCount = [Math]::Max($leftParts.Count, $rightParts.Count)
+    for ($index = 0; $index -lt $partCount; $index++) {
+        $leftPart = if ($index -lt $leftParts.Count) { $leftParts[$index] } else { 0 }
+        $rightPart = if ($index -lt $rightParts.Count) { $rightParts[$index] } else { 0 }
+        if ($leftPart -lt $rightPart) { return -1 }
+        if ($leftPart -gt $rightPart) { return 1 }
+    }
+    return 0
+}
+
+function Get-LocalQaFlywayVersionMaximum {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string[]]$Versions)
+
+    if ($Versions.Count -eq 0) { throw 'No Flyway versions were provided.' }
+    $maximum = $null
+    foreach ($version in $Versions) {
+        if ($null -eq $maximum -or
+            (Compare-LocalQaFlywayVersions -Left $version -Right $maximum) -gt 0) {
+            $maximum = $version
+        }
+    }
+    return $maximum
+}
+
+function Assert-LocalQaFlywayHistory {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+        [Parameter(Mandatory)][ValidateSet('Functional', 'Maven')][string]$Lane,
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$SourceVersions,
+        [Parameter(Mandatory)][string]$ExpectedVersion
+    )
+
+    $fieldCount = if ($Lane -eq 'Maven') { 6 } else { 5 }
+    if ($Rows.Count -eq 0 -or $SourceVersions.Count -eq 0) {
+        throw 'Flyway history or repository migration versions are empty.'
+    }
+    foreach ($sourceVersion in $SourceVersions) {
+        if ($sourceVersion -notmatch '^\d+(?:\.\d+)*$') {
+            throw 'Repository migration source contains a malformed version.'
+        }
+    }
+    if ($ExpectedVersion -notmatch '^\d+(?:\.\d+)*$') {
+        throw 'Expected Flyway version is malformed.'
+    }
+
+    $records = [System.Collections.Generic.List[object]]::new()
+    $lastRank = 0
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { throw 'Flyway history contains a null migration record.' }
+        $fields = ([string]$row).Split([char]9, [StringSplitOptions]::None)
+        $rank = 0
+        if ($fields.Count -ne $fieldCount -or $fields[1] -cne '1' -or
+            $fields[3] -notmatch '^\d+$' -or
+            -not [int]::TryParse($fields[3], [ref]$rank) -or $rank -le $lastRank -or
+            [string]::IsNullOrWhiteSpace($fields[4])) {
+            throw 'Flyway history contains a failed, malformed, or unordered migration record.'
+        }
+        if ($fields[4] -ceq 'SQL' -and [string]::IsNullOrWhiteSpace($fields[2])) {
+            throw 'Flyway SQL migration history is missing its checksum.'
+        }
+        $lastRank = $rank
+        $records.Add([pscustomobject]@{ Fields = $fields })
+    }
+
+    $source = @($SourceVersions | Sort-Object -Unique)
+    $appliedVersions = [System.Collections.Generic.List[string]]::new()
+    $baselineVersion = '0'
+    foreach ($record in $records) {
+        $fields = $record.Fields
+        if ([string]::IsNullOrWhiteSpace($fields[0])) { continue }
+        if ($fields[0] -notmatch '^\d+(?:\.\d+)*$') {
+            throw 'Flyway history contains a malformed migration version.'
+        }
+        $appliedVersions.Add($fields[0])
+        if ($fields[4] -ceq 'BASELINE') {
+            if ((Compare-LocalQaFlywayVersions -Left $fields[0] -Right $baselineVersion) -gt 0) {
+                $baselineVersion = $fields[0]
+            }
+        } elseif ($fields[0] -notin $source) {
+            throw 'Flyway history contains a migration version absent from source.'
+        }
+    }
+
+    if ($appliedVersions.Count -eq 0 -or
+        (Compare-LocalQaFlywayVersions `
+            -Left $appliedVersions[$appliedVersions.Count - 1] -Right $ExpectedVersion) -ne 0) {
+        throw 'Flyway history schema version does not match the expected source version.'
+    }
+    $pendingVersions = @(
+        $source | Where-Object {
+            (Compare-LocalQaFlywayVersions -Left $_ -Right $baselineVersion) -gt 0 -and
+            [string]$_ -notin $appliedVersions
+        }
+    )
+    if ($pendingVersions.Count -gt 0) {
+        throw 'Flyway source migrations are pending.'
+    }
+
+    return [pscustomobject]@{
+        AppliedVersions = $appliedVersions.ToArray()
+        BaselineVersion = $baselineVersion
+        CurrentVersion = $appliedVersions[$appliedVersions.Count - 1]
+        RecordCount = $records.Count
+    }
+}
+
 function Assert-AndroidTestLocalMysqlServiceIdentity {
     [CmdletBinding()]
     param(
@@ -716,4 +847,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
