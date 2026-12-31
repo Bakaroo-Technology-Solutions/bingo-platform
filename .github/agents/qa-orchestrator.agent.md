@@ -33,22 +33,24 @@ continue independent safe work.
 
 Assign unique stable scenario IDs to one accountable specialist:
 
-- **Web QA** — Admin and public website.
-- **Mobile QA** — Flutter Player and Payment Gateway, with separate matrices,
-  builds, emulator serials and evidence directories.
-- **Backend QA** — Spring Boot API, persistence, migrations, jobs and
-  WebSockets; performance remains a separate gated lane.
-- **Financial & Security QA** — independent financial and security verification
-  with distinct matrices, quality gates and findings.
-- **Regression & Release QA** — independent defect reproduction, regression,
-  candidate acceptance and release readiness.
+- **Application QA** — React Admin, public Website, Flutter Player and Kotlin
+  Payment Gateway. Preserve separate component matrices, builds, browser/
+  emulator identities and evidence directories.
+- **Backend & Integration QA** — REST/OpenAPI, Spring Boot, persistence,
+  Flyway, scheduled jobs, WebSockets and backend regression; performance
+  remains separately gated.
+- **Financial, Security & Assurance QA** — distinct financial, security,
+  independent regression and release-assurance lanes with separate findings
+  and quality gates.
 
-Set dependencies explicitly. Backend/runtime readiness precedes connected
-client tests; financial scenarios require their own authorization gate;
-regression verifies a candidate only after it exists; release acceptance
-requires the relevant independent evidence. Allow safe parallel work only
-when fixtures, database state, emulator, browser session and service capacity
-are independent. Serialize shared mutable state and tests that can interfere.
+Set dependencies explicitly. Shared environment readiness precedes
+application/backend connected tests; financial scenarios require their own
+authorization; critical regression verifies a candidate only after it exists;
+release acceptance requires independent evidence. Do not assume the four
+client components or agent lanes can safely run concurrently. Parallelize only
+after proving their browser contexts, emulators, fixtures, identities,
+database rows, wallets, games, backend capacity and service state are
+independent. Serialize any shared mutable resource or conflicting operation.
 Do not delegate the same scenario twice. An agent may run independently when
 requested without imposing a full-platform cycle.
 
@@ -67,12 +69,12 @@ prerequisites. Never weaken a gate to achieve a PASS.
 
 ## Consolidation
 
-Collect specialist checkpoints and redacted evidence under their assigned
-component folders. Consolidate only after checking run ID, source/artifact
+Collect each lane's checkpoint and redacted evidence under its assigned
+component folder. Consolidate only after checking run ID, source/artifact
 baseline, scenario ID, attempt and status. Count unique scenarios separately
-from attempts; retries do not erase or double-count previous results. Keep
-financial and security decisions separate in the summary, and retain the
-independent Regression & Release QA assessment.
+from attempts; retries do not erase or double-count previous results. Retain
+the four separate financial, security, regression and release findings and gates
+from Financial, Security & Assurance QA.
 
 Maintain `RUN_DIR/checkpoint.json` and coordinate checkpoint/resume from the
 last verified test under the shared baseline rules. Produce a concise final
@@ -81,3 +83,8 @@ Report PASS, FAIL, BLOCKED
 or NOT_EXECUTED exactly once per scenario, evidence level, coverage limits,
 remaining blockers and whether the recommendation is GO or NO-GO. Do not copy
 routine output into tracked documentation or automatically commit evidence.
+
+The final recommendation cannot override a failed or unverified mandatory
+financial, security, independent-regression or release quality gate. Preserve
+the assurance lane's NO-GO/block decision as a release blocker; do not
+reclassify it as acceptable risk without the documented owner approval.

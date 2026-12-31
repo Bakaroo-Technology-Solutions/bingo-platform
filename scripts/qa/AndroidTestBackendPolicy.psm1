@@ -914,6 +914,41 @@ function Assert-AndroidTestReadonlyGrants {
     }
 }
 
+function Assert-AndroidTestReadonlyMysqlIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$IdentityRow,
+        [Parameter(Mandatory)][string[]]$Grants,
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)][ValidateSet('bingo_qa_test')][string]$Schema
+    )
+
+    if ($Username -notmatch '^[A-Za-z0-9_]+$') {
+        throw 'Read-only database username has an unsupported format.'
+    }
+    $parts = $IdentityRow.Trim() -split "`t"
+    if ($parts.Count -ne 5) {
+        throw 'Read-only QA database identity query returned an unexpected shape.'
+    }
+    $identity = Assert-AndroidTestMysqlIdentity `
+        -IdentityRow ($parts[0..3] -join "`t") -ConfiguredUsername $Username
+    if ([string]::IsNullOrWhiteSpace($identity.ServerHost)) {
+        throw 'Read-only QA database identity is missing its server hostname.'
+    }
+    $authenticatedHost = ($identity.CurrentUser -split '@', 2)[1]
+    $null = Assert-AndroidTestReadonlyGrants -Grants $Grants `
+        -Schema $Schema -Username $Username `
+        -AuthenticatedHost $authenticatedHost -CurrentRole $parts[4]
+
+    return [pscustomobject]@{
+        Database = $identity.Database
+        CurrentUser = $identity.CurrentUser
+        ServerHost = $identity.ServerHost
+        Port = $identity.Port
+        CurrentRole = $parts[4]
+    }
+}
+
 function ConvertTo-AndroidTestEvidenceTimestamp {
     param([Parameter(Mandatory)][object]$Value)
 
@@ -1187,4 +1222,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestEvidenceTimestamp, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestQaSourceFingerprint, Get-AndroidTestBackendLifecycleDecision, Assert-AndroidTestBackendParentRunId, Assert-AndroidTestFunctionalParentRunReadiness, Open-AndroidTestBackendLifecycleLock, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestScheduledJobsDisabled, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestEvidenceTimestamp, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestQaSourceFingerprint, Get-AndroidTestBackendLifecycleDecision, Assert-AndroidTestBackendParentRunId, Assert-AndroidTestFunctionalParentRunReadiness, Open-AndroidTestBackendLifecycleLock, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestReadonlyMysqlIdentity, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestScheduledJobsDisabled, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

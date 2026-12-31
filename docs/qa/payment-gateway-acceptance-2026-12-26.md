@@ -17,9 +17,8 @@ during this run to assert the player-facing `PROCESSING` and `SUCCESSFUL`
 states. Results therefore apply to the checked-out source plus working-tree
 changes, not to a pristine build of the commit alone.
 
-The earlier [gateway readiness report](payment-gateway-readiness-report.md)
-records revision `e2afdc14b6b6261c2b016201b7a5e7cdbe291be5`; its results are
-historical and are not represented as current-commit acceptance.
+Earlier exploratory readiness results were superseded by this acceptance
+record; neither report is current-source certification.
 
 No production endpoint, payment-provider account, production database,
 company handset, or release signing secret was used. No financial operation,

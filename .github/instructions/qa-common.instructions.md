@@ -278,6 +278,22 @@ when safe and within the authorized environment.
 
 Report defects separately from implementation changes.
 
+### Independent verification and release authority
+
+The agent or person that implemented or directed a fix must not certify that
+fix. Critical financial and security findings require a distinct execution
+context or independent reviewer, with separate evidence and disposition.
+Financial integrity, security/authorization, independent regression and release
+assurance are separate lanes even when one agent owns them; retain separate
+matrices, findings, checkpoints and quality gates.
+
+Assign one primary owner to each scenario. Supporting agents may contribute
+distinct evidence, but do not execute the same scenario twice or double-count
+their attempts. Never assume different clients, agents or test lanes are safe
+to run concurrently. Parallelize only after confirming fixtures, users,
+browser sessions, emulators, databases, wallets, games and service capacity
+are independent; otherwise serialize.
+
 Do not commit, push, merge, or create external GitHub issues
 without explicit authorization.
 
@@ -440,3 +456,7 @@ financial integrity is compromised, essential security controls
 fail, or critical business workflows remain unverified.
 
 A GO recommendation must be supported by actual test evidence.
+Any failed, blocked or unverified mandatory financial, security, independent
+regression or release-acceptance gate prevents GO. The orchestrator consolidates
+the decision but cannot override an assurance NO-GO or reclassify a mandatory
+failure as acceptable risk without the documented owner approval.

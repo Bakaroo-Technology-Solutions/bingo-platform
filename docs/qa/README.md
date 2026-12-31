@@ -72,5 +72,4 @@ The focused website defect retest is recorded in
 - [Authorized company-device acceptance checklist](payment-gateway-physical-device-checklist-2026-12-26.md)
 - [Final five-component functional testing — 2026-12-26](platform-final-functional-testing-2026-12-26.md)
 - [Financial integrity review — 2026-12-26](financial-integrity-review-2026-12-26.md)
-- [Final independent QA review](final-independent-qa-review.md)
 - [AI QA agents setup and execution guide](QA_AGENTS_README.md)

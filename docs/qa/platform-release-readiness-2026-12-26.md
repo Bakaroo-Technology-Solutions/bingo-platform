@@ -162,8 +162,9 @@ discrepancy should be resolved through an explicit correction note.
   labeling or correction include:
   - `docs/qa/qa-blockers-and-approvals.md` (2026-11-13 snapshot; V22/V26/V40
     references do not describe the current V169 source rehearsal).
-  - `docs/functional-acceptance-report.md` (2026-12-23; baseline
-    `129ec1e7e551e46e0c874cdb27566d3e786de7c2`).
+  - The earlier 2026-12-23 functional-acceptance findings were superseded by
+    the later 2026-12-26 component results and this release decision; their
+    results are not current certification.
   - `docs/engineering/REPORTING_ARCHITECTURE.md` and
     `docs/architecture/notification-admin.md`, which still describe legacy
     `ADMIN`/`SUPPORT` authorization language.

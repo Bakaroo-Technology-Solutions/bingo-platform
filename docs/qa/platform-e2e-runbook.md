@@ -20,6 +20,25 @@ not current-source certification or connected E2E acceptance. See the
 [remediation report](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/remediation-report.md),
 and [run manifest](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/run-manifest.json).
 
+## Four-agent ownership and handoff
+
+Use the maintained ownership matrix and handoff contract in
+[QA_AGENTS_README.md](QA_AGENTS_README.md). The QA Orchestrator establishes the
+shared run/source/artifact baseline, performs safe common preflight once,
+assigns unique scenarios and checkpoints, and consolidates results. Application
+QA owns actual Admin, Website, Player and Payment Gateway interaction;
+Backend & Integration QA owns APIs, persistence, migrations, jobs, WebSockets
+and backend regression; Financial, Security & Assurance QA retains separate
+financial, security, independent critical-defect regression and release gates.
+
+Preflight reuse is valid only while relevant environment identities remain
+unchanged. Do not assume component lanes can run concurrently: serialize
+shared browsers, emulators, identities, fixtures, databases and mutable game or
+financial state. The Orchestrator cannot override a mandatory failed or
+unverified financial, security, regression or release gate. The source
+scenario matrices retain historical results; the owner map does not certify
+them for a current run.
+
 ## Database boundaries and safety
 
 | Target | Permitted purpose | Restrictions |

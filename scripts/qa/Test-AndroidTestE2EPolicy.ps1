@@ -122,6 +122,35 @@ Assert-Rejected 'missing MySQL password' {
     Assert-AndroidTestE2EEnvironment -EnvironmentName 'android-test' -BackendUrl 'http://127.0.0.1:8080' -EmulatorBackendUrl 'http://10.0.2.2:8080' -JdbcUrl $validJdbcUrl -MysqlUsername 'runner' -MysqlPassword ''
 }
 
+$readonlyIdentity = "bingo_qa_test`tqa_readonly@localhost`tEQUAR-DELL-XPS1`t3306`tNONE"
+$readonlyGrants = @(
+    "GRANT USAGE ON *.* TO 'qa_readonly'@'localhost'",
+    "GRANT SELECT ON ``bingo\_qa\_test``.* TO 'qa_readonly'@'localhost'"
+)
+$verifiedReadonlyIdentity = Assert-AndroidTestReadonlyMysqlIdentity `
+    -IdentityRow $readonlyIdentity -Grants $readonlyGrants `
+    -Schema 'bingo_qa_test' -Username 'qa_readonly'
+if ($verifiedReadonlyIdentity.Database -ne 'bingo_qa_test' -or
+    $verifiedReadonlyIdentity.Port -ne 3306 -or
+    $verifiedReadonlyIdentity.CurrentRole -cne 'NONE') {
+    throw 'Valid read-only MySQL identity regression failed.'
+}
+Assert-Rejected 'read-only MySQL identity has writable grants' {
+    Assert-AndroidTestReadonlyMysqlIdentity -IdentityRow $readonlyIdentity `
+        -Grants @($readonlyGrants + "GRANT UPDATE ON ``bingo\_qa\_test``.* TO 'qa_readonly'@'localhost'") `
+        -Schema 'bingo_qa_test' -Username 'qa_readonly'
+}
+Assert-Rejected 'read-only MySQL identity has an active role' {
+    Assert-AndroidTestReadonlyMysqlIdentity `
+        -IdentityRow "bingo_qa_test`tqa_readonly@localhost`tEQUAR-DELL-XPS1`t3306`tqa_role" `
+        -Grants $readonlyGrants -Schema 'bingo_qa_test' -Username 'qa_readonly'
+}
+Assert-Rejected 'read-only MySQL identity uses an empty hostname' {
+    Assert-AndroidTestReadonlyMysqlIdentity `
+        -IdentityRow "bingo_qa_test`tqa_readonly@localhost`t`t3306`tNONE" `
+        -Grants $readonlyGrants -Schema 'bingo_qa_test' -Username 'qa_readonly'
+}
+
 $runtime = Assert-AndroidTestBackendRuntimeIdentity `
     -BackendIdentity $validIdentity `
     -RuntimeIdentityLine $validRuntimeLine `

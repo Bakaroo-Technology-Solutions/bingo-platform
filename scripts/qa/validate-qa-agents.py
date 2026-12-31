@@ -1,65 +1,50 @@
 #!/usr/bin/env python3
-"""Read-only structural checks for Sunset Bingo's six QA agents and policies."""
+"""Read-only structural checks for Sunset Bingo's QA agents and policies."""
 from pathlib import Path
 import argparse
+import json
 import re
 import sys
+import unicodedata
+from urllib.parse import unquote
 
 AGENTS = {
     "qa-orchestrator": "QA Orchestrator",
-    "web-qa": "Web QA",
-    "mobile-qa": "Mobile QA",
-    "backend-qa": "Backend QA",
-    "financial-security-qa": "Financial & Security QA",
-    "regression-release-qa": "Regression & Release QA",
+    "application-qa": "Application QA",
+    "backend-integration-qa": "Backend & Integration QA",
+    "financial-security-assurance-qa": "Financial, Security & Assurance QA",
 }
-SUPERSEDED = (
-    "admin-qa", "website-qa", "payment-gateway-qa", "performance-qa",
-    "financial-qa", "security-qa", "regression-qa",
-    "release-operations-qa",
-)
 SPECIALIZATION_MARKERS = {
     "qa-orchestrator": (
-        "master test plan", "source fingerprint", "Web QA", "Mobile QA",
-        "Backend QA", "Financial & Security QA", "Regression & Release QA",
+        "master test plan", "source fingerprint", "Application QA",
+        "Backend & Integration QA", "Financial, Security & Assurance QA",
         "serialize", "performance/load testing is a separate execution lane",
-        "unique scenarios",
+        "unique scenarios", "cannot override a failed",
     ),
-    "web-qa": (
-        "http://127.0.0.1:5174", "http://127.0.0.1:4321", "Playwright",
-        "web/admin/", "web/website/", "responsive", "accessibility",
-        "localization", "protected routes", "role assignment reasons",
-        "session scheduling", "campaign eligibility", "terms, privacy",
+    "application-qa": (
+        "React Admin", "Public Website", "Flutter Player",
+        "Kotlin Payment Gateway", "Playwright MCP", "Mobile MCP",
+        "Computer MCP", "emulator-5554", "emulator-5556",
+        "web/admin/", "web/website/", "mobile/player/",
+        "mobile/payment-gateway/", "gateway-runtime-evidence.json",
+        "DEV-01", "physical-device acceptance", "SMS",
+        "deposit-reference submission",
     ),
-    "mobile-qa": (
-        "Flutter Player", "Kotlin Payment Gateway", "emulator-5554",
-        "emulator-5556", "mobile/player/", "mobile/payment-gateway/",
-        "SMS ingestion", "deposit-reference", "push and in-app notifications",
-        "session-replacement", "replay", "gateway-runtime-evidence.json",
-        "screenshot path relative", "invalid codes/credentials",
-        "insufficient balance", "Ethiopian/Gregorian calendars",
-        "out-of-order", "device reboot",
+    "backend-integration-qa": (
+        "Spring Boot", "OpenAPI", "MySQL", "Flyway", "WebSocket",
+        "bingo_qa_test", "bingo_qa_maven_test", "performance/",
+        "separate, explicitly approved lane", "concurrency",
+        "resilience", "backend regression",
     ),
-    "backend-qa": (
-        "Spring Boot", "OpenAPI", "MySQL", "Flyway", "scheduled-job",
-        "WebSocket", "bingo_qa_test", "bingo_qa_maven_test",
-        "performance/", "separate gated lane", "concurrency",
-        "pagination/filter/sort", "authoritative draw", "outbox",
-        "Hibernate schema validation", "latency",
-    ),
-    "financial-security-qa": (
-        "double-entry", "wallet reconciliation", "idempotency",
-        "permission-based RBAC", "financial/", "security/",
-        "separate from security results", "separate from financial results",
-        "independently verifies backend and client outcomes",
-        "total debits equal credits", "concurrent duplicate references",
-        "cross-account exposure",
-    ),
-    "regression-release-qa": (
-        "regression", "release", "fix", "source fingerprints",
-        "artifact provenance", "physical-device", "rollback",
-        "GO/NO-GO", "must not independently certify", "VERIFIED_FIXED",
-        "protected-branch checks", "APK/AAB", "observability/alerts",
+    "financial-security-assurance-qa": (
+        "double-entry", "wallet", "idempotency", "permission-based RBAC",
+        "Financial Integrity", "Security & Authorization",
+        "Independent Regression", "Release Assurance", "financial/",
+        "security/", "regression/", "release/",
+        "distinct execution context or independent reviewer",
+        "independently exercise the relevant client",
+        "backend/API boundary",
+        "cannot convert a failure or mandatory blocker into GO",
     ),
 }
 SHARED = ".github/instructions/qa-common.instructions.md"
@@ -140,7 +125,6 @@ def frontmatter(source):
             if key in data:
                 raise ValueError("duplicate frontmatter key: " + key)
             if value.startswith('"') and value.endswith('"'):
-                import json
                 value = json.loads(value)
             elif any(char in value for char in ("#", ": ", "[", "]", "{", "}")):
                 raise ValueError("non-simple YAML; install PyYAML to validate")
@@ -165,6 +149,52 @@ def frontmatter(source):
     if not isinstance(data, dict):
         raise ValueError("frontmatter must be a mapping")
     return data, "\n".join(lines[end + 1:])
+
+
+def markdown_anchors(source):
+    anchors = set()
+    counts = {}
+    for heading in re.findall(r"(?m)^#{1,6}\s+(.+?)\s*#*\s*$", source):
+        text = re.sub(r"`([^`]*)`", r"\1", heading).strip().lower()
+        text = unicodedata.normalize("NFKD", text)
+        text = "".join(
+            char for char in text
+            if char.isalnum() or char.isspace() or char == "-"
+        )
+        base = re.sub(r"\s+", "-", text).strip("-")
+        count = counts.get(base, 0)
+        counts[base] = count + 1
+        anchors.add(base if count == 0 else f"{base}-{count}")
+    return anchors
+
+
+def check_markdown_links(path, source, root, errors):
+    pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+    for match in pattern.finditer(source):
+        target = match.group(1).strip()
+        if target.startswith("<") and ">" in target:
+            target = target[1:target.index(">")]
+        else:
+            target = target.split()[0]
+        target = unquote(target)
+        if not target or target.startswith(("https://", "http://", "mailto:", "data:")):
+            continue
+        target_path, separator, fragment = target.partition("#")
+        if target_path:
+            resolved = (root / path).parent.joinpath(target_path).resolve()
+            if not resolved.is_file():
+                errors.append(f"{path}: broken local link target {target_path}")
+                continue
+        else:
+            resolved = (root / path).resolve()
+        if separator and fragment and resolved.suffix.lower() == ".md":
+            try:
+                linked_source = resolved.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeError) as exc:
+                errors.append(f"{path}: cannot read link target {target_path}: {exc}")
+                continue
+            if fragment not in markdown_anchors(linked_source):
+                errors.append(f"{path}: broken Markdown anchor {target}")
 
 
 def main():
@@ -194,16 +224,14 @@ def main():
         for path in (root / ".github/agents").glob("*.agent.md")
     }
     check(actual_agents == set(AGENTS),
-          "active agent files differ from the required six: "
+          "active agent files differ from the required four: "
           + ", ".join(sorted(actual_agents)))
-    for stem in SUPERSEDED:
-        check(not (root / f".github/agents/{stem}.agent.md").exists(),
-              f"superseded agent definition remains: {stem}.agent.md")
 
     for stem, expected_name in AGENTS.items():
         path = f".github/agents/{stem}.agent.md"
         try:
-            data, body = frontmatter(read(path))
+            source = read(path)
+            data, body = frontmatter(source)
             check(data.get("name") == expected_name,
                   f"{path}: expected name {expected_name}")
             check(isinstance(data.get("description"), str)
@@ -238,7 +266,8 @@ def main():
             "http://127.0.0.1:8080", "http://127.0.0.1:4321",
             "http://10.0.2.2:8080", "android-test", "localDebug",
             "Performance/load testing is a separate gated lane",
-            "test-results/qa-runs/<RUN_ID>/",
+            "Independent verification and release authority",
+            "cannot override", "must not certify",
         ):
             check(marker.lower() in normalized_shared.lower(),
                   f"shared instructions: missing {marker}")
@@ -268,25 +297,73 @@ def main():
     check("QA application testing is local-only" in general,
           "repository-wide instructions: missing local-only QA policy")
     check(GUIDE in general,
-          "repository-wide instructions: missing six-agent guide reference")
+          "repository-wide instructions: missing QA guide reference")
+    check("four maintained QA agents" in general,
+          "repository-wide instructions: expected four-agent architecture")
 
     guide = read(GUIDE)
     for marker in (
         "Agent architecture", "Playwright MCP", "Mobile MCP", "checkpoint",
         "test-results/qa-runs/<RUN_ID>/", "validate-qa-agents.py",
         "financial/", "security/", "mobile/player/",
-        "mobile/payment-gateway/",
+        "mobile/payment-gateway/", "Stable scenario ownership",
+        "DEV-25", "Financial integrity gate",
     ):
         check(marker.lower() in guide.lower(), f"guide: missing {marker}")
     for name in AGENTS.values():
         check(name in guide, f"guide: missing {name}")
-    for name in (
-        "Admin QA", "Website QA", "Payment Gateway QA", "Performance QA",
-        "Financial QA", "Security QA", "Regression QA",
-        "Release and Operations QA",
-    ):
-        check(f"| {name} |" not in guide,
-              f"guide: obsolete agent role remains: {name}")
+
+    platform_matrix = read("docs/qa/platform-e2e-scenario-matrix.md")
+    platform_ids = re.findall(
+        r"(?m)^\|\s*([A-Z][A-Z0-9]*-\d+)\s*\|", platform_matrix
+    )
+    device_matrix = read(
+        "docs/qa/payment-gateway-physical-device-checklist-2026-12-26.md"
+    )
+    device_ids = re.findall(r"(?m)^\|\s*(DEV-\d+)\s*\|", device_matrix)
+    ownership_section = re.search(
+        r"(?ms)^## Stable scenario ownership\s*\n(.*?)(?=^## )", guide
+    )
+    check(ownership_section is not None,
+          "guide: missing bounded stable scenario ownership section")
+    if ownership_section:
+        platform_owners = re.findall(
+            r"(?m)^\|\s*([A-Z][A-Z0-9]*-\d+)\s*\|\s*([^|]+?)\s*\|",
+            ownership_section.group(1),
+        )
+        platform_owners = [
+            row for row in platform_owners if not row[0].startswith("DEV-")
+        ]
+        device_owners = re.findall(
+            r"(?m)^\|\s*(DEV-\d+)\s*\|\s*([^|]+?)\s*\|",
+            ownership_section.group(1),
+        )
+        expected_owner_names = set(AGENTS.values()) - {"QA Orchestrator"}
+        for label, source_ids, owner_rows in (
+            ("platform", platform_ids, platform_owners),
+            ("device", device_ids, device_owners),
+        ):
+            ids = [row[0] for row in owner_rows]
+            check(len(source_ids) == len(set(source_ids)),
+                  f"{label} scenario source contains duplicate IDs")
+            check(len(ids) == len(set(ids)),
+                  f"{label} ownership map contains duplicate IDs")
+            check(set(ids) == set(source_ids),
+                  f"{label} ownership IDs do not match maintained scenario matrix")
+            for scenario_id, owner in owner_rows:
+                check(owner in expected_owner_names,
+                      f"{label} scenario {scenario_id} has unknown owner {owner}")
+        device_assurance = dict(re.findall(
+            r"(?m)^\|\s*(DEV-\d+)\s*\|[^|]*\|\s*([^|]+?)\s*\|",
+            ownership_section.group(1),
+        ))
+        for scenario_id in ("DEV-01", "DEV-02", "DEV-25"):
+            check(device_assurance.get(scenario_id) == "Release evidence review",
+                  f"device scenario {scenario_id}: missing independent release review")
+        check(device_assurance.get("DEV-09") == "Security/privacy review",
+              "device scenario DEV-09: missing independent security/privacy review")
+        check(device_assurance.get("DEV-24") == "Financial integrity gate",
+              "device scenario DEV-24: missing financial integrity gate")
 
     runbook = read("docs/qa/platform-e2e-runbook.md")
     for marker in (
@@ -295,8 +372,17 @@ def main():
         "http://127.0.0.1:5174", "http://127.0.0.1:8080",
         "http://127.0.0.1:4321", "http://10.0.2.2:8080",
         "DPAPI-protected database verification",
+        "Four-agent ownership and handoff",
+        "Financial, Security & Assurance QA",
     ):
         check(marker in runbook, f"runbook: missing requirement {marker}")
+
+    for path in (
+        GUIDE, "docs/qa/platform-e2e-runbook.md",
+        *[f".github/agents/{stem}.agent.md" for stem in AGENTS],
+    ):
+        source = read(path)
+        check_markdown_links(path, source, root, errors)
 
     if args.require_repo:
         for path in POLICIES:
@@ -330,9 +416,8 @@ def main():
         for message in errors:
             print("FAIL:", message, file=sys.stderr)
         return 1
-    print("PASS: six QA agents, coverage ownership, shared safeguards, "
-          "evidence paths and repository references"
-          + ("." if args.require_repo else "."))
+    print("PASS: four QA agents, scenario ownership, shared safeguards, "
+          "evidence paths and documentation links")
     print("Structural checks only; MCP connectivity and actual QA are not validated.")
     return 0
 

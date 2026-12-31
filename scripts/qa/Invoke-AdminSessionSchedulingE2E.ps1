@@ -174,34 +174,18 @@ $mysqlSecurePassword = ConvertTo-SecureString -String $mysqlPassword -AsPlainTex
 $mysqlPassword = $null
 
 function Invoke-QaMysql([string]$Sql) {
-    if (@($Sql -split ';' | Where-Object {
-        -not [string]::IsNullOrWhiteSpace($_) -and
-        $_ -notmatch '^\s*SELECT\b' -and $_ -notmatch '^\s*SHOW GRANTS FOR CURRENT_USER\(\)\s*$'
-    }).Count -gt 0) {
-        throw 'Admin E2E database snapshots permit SELECT statements only.'
-    }
-    $result = Invoke-LocalQaMySqlQuery -ExecutablePath $mysqlClientPath `
-        -Username $mysqlUser -Database 'bingo_qa_test' -Sql $Sql -Password $mysqlSecurePassword
-    if ($result.ExitCode -ne 0) {
-        throw (Format-LocalQaMySqlFailure -Result $result -Context 'Read-only Admin QA MySQL query failed')
-    }
-    return ,@($result.Output | ForEach-Object { [string]$_ })
+    $rows = Invoke-LocalQaReadOnlyMySqlQuery -ExecutablePath $mysqlClientPath `
+        -Username $mysqlUser -Database 'bingo_qa_test' -Sql $Sql `
+        -Password $mysqlSecurePassword -Context 'Read-only Admin QA MySQL query failed'
+    return ,@($rows)
 }
 
 function Assert-QaReadonlyIdentity {
     $identityRows = Invoke-QaMysql 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
     if ($identityRows.Count -ne 1) { throw 'Read-only QA database identity query returned an unexpected shape.' }
-    $parts = $identityRows[0] -split "`t"
-    if ($parts.Count -ne 5 -or $parts[0] -cne 'bingo_qa_test' -or
-        $parts[1] -notmatch ('^' + [regex]::Escape($mysqlUser) + '@(localhost|127\.0\.0\.1)$') -or
-        [string]::IsNullOrWhiteSpace($parts[2]) -or $parts[3] -cne '3306' -or $parts[4] -cne 'NONE') {
-        throw 'Read-only QA database connection identity is not the exact local schema/account.'
-    }
     $grantRows = Invoke-QaMysql 'SHOW GRANTS FOR CURRENT_USER()'
-    $null = Assert-AndroidTestReadonlyGrants -Grants $grantRows -Schema 'bingo_qa_test' `
-        -Username $mysqlUser `
-        -AuthenticatedHost ([regex]::Match($parts[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
-        -CurrentRole $parts[4]
+    $null = Assert-AndroidTestReadonlyMysqlIdentity -IdentityRow $identityRows[0] `
+        -Grants $grantRows -Schema 'bingo_qa_test' -Username $mysqlUser
 }
 
 function Get-QaSnapshot {

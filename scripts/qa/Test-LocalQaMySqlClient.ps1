@@ -194,6 +194,51 @@ exit 7
         throw 'MySQL failure details were not formatted without credential leakage.'
     }
 
+    $readonlyPassword = ConvertTo-SecureString -String $testPassword -AsPlainText -Force
+    $originalQueryFunction = & $module {
+        (Get-Item Function:\Invoke-LocalQaMySqlQuery).ScriptBlock
+    }
+    try {
+        & $module {
+            Set-Item -Path Function:\Invoke-LocalQaMySqlQuery -Value {
+                [pscustomobject]@{
+                    ExitCode = 0
+                    Output = @('synthetic-read-only-row')
+                    Diagnostic = $null
+                    ErrorCode = $null
+                    SqlState = $null
+                    TimedOut = $false
+                }
+            }
+        }
+        $readonlyRows = Invoke-LocalQaReadOnlyMySqlQuery `
+            -ExecutablePath $probePath -Username 'qa_readonly' `
+            -Database 'bingo_qa_test' `
+            -Sql 'SELECT 1; SHOW GRANTS FOR CURRENT_USER()' `
+            -Password $readonlyPassword -Context 'Synthetic read-only query failed'
+        if ($readonlyRows.Count -ne 1 -or $readonlyRows[0] -cne 'synthetic-read-only-row') {
+            throw 'Shared read-only MySQL helper did not preserve query output.'
+        }
+        $writeRejected = $false
+        try {
+            $null = Invoke-LocalQaReadOnlyMySqlQuery `
+                -ExecutablePath $probePath -Username 'qa_readonly' `
+                -Database 'bingo_qa_test' -Sql 'SELECT 1; DELETE FROM wallets' `
+                -Password $readonlyPassword -Context 'Synthetic read-only query failed'
+        } catch {
+            $writeRejected = $_.Exception.Message -match 'permit SELECT statements'
+        }
+        if (-not $writeRejected) {
+            throw 'Shared read-only MySQL helper accepted a state-changing statement.'
+        }
+    } finally {
+        & $module {
+            param($ScriptBlock)
+            Set-Item -Path Function:\Invoke-LocalQaMySqlQuery -Value $ScriptBlock
+        } $originalQueryFunction
+        $readonlyPassword.Dispose()
+    }
+
     Write-Host 'PASS: PowerShell 7 native argument boundaries, synthetic special-character passwords, isolated login paths, exit/error capture, and password-safe diagnostics.'
 } finally {
     if ($null -ne $passwordSecure) { $passwordSecure.Dispose() }
