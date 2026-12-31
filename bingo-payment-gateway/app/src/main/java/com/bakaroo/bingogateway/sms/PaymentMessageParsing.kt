@@ -349,7 +349,7 @@ class TelebirrIncomingSmsParser(
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss", Locale.ROOT)
                 .withResolverStyle(ResolverStyle.STRICT)
         val PAYMENT_DESCRIPTION = Regex(
-            """(?is)\bYou\s+have\s+received\s+ETB\s+([\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*([^()\r\n]+?)\s*\)\s*on\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
+            """(?is)\bYou\s+have\s+received\s+ETB\s+([\p{Nd},]+(?:\.[\p{Nd}]{1,2})?)\s+from\s+.+?\s*\(\s*([^()\r\n]+?)\s*\)(?:\s+[0-9]+(?=\s))?\s*on\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})\s*[.!]?""",
         )
         val OUTGOING_DESCRIPTION = Regex(
             """(?i)\bYou\s+have\s+transferred\s+ETB\s+""",

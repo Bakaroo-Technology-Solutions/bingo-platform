@@ -262,6 +262,48 @@ class PaymentMessageParsingTest {
     }
 
     @Test
+    fun parsesPersonalAndMerchantIncomingTemplatesAsTheSamePayment() {
+        val personal = """
+            Dear TEST RECIPIENT
+            You have received ETB 5.00 from TEST SENDER(2519****2426)  on 20/12/2026 18:10:49.
+            Your transaction number is TEST000002. Your current E-Money Account balance is ETB 500.00.
+            Thank you for using telebirr
+            Ethio telecom
+        """.trimIndent()
+        val merchant = personal.replace(")  on", ") 123456 on")
+
+        val personalEvent = (PaymentMessageParserRegistry.production.parse("127", personal, 13L)
+            as PaymentParserResult.Parsed).event
+        val merchantEvent = (PaymentMessageParserRegistry.production.parse("127", merchant, 13L)
+            as PaymentParserResult.Parsed).event
+
+        assertEquals(personalEvent, merchantEvent)
+        assertEquals(personalEvent.toGatewayPayload(), merchantEvent.toGatewayPayload())
+        assertEquals(personalEvent.stableFingerprintMaterial(), merchantEvent.stableFingerprintMaterial())
+        assertEquals("5.00", merchantEvent.amount.toPlainString())
+        assertEquals("2519****2426", merchantEvent.payerPhoneNumber)
+        assertEquals("TEST000002", merchantEvent.transactionReference)
+        assertEquals(Instant.parse("2026-12-20T15:10:49Z"), merchantEvent.transactionTimestampUtc)
+    }
+
+    @Test
+    fun rejectsMalformedMerchantIdentifiersInIncomingDescriptions() {
+        listOf("ABC123", "12-34", "123 456", "123on").forEach { identifier ->
+            val message = if (identifier == "123on") {
+                pg01Incoming.replace(")  on ", ") 123on ")
+            } else {
+                pg01Incoming.replace(")  on ", ") $identifier on ")
+            }
+            val result = PaymentMessageParserRegistry.production.parse("127", message, 14L)
+            assertEquals(
+                identifier,
+                "AMBIGUOUS_TRANSACTION_DESCRIPTION",
+                (result as PaymentParserResult.ReviewRequired).reasonCode,
+            )
+        }
+    }
+
+    @Test
     fun rejectsAmbiguousReferencesAndConflictingIncomingDescriptions() {
         val ambiguousReference = pg01Incoming + " Your transaction number is OTHER000003."
         assertEquals(
@@ -270,7 +312,7 @@ class PaymentMessageParsingTest {
                 as PaymentParserResult.ReviewRequired).reasonCode,
         )
         val conflictingAmount = pg01Incoming +
-            " You have received ETB 11,000.00 from another sender (2519****2426) on 20/12/2026 18:10:49."
+            " You have received ETB 11,000.00 from another sender (2519****2426) 123456 on 20/12/2026 18:10:49."
         assertEquals(
             "AMBIGUOUS_TRANSACTION_DESCRIPTION",
             (PaymentMessageParserRegistry.production.parse("127", conflictingAmount, 14L)

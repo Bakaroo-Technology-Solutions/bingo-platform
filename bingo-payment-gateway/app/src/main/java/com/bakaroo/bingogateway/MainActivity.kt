@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                     title = {
                         Text(
                             when (destination) {
-                                GatewayDestination.STATUS -> "Sunset Payment Gateway • ${GatewayEnvironment.name}"
+                                GatewayDestination.STATUS -> "Sunset Payment Gateway"
                                 GatewayDestination.EVENTS -> "Payment events"
                                 GatewayDestination.DEVICE_SETUP -> "Device setup"
                             },
@@ -748,9 +748,8 @@ class MainActivity : ComponentActivity() {
         Text(
             text = buildAnnotatedString {
                 withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                    append(label)
+                    append("$label: ")
                 }
-                append("  ")
                 withStyle(
                     SpanStyle(
                         color = detailValueColor(label, value),
