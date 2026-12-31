@@ -2,6 +2,7 @@ import 'community_info_button.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
 import 'package:bingo_player/src/features/community/domain/community_models.dart';
 import 'package:flutter/material.dart';
@@ -141,8 +142,8 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                           margin: EdgeInsets.zero,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
+                              horizontal: 16,
+                              vertical: 14,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,9 +154,14 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                                   children: [
                                     Text(
                                       '${data.myPoints} ${l.communityPoints}',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleMedium,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.copyWith(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
+                                          ),
                                     ),
                                     Text(
                                       '${l.leaderboardYourRank}: ${data.myRank ?? '—'}',
@@ -192,9 +198,48 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                           ),
                         ),
                         if (data.entries.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(l.leaderboardEmpty),
+                          Card(
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                24,
+                                20,
+                                20,
+                              ),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    width: 64,
+                                    height: 64,
+                                    decoration: BoxDecoration(
+                                      color: BingoGamePalette.lilac,
+                                      borderRadius: BorderRadius.circular(21),
+                                    ),
+                                    child: Icon(
+                                      Icons.leaderboard_rounded,
+                                      size: 32,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    l.leaderboardEmpty,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         const SizedBox(height: 12),
                         for (final row in data.entries)

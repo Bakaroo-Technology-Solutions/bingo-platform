@@ -59,6 +59,10 @@ void main() {
       final identity = find.byKey(const ValueKey('profile-identity-card'));
       final balance = find.byKey(const ValueKey('profile-balance-card'));
       final referral = find.byKey(const ValueKey('profile-referral-card'));
+      expect(find.text('••••'), findsNWidgets(3));
+      await tester.tap(find.byTooltip('Show balances'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('125.50'), findsWidgets);
       expect(
         tester.getTopLeft(identity).dy,
         lessThan(tester.getTopLeft(balance).dy),
@@ -324,6 +328,8 @@ void main() {
     final calendar = find.byType(CalendarPreferenceSelector);
     await tester.ensureVisible(calendar);
     final calendarDropdown = find.byKey(const ValueKey('AUTO-false'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+    await tester.pumpAndSettle();
     api.failCalendarUpdate = true;
     await tester.tap(calendarDropdown);
     await tester.pumpAndSettle();
@@ -331,6 +337,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l.calendarPreferenceSaveFailed), findsOneWidget);
 
+    await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+    await tester.pumpAndSettle();
     await tester.tap(calendarDropdown);
     await tester.pumpAndSettle();
     await tester.tap(find.text(l.calendarGregorian).last);

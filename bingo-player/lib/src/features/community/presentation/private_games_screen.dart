@@ -1169,35 +1169,38 @@ class _CreatePrivateGameScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: PlayerSpacing.xs,
-                          runSpacing: PlayerSpacing.xs,
+                        Row(
                           children: [
-                            ChoiceChip(
-                              key: const ValueKey('private-access-code'),
-                              avatar: const Icon(Icons.key_outlined),
-                              label: Text(l.privateInvitationAccess),
-                              selected: _accessMode == 'INVITE_CODE',
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => setState(() {
-                                      _accessMode = 'INVITE_CODE';
-                                      _changed();
-                                      _error = null;
-                                    }),
+                            Expanded(
+                              child: _PrivateAccessOption(
+                                key: const ValueKey('private-access-code'),
+                                icon: Icons.key_outlined,
+                                label: l.privateInvitationAccess,
+                                selected: _accessMode == 'INVITE_CODE',
+                                onTap: _busy
+                                    ? null
+                                    : () => setState(() {
+                                        _accessMode = 'INVITE_CODE';
+                                        _changed();
+                                        _error = null;
+                                      }),
+                              ),
                             ),
-                            ChoiceChip(
-                              key: const ValueKey('private-access-selected'),
-                              avatar: const Icon(Icons.group_outlined),
-                              label: Text(l.privateInvitedPlayersOnly),
-                              selected: _accessMode == 'SELECTED_PLAYERS',
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => setState(() {
-                                      _accessMode = 'SELECTED_PLAYERS';
-                                      _changed();
-                                      _error = null;
-                                    }),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _PrivateAccessOption(
+                                key: const ValueKey('private-access-selected'),
+                                icon: Icons.group_outlined,
+                                label: l.privateInvitedPlayersOnly,
+                                selected: _accessMode == 'SELECTED_PLAYERS',
+                                onTap: _busy
+                                    ? null
+                                    : () => setState(() {
+                                        _accessMode = 'SELECTED_PLAYERS';
+                                        _changed();
+                                        _error = null;
+                                      }),
+                              ),
                             ),
                           ],
                         ),
@@ -1526,6 +1529,10 @@ class _PrivateGameSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(PlayerRadii.card - 3),
+      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+    ),
     child: Padding(
       padding: const EdgeInsets.all(PlayerSpacing.md),
       child: Column(
@@ -1674,6 +1681,69 @@ class _PrivatePatternPreviewGrid extends StatelessWidget {
                   : null,
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivateAccessOption extends StatelessWidget {
+  const _PrivateAccessOption({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = selected ? colors.primary : colors.onSurfaceVariant;
+    return Material(
+      color: selected ? BingoGamePalette.lilac : colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(PlayerRadii.control),
+        side: BorderSide(
+          color: selected
+              ? colors.primary.withValues(alpha: .24)
+              : colors.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18, color: foreground),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -16,8 +16,25 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('wallet starts with hidden balances and can reveal them', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'player.hideBalances': false});
+    final repository = _DepositRepository();
+    _setTestViewport(tester);
+    await tester.pumpWidget(_app(repository, initialTab: 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('••••'), findsNWidgets(3));
+    await tester.tap(find.byTooltip('Show balances'));
+    await tester.pumpAndSettle();
+    expect(find.text('••••'), findsNothing);
+    expect(find.byTooltip('Hide balances'), findsOneWidget);
+  });
+
   test('parses the backend provider code for a receiving account', () {
     final account = DepositReceivingAccount.fromJson({
       'id': 21,

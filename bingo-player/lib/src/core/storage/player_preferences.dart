@@ -98,7 +98,10 @@ class PlayerPreferences extends ChangeNotifier {
     autoMark = prefs.getBool(_autoMarkKey) ?? true;
     hideUnregisteredCards = prefs.getBool(_hideUnregisteredKey) ?? false;
     soundEnabled = prefs.getBool(_soundKey) ?? true;
-    hideBalances = prefs.getBool(_hideBalancesKey) ?? true;
+    // Always start a new app session with balances hidden. A player's reveal
+    // choice remains shared between the wallet and profile for this session.
+    hideBalances = true;
+    await prefs.setBool(_hideBalancesKey, true);
     notificationsEnabled = prefs.getBool(_notificationsKey) ?? false;
     final savedNotificationMode = prefs.getString(_notificationModeKey);
     notificationMode =
