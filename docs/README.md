@@ -49,7 +49,6 @@ documents.
 - [Notification timing policy](notification-timing-policy.md)
 - [FCM setup](fcm-setup.md)
 - [Backend scheduled-process inventory](scheduled-processes.md)
-- [Scheduled game-job operations](runbooks/scheduled-jobs.md)
 - [Game reminder scheduler](game-reminder-scheduler.md)
 
 ## Reporting

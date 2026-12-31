@@ -38,6 +38,14 @@ operations are disabled.
 | Payment Gateway security-data retention | `PaymentGatewayRetentionJob`; fixed delay and initial delay 1 h | Global controls plus `app.payment-gateway.retention-enabled` | Removes expired nonce/rate-limit/invitation rows and clears expired payer-phone fingerprints from gateway/deposit evidence records. It does not alter wallet balances or ledger journals. |
 | Payment Gateway operational metrics | `PaymentGatewayOperationalMetrics.refreshBacklog`; fixed delay 15 s | Global scheduling controls | Read-only backlog query refreshes an in-memory Micrometer gauge. |
 
+Game-job intervals can be overridden through their corresponding `APP_JOBS_*`
+environment variables. Fixed delays begin after the prior invocation completes,
+and each backend instance runs its own scheduled invocation. Failures are
+recorded in scheduler health and rethrown; later sweeps revisit due work from
+persisted state. The former `bingo-batch.service` and its metadata are separate
+deployment concerns; do not start a second game runner or alter batch tables
+to enable these backend-owned jobs.
+
 Two related workflows are deliberately not scheduled: historical closed-session
 claim reconciliation is an Admin-only assess/explicit-process workflow, and
 legacy pending prize-entitlement recovery requires an authorized Admin request.
