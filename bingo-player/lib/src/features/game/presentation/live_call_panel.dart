@@ -152,7 +152,8 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
     final latest = widget.draws.isEmpty ? null : widget.draws.last;
     final drawCount = widget.drawCount ?? widget.draws.length;
     final deadline = widget.claimDeadline;
-    final remainingMilliseconds = deadline?.difference(DateTime.now()).inMilliseconds ?? 0;
+    final remainingMilliseconds =
+        deadline?.difference(DateTime.now()).inMilliseconds ?? 0;
     final claimSecondsRemaining = remainingMilliseconds <= 0
         ? 0
         : (remainingMilliseconds + 999) ~/ 1000;
@@ -169,14 +170,14 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
         ? Colors.black
         : Colors.white;
     final currentCallAreaHeight =
-        80 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+        84 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
     if (claimSecondsRemaining > 0) {
       return Column(
         key: const ValueKey('live-call-panel'),
         children: [
-          SizedBox(
+          ConstrainedBox(
             key: const ValueKey('current-call-area'),
-            height: currentCallAreaHeight,
+            constraints: BoxConstraints(minHeight: currentCallAreaHeight),
             child: SectionCard(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Semantics(
@@ -377,8 +378,7 @@ class _LiveCallPanelState extends State<LiveCallPanel> {
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Semantics(
-                                    label:
-                                        '${l.drawCountLabel}: $drawCount/75',
+                                    label: '${l.drawCountLabel}: $drawCount/75',
                                     child: Text(
                                       '$drawCount/75',
                                       key: const ValueKey(
