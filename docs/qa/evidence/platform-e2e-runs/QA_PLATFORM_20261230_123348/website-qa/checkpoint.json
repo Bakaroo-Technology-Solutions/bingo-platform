@@ -1,0 +1,86 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "WEBSITE_QA_REPORT",
+    "WEBSITE_TEST_CASES",
+    "WEBSITE_CONTENT_AND_LINK_REVIEW",
+    "WEBSITE_DEFECTS"
+  ],
+  "module": "website",
+  "module_status": "FAIL",
+  "scenario_counts": {
+    "unique_scenario_ids": 19,
+    "attempts": 20,
+    "latest_status_counts": {
+      "PASS": 18,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "NOT_EXECUTED": 0
+    },
+    "attempt_status_counts": {
+      "PASS": 18,
+      "FAIL": 0,
+      "BLOCKED": 2,
+      "NOT_EXECUTED": 0
+    }
+  },
+  "scenarios": [
+    {"scenario_id":"WEB-404-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-APPROVAL-01","status":"BLOCKED","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-CONT-001","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-DOWNLOAD-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-ENV-01","status":"BLOCKED","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-ENV-01","status":"PASS","attempt":2,"module":"website"},
+    {"scenario_id":"WEB-KBD-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-LEGAL-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-LINKS-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-META-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-NET-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-PRIV-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-RESP-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-ROUTES-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-RULES-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-SCRIPT-01","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-SCRIPT-02","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-SCRIPT-03","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-SCRIPT-04","status":"PASS","attempt":1,"module":"website"},
+    {"scenario_id":"WEB-SUPPORT-01","status":"PASS","attempt":1,"module":"website"}
+  ],
+  "defects": [
+    {"defect_id":"WEB-DEF-06","severity":"LOW","status":"confirmed","description":"Download route's visible heading outline skips from H1 to H3."}
+  ],
+  "evidence_paths": [
+    "website-qa/WEBSITE_QA_REPORT.md",
+    "website-qa/WEBSITE_TEST_CASES.csv",
+    "website-qa/WEBSITE_CONTENT_AND_LINK_REVIEW.md",
+    "website-qa/WEBSITE_DEFECTS.md",
+    "website-qa/preflight-before.json",
+    "website-qa/poststart/readiness.json",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/home-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/home-tablet-768.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/home-desktop-1440x1000.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/download-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/help-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/account-deletion-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/privacy-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/terms-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/responsible-play-mobile-390.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/not-found.png",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/network-requests-final.txt",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/console-messages-final.txt",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/download-heading-audit.json",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/home-heading-audit.json",
+    "test-results/qa-runs/QA_PLATFORM_20261230_123348/website-qa/terms-content-audit.json"
+  ],
+  "blockers": [
+    "WEB-APPROVAL-01: production public-content/store approval, verified support channels, production canonical/indexing settings, and final legal/product approvals remain unavailable.",
+    "WEB-DEF-06: confirmed low-severity Download heading hierarchy defect remains open.",
+    "Native 200% browser zoom, screen-reader testing, and full WCAG audit were not executed.",
+    "External destinations and downloads were not contacted or followed by design."
+  ],
+  "last_completed_test": "WEB-APPROVAL-01 — current release/approval records reviewed; production public-content approval remains BLOCKED.",
+  "next_action": "Provide the Website module report to the orchestrator; obtain Product/Finance/Legal/Operations decisions and fix WEB-DEF-06 before any public-release approval. Website module stopped; no source edits made.",
+  "generated_at": "2026-12-30T12:52:31.6468552-05:00"
+}

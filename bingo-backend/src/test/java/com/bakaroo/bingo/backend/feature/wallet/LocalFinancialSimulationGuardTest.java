@@ -49,6 +49,18 @@ class LocalFinancialSimulationGuardTest {
     }
 
     @Test
+    void refusesPostingInOrdinaryQaAndMixedProfiles() {
+        var environment = testEnvironment("jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test", true);
+        var guard = new LocalFinancialSimulationGuard(dataSource, environment);
+        environment.setProperty("app.qa.lane", "standard");
+        assertThrows(IllegalStateException.class, () -> guard.validateConfiguration(true, "Player deposit"));
+        environment.setProperty("app.qa.lane", "maven-integration");
+        environment.setActiveProfiles("qa", "prod");
+        assertThrows(IllegalStateException.class, () -> guard.validateConfiguration(true, "Player deposit"));
+        verifyNoInteractions(dataSource);
+    }
+
+    @Test
     void refusesFinancialOptInAgainstPersistentQaBeforeOpeningConnection() {
         var environment = testEnvironment("jdbc:mysql://127.0.0.1:3306/bingo_qa", true);
         var guard = new LocalFinancialSimulationGuard(dataSource, environment);
@@ -92,7 +104,8 @@ class LocalFinancialSimulationGuardTest {
 
     private MockEnvironment testEnvironment(String jdbcUrl, boolean optIn) {
         var environment = new MockEnvironment();
-        environment.setActiveProfiles("test");
+        environment.setActiveProfiles("qa");
+        environment.setProperty("app.qa.lane", "maven-integration");
         environment.setProperty("app.qa.synthetic-financial-tests-enabled", Boolean.toString(optIn));
         environment.setProperty("spring.datasource.url", jdbcUrl);
         environment.setProperty("spring.datasource.username", "bingo_qa_maven_runner");

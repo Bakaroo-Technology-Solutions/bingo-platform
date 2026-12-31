@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { qaEvidenceDir } from './support/qaHelpers';
 
 const adminEmail = process.env.BINGO_E2E_ADMIN_EMAIL ?? '';
 const adminPassword = process.env.BINGO_E2E_ADMIN_PASSWORD ?? '';
@@ -9,7 +10,7 @@ const adminPassword = process.env.BINGO_E2E_ADMIN_PASSWORD ?? '';
 test.use({ screenshot: 'only-on-failure', trace: 'on' });
 
 test('A11: a real expired signed JWT clears the browser session and requires a fresh login', async ({ page }, testInfo) => {
-  const evidenceDirectory = path.resolve(process.cwd(), '../docs/qa/evidence');
+  const evidenceDirectory = qaEvidenceDir();
   await mkdir(evidenceDirectory, { recursive: true });
   const jwtSecret = process.env.BINGO_QA_JWT_SECRET;
   expect(jwtSecret, 'QA JWT secret must be loaded from the ignored local environment').toBeTruthy();

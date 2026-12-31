@@ -76,7 +76,6 @@ import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -100,7 +99,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
 @Import(BingoLiveDrawIntegrationTest.TestMessagingConfig.class)
 class BingoLiveDrawIntegrationTest extends MySqlIntegrationTest {
     // Prize eligibility has database-backed coverage in GameOperationalReadinessIntegrationTest.

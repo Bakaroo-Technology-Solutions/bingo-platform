@@ -14,7 +14,7 @@ any directory and starts the app with the correct API and live-draw URLs:
 .\scripts\Run-BingoLocal.ps1 -App player -Platform windows
 ```
 
-For Android, the launcher selects a connected device or starts the only
+For Android, the launcher prefers `emulator-5554`, selects a connected device or starts the only
 configured emulator. Use `-DeviceId <id>` when you want a specific device.
 Chrome uses port 5180. Windows desktop builds require Visual Studio 2022 Build
 Tools with the **Desktop development with C++** workload and a Windows 10/11
@@ -34,8 +34,7 @@ ordinary launches retain it.
 The equivalent VS Code launch configurations are **Bingo Player — Android
 emulator**, **Bingo Player — Chrome**, and **Bingo Player — Windows**. For
 Android, select the emulator in the VS Code device picker. The app uses the
-backend origin `http://127.0.0.1:8080` through the local launcher's ADB
-reverse tunnel in the emulator and
+backend origin `http://10.0.2.2:8080` through the Android emulator host bridge and
 `http://localhost:8080` in Chrome/Windows. REST routes are under `/api/v1`;
 live draws use `ws://<backend-host>:8080/ws`. Chrome authentication is stored
 for its origin; logout clears that app's saved session. Chrome runs on port
@@ -63,6 +62,12 @@ release builds require HTTPS/WSS and reject loopback addresses. Local player
 accounts must be configured through the backend's documented development
 account setup or created through its supported registration flow. Keep local
 credentials in the ignored backend `.env`, never in launch files.
+
+`BINGO_ENVIRONMENT` selects `dev`, `qa`, or `prod`. Debug builds default to
+`dev`; profile and release builds must set it explicitly with `--dart-define`.
+QA and dev cannot target the production API or WebSocket host, and production
+cannot target the hosted test API. Build modes such as `debug` and `release`
+are separate from this environment selection.
 
 Useful checks:
 
@@ -96,6 +101,34 @@ subscribe to `/topic/session/{sessionId}/draws`. The backend is authoritative
 for cards, called numbers, ownership, claims, and persisted session state.
 See the [backend API/WebSocket guide](../bingo-backend/README.md) and
 [community-feature rules](../docs/community-features.md).
+
+## Financial request safety
+
+Financial mutations retain their idempotency key when the result is unknown.
+The app must recover or retry the same logical request with that key rather
+than create a second request; do not add automatic retries or discard pending
+request state after a timeout. If secure restoration fails, block a new
+submission until the pending request can be recovered.
+
+## Primary navigation
+
+The Player has Home, Games, Wallet, and Profile destinations, each with a
+retained navigation stack. On layouts at least 840 logical pixels wide and
+480 pixels high, the shell uses a side rail; narrower layouts use a bottom
+navigation bar. Navigation is hidden while an active game is open. Selecting
+another destination preserves its prior route; reselecting the current
+destination returns it to its root. System back closes a nested screen first
+and then returns to Home from another destination. The focused regression
+coverage is in [player_navigation_test.dart](test/player_navigation_test.dart).
+
+## Responsive and accessible UI
+
+Preserve system text scaling and reduced-motion behavior. Narrow and short
+viewports must remain scrollable without clipping actions or validation
+messages. Widget coverage includes small phones, large text, landscape and
+tablet layouts, but rendered previews are not physical-device acceptance.
+Before release, verify keyboard and screen-reader navigation on supported
+devices in addition to the automated layout tests.
 
 ## Functional E2E
 

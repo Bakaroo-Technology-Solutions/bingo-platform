@@ -8,7 +8,7 @@ export function isTestEnvironmentConfig(
   deploymentEnvironment?: string,
 ): boolean {
   return (
-    deploymentEnvironment?.trim().toLowerCase() === "test" ||
+    deploymentEnvironment === "qa" ||
     isTestApiBaseUrl(configuredApiUrl) ||
     testAdminHosts.has(appHostname.trim().toLowerCase())
   );

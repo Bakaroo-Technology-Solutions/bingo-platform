@@ -1,0 +1,20 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "attempt": "Backend-poststart-01",
+  "requested_scope": "Backend",
+  "status": "READY",
+  "generated_at": "2026-12-30T12:37:26-05:00",
+  "source_evidence": "../attempts/Backend-poststart-01/readiness.json",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "run_source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "backend_source_fingerprint": "82ECAA2B3139627E13CD0090F2083DCFA582A61C9693EDC8A19DFE4A05B40F3D",
+  "backend_url": "http://127.0.0.1:8080",
+  "profile": "android-test",
+  "database": "bingo_qa_test",
+  "flyway_version": 172,
+  "artifact_sha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+  "artifact_hash_match": true,
+  "runtime_process_identity_match": true,
+  "financial_posting_and_simulation": "disabled",
+  "draw_scheduler": "disabled"
+}

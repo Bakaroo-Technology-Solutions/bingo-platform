@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$SCRIPT_DIR/bingo-payment-gateway"
-ENVIRONMENT="local"
+ENVIRONMENT="dev"
 PACKAGE=""
 ACTIVITY="com.bakaroo.bingogateway.MainActivity"
 BACKEND_BASE_URL=""
@@ -15,17 +15,15 @@ SELECTED_DEVICE=""
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [--environment local|test] [--device ANDROID_SERIAL]
+Usage: $(basename "$0") [--environment dev|qa] [--device ANDROID_SERIAL]
 
 Builds and installs the Android payment gateway for the selected backend.
 By default it targets the local backend and installs on every booted Android
 emulator. Use --device to select one connected Android device.
 
-  local  Android emulator -> http://10.0.2.2:8080
-         Start with ./deployment/deploy-local.sh. A physical phone cannot
-         reach the emulator-only local host address.
-  test   Android device -> https://api.test.bingo.bakaroo.com
-         Uses the QA Android flavor. The test backend must be reachable.
+  dev  Android emulator -> http://10.0.2.2:8080
+  qa   Not installed by this script: functional QA requires its guarded
+       preflight and isolated backend. See docs/qa/platform-e2e-runbook.md.
 
 This script installs Android APKs only; it does not build or install iOS apps.
 EOF
@@ -42,7 +40,7 @@ while (($#)); do
       usage
       exit 0
       ;;
-    --environment|--backend)
+    --environment)
       [[ $# -ge 2 ]] || { usage >&2; die "Missing value for $1."; }
       ENVIRONMENT="$2"
       shift 2
@@ -60,23 +58,19 @@ while (($#)); do
 done
 
 case "$ENVIRONMENT" in
-  local)
-    FLAVOR="local"
-    VARIANT="Local"
-    PACKAGE="com.bakaroo.bingogateway.local"
+  dev)
+    FLAVOR="dev"
+    VARIANT="Dev"
+    PACKAGE="com.bakaroo.bingogateway.dev"
     BACKEND_BASE_URL="http://10.0.2.2:8080"
     BACKEND_HEALTH_URL="http://127.0.0.1:8080/actuator/health"
     ;;
-  test)
-    FLAVOR="qa"
-    VARIANT="Qa"
-    PACKAGE="com.bakaroo.bingogateway.qa"
-    BACKEND_BASE_URL="https://api.test.bingo.bakaroo.com"
-    BACKEND_HEALTH_URL="$BACKEND_BASE_URL/actuator/health"
+  qa)
+    die "QA installation requires the guarded QA preflight and backend identity; follow docs/qa/platform-e2e-runbook.md."
     ;;
   *)
     usage >&2
-    die "Environment must be 'local' or 'test'."
+    die "Environment must be 'dev' or 'qa'."
     ;;
 esac
 
@@ -93,8 +87,8 @@ adb start-server >/dev/null
 devices_output="$(adb devices)"
 devices=()
 if [[ -n "$SELECTED_DEVICE" ]]; then
-  if [[ "$ENVIRONMENT" == "local" && "$SELECTED_DEVICE" != emulator-* ]]; then
-    die "The local backend is reachable only from Android emulators. Use --environment test for a physical Android device."
+  if [[ "$SELECTED_DEVICE" != emulator-* ]]; then
+    die "The local backend is reachable only from Android emulators."
   fi
   found_selected=false
   while read -r serial state rest; do
@@ -115,13 +109,10 @@ fi
 
 (( ${#devices[@]} > 0 )) || die "No ready Android devices found. Boot an emulator or pass --device ANDROID_SERIAL."
 
-if [[ "$ENVIRONMENT" == "test" ]]; then
-  echo "Building Android payment gateway for the hosted test backend..."
-else
-  echo "Building Android payment gateway for the local backend..."
-fi
+echo "Building the $ENVIRONMENT Android payment gateway for the local backend..."
 cd "$APP_DIR"
 ./gradlew \
+  "-Pgateway${VARIANT}BackendUrl=$BACKEND_BASE_URL" \
   ":app:test${VARIANT}DebugUnitTest" \
   ":app:lint${VARIANT}Debug" \
   ":app:assemble${VARIANT}Debug"

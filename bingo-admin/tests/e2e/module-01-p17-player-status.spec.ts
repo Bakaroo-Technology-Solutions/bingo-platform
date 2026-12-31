@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls, requiredQaEnv } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir, requiredQaEnv } from './support/qaHelpers';
 
 test('P17: admin restricts a registered player and protected wallet access is denied', async ({ page }, testInfo) => {
-  const evidenceDirectory = path.resolve(process.cwd(), '../docs/qa/evidence');
+  const evidenceDirectory = qaEvidenceDir();
   const phone = requiredQaEnv('BINGO_E2E_P17_PHONE');
   const pin = requiredQaEnv('BINGO_E2E_P17_PIN');
   const backend = qaBaseUrls().backend;

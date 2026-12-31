@@ -197,6 +197,10 @@ function Resolve-AndroidDevice {
         return [string] $devices[0].id
     }
     if ($devices.Count -gt 1) {
+        $preferredEmulator = $devices | Where-Object id -eq 'emulator-5554' | Select-Object -First 1
+        if ($null -ne $preferredEmulator) {
+            return [string] $preferredEmulator.id
+        }
         $device = Select-FromList -Items $devices -Prompt 'Select an Android device number' -Label {
             param($item) "{0} ({1})" -f $item.name, $item.id
         }
@@ -329,17 +333,16 @@ $device = switch ($Platform) {
     'windows' { 'windows' }
 }
 
-if ($Platform -eq 'android') {
+if ($Platform -eq 'android' -and $device -notlike 'emulator-*') {
     $adbCommand = Get-Command adb -ErrorAction SilentlyContinue
-    if ($null -eq $adbCommand) {
-        throw 'ADB was not found on PATH. Install Android platform tools, then rerun the local launcher.'
+    $adb = if ($null -ne $adbCommand) { $adbCommand.Source } else { Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe' }
+    if (-not (Test-Path -LiteralPath $adb -PathType Leaf)) {
+        throw 'ADB was not found. Install Android platform tools and configure ANDROID_HOME.'
     }
-
-    & $adbCommand.Source -s $device reverse tcp:8080 tcp:8080
+    & $adb -s $device reverse tcp:8080 tcp:8080
     if ($LASTEXITCODE -ne 0) {
-        throw "Could not forward emulator port 8080 to the local backend for '$device'. Reconnect the virtual device through ADB and retry."
+        throw "Could not forward port 8080 for '$device'. Reconnect the device and retry."
     }
-
     $apiBaseUrl = 'http://127.0.0.1:8080'
     $webSocketBaseUrl = 'ws://127.0.0.1:8080/ws'
 }
@@ -396,6 +399,7 @@ else {
 
 $arguments = @(
     'run', '--debug', '--no-pub', '-d', $device,
+    '--dart-define=BINGO_ENVIRONMENT=dev',
     "--dart-define=API_BASE_URL=$apiBaseUrl"
 )
 if ($App -eq 'player') {

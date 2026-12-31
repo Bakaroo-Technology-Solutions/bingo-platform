@@ -41,6 +41,9 @@ These rules do not make every development task an independent QA run.
   independent testing. Normal authorized development may edit scoped source,
   write tests and implement requirements, but must preserve financial/security
   controls and observe the same operational safety gates.
+- Use the four maintained QA agents and ownership boundaries in
+  docs/qa/QA_AGENTS_README.md; a scoped specialist task does not require a
+  full-platform QA run.
 - Use existing test scenario IDs and guarded runners where applicable; report
   actual results and evidence limitations. Do not promote historical PASS,
   mocked tests or static checks into connected E2E acceptance.

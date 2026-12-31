@@ -25,13 +25,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 @SpringBootTest(properties = "app.admin-account-email.activation-url=https://admin.bingo.bakaroo.com/activate-account")
-@ActiveProfiles("test")
 class DeploymentAdminBootstrapIntegrationTest extends MySqlIntegrationTest {
     @Autowired DeploymentAdminBootstrapService service;
     @Autowired UserRepository users;
@@ -104,7 +102,7 @@ class DeploymentAdminBootstrapIntegrationTest extends MySqlIntegrationTest {
         TestDatabase database = requireIsolatedTestDatabase();
         return Flyway.configure()
                 .dataSource(database.url(), database.username(), database.password())
-                .locations("classpath:db/migration/common", "classpath:db/migration/test")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test", "classpath:db/migration/history-release")
                 .schemas(DATABASE)
                 .defaultSchema(DATABASE)
                 .cleanDisabled(false)

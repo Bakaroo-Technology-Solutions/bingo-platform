@@ -1,5 +1,6 @@
 import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { login } from "./admin";
 import { http, isTestApiBaseUrl, publicHttp } from "./http";
 import { clearSession, readSession, subscribeToPermissionRefresh, writeSession } from "./session";
 const session = {
@@ -88,6 +89,17 @@ describe("HTTP client session handling", () => {
 
     expect(authorizationHeaders).toEqual([""]);
     expect(readSession()).toEqual(session);
+  });
+
+  it("does not send a prior bearer token when an admin signs in again", async () => {
+    const authorizationHeaders: string[] = [];
+    writeSession(session);
+    http.defaults.adapter = successfulAdapter(authorizationHeaders);
+    publicHttp.defaults.adapter = successfulAdapter(authorizationHeaders);
+
+    await login({ email: "admin@example.test", password: "disposable-test-password" });
+
+    expect(authorizationHeaders).toEqual([""]);
   });
 
   it("does not clear an admin session when public token validation returns 401", async () => {

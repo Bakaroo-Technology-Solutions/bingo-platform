@@ -1,6 +1,6 @@
 # Reporting and Analytics Report Catalog
 
-Repository assessment as of 2026-12-15. “Existing” means an Admin Reports page report; “Partial” means supporting APIs or operational views exist but not a complete business report. “Available” means source data exists for a report design, not that a reporting endpoint currently exists. Read [gap analysis](REPORTING_GAP_ANALYSIS.md) for evidence boundaries, [data dictionary](REPORT_DATA_DICTIONARY.md) for source/field definitions, and [financial definitions](FINANCIAL_REPORTING_DEFINITIONS.md) before interpreting financial values.
+Inventory snapshot: 2026-12-15. “Existing” means an Admin Reports page report; “Partial” means supporting APIs or operational views exist but not a complete business report. “Available” means source data exists for a report design, not that a reporting endpoint currently exists. The inventory is based on repository source and migrations, not a live database or production certification. See the [data dictionary](REPORT_DATA_DICTIONARY.md) for source/field definitions and [financial definitions](FINANCIAL_REPORTING_DEFINITIONS.md) before interpreting financial values.
 
 ## Consolidated inventory
 

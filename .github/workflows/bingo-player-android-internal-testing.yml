@@ -54,6 +54,7 @@ jobs:
         working-directory: bingo-player
     env:
       MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'https://api.test.bingo.bakaroo.com' }}
+      MOBILE_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
       BINGO_TEST_ALLOW_INSECURE_HTTP: 'false'
       MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       ANDROID_PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME }}
@@ -184,7 +185,7 @@ jobs:
               json.dump(data, f)
           PY
           fi
-          flutter build appbundle --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true --dart-define=FIREBASE_API_KEY="${FIREBASE_API_KEY}" --dart-define=FIREBASE_APP_ID="${FIREBASE_APP_ID}" --dart-define=FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" --dart-define=FIREBASE_MESSAGING_SENDER_ID="${FIREBASE_MESSAGING_SENDER_ID}"
+          flutter build appbundle --release --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=BINGO_ENVIRONMENT="${MOBILE_ENVIRONMENT}" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=true --dart-define=FIREBASE_API_KEY="${FIREBASE_API_KEY}" --dart-define=FIREBASE_APP_ID="${FIREBASE_APP_ID}" --dart-define=FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" --dart-define=FIREBASE_MESSAGING_SENDER_ID="${FIREBASE_MESSAGING_SENDER_ID}"
 
       - name: Write Android release provenance
         run: |

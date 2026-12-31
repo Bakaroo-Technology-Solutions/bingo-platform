@@ -49,7 +49,7 @@ class ReadOnlyFlywayCompatibilityTest {
 
         Flyway flyway = Flyway.configure()
                 .dataSource(url, username, password)
-                .locations("classpath:db/migration/common", "classpath:db/migration/test")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test", "classpath:db/migration/history-release")
                 .defaultSchema(schema)
                 .schemas(schema)
                 .table("flyway_schema_history")

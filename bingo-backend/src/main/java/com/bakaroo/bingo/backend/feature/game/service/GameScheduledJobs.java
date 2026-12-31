@@ -2,6 +2,8 @@ package com.bakaroo.bingo.backend.feature.game.service;
 
 import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.game.websocket.GameLiveDrawService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,25 +22,52 @@ public class GameScheduledJobs {
     private final GameLiveDrawService liveDrawService;
     private final GameDrawPolicyService drawPolicyService;
     private final ScheduledProcessHealthRegistry processHealth;
+    private final boolean liveDrawEnabled;
+    private final boolean scheduledSessionStartEnabled;
+    private final boolean policyActivationEnabled;
+    private final boolean automaticClaimSweepEnabled;
+    private final boolean overdueWinReportEnabled;
 
+    @Autowired
     public GameScheduledJobs(BingoGameService bingoGameService, GameLiveDrawService liveDrawService,
-            GameDrawPolicyService drawPolicyService, ScheduledProcessHealthRegistry processHealth) {
+            GameDrawPolicyService drawPolicyService, ScheduledProcessHealthRegistry processHealth,
+            @Value("${app.jobs.live-draw-enabled:true}") boolean liveDrawEnabled,
+            @Value("${app.jobs.scheduled-session-start-enabled:true}") boolean scheduledSessionStartEnabled,
+            @Value("${app.jobs.policy-activation-enabled:true}") boolean policyActivationEnabled,
+            @Value("${app.jobs.automatic-claim-sweep-enabled:true}") boolean automaticClaimSweepEnabled,
+            @Value("${app.jobs.unclaimed-win-report-enabled:true}") boolean overdueWinReportEnabled) {
         this.bingoGameService = bingoGameService;
         this.liveDrawService = liveDrawService;
         this.drawPolicyService = drawPolicyService;
         this.processHealth = processHealth;
+        this.liveDrawEnabled = liveDrawEnabled;
+        this.scheduledSessionStartEnabled = scheduledSessionStartEnabled;
+        this.policyActivationEnabled = policyActivationEnabled;
+        this.automaticClaimSweepEnabled = automaticClaimSweepEnabled;
+        this.overdueWinReportEnabled = overdueWinReportEnabled;
+    }
+
+    GameScheduledJobs(BingoGameService bingoGameService, GameLiveDrawService liveDrawService,
+            GameDrawPolicyService drawPolicyService, ScheduledProcessHealthRegistry processHealth) {
+        this(bingoGameService, liveDrawService, drawPolicyService, processHealth,
+                true, true, true, true, true);
     }
 
     @Scheduled(
             fixedDelayString = "${app.jobs.live-draw-sweep-delay:1000}",
             initialDelayString = "${app.jobs.live-draw-sweep-initial-delay:0}")
     public void runLiveDrawSweep() {
+        if (!liveDrawEnabled && !scheduledSessionStartEnabled && !policyActivationEnabled) return;
         Instant executionAt = Instant.now();
         processHealth.started(ScheduledProcessHealthRegistry.GAME_DRAW_SWEEP, executionAt);
         try {
-            drawPolicyService.activateDuePolicies(executionAt);
-            int sessionsStarted = bingoGameService.startDueScheduledSessions(executionAt);
-            int drawsAdvanced = liveDrawService.advanceDueDraws(executionAt).size();
+            if (policyActivationEnabled) {
+                drawPolicyService.activateDuePolicies(executionAt);
+            }
+            int sessionsStarted = scheduledSessionStartEnabled
+                    ? bingoGameService.startDueScheduledSessions(executionAt) : 0;
+            int drawsAdvanced = liveDrawEnabled
+                    ? liveDrawService.advanceDueDraws(executionAt).size() : 0;
             Instant completedAt = Instant.now();
             if (sessionsStarted > 0 || drawsAdvanced > 0) {
                 log.info(
@@ -59,6 +88,7 @@ public class GameScheduledJobs {
             initialDelayString = "${app.jobs.automatic-claim-sweep-initial-delay:1000}",
             scheduler = "automaticClaimTaskScheduler")
     public void runAutomaticClaimSweep() {
+        if (!automaticClaimSweepEnabled) return;
         Instant startedAt = Instant.now();
         processHealth.started(ScheduledProcessHealthRegistry.AUTOMATIC_CLAIM_SWEEP, startedAt);
         try {
@@ -92,6 +122,7 @@ public class GameScheduledJobs {
             fixedDelayString = "${app.jobs.unclaimed-win-report-delay:300000}",
             initialDelayString = "${app.jobs.unclaimed-win-report-initial-delay:0}")
     public void reportOverdueUnclaimedWins() {
+        if (!overdueWinReportEnabled) return;
         Instant startedAt = Instant.now();
         processHealth.started(ScheduledProcessHealthRegistry.OVERDUE_WIN_SWEEP, startedAt);
         try {

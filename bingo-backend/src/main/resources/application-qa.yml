@@ -44,6 +44,7 @@ app:
     adjustment-simulation-enabled: ${BINGO_ADJUSTMENT_SIMULATION_ENABLED:false}
     bank-account-encryption-key: ${BINGO_DEPOSIT_BANK_ENCRYPTION_KEY:}
   qa:
+    synthetic-financial-tests-enabled: false
     bootstrap:
       enabled: ${APP_QA_BOOTSTRAP_ENABLED:false}
   security:

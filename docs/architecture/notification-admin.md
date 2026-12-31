@@ -1,6 +1,13 @@
 # Notification Management Admin
 
-The Admin Notification Center is restricted to `ADMIN` by both `AppRouter` and the backend controller method security. Notification and recipient details are queried from the central MySQL notification tables; administrative changes to templates, channel rules, delivery retries and game reminder configuration are audit logged.
+The Admin Notification Center is permission-filtered in `AppRouter`; backend
+methods default-deny and require effective staff permissions. Viewing requires
+`NOTIFICATION_VIEW`, template changes require `NOTIFICATION_TEMPLATE_MANAGE`,
+rule and reminder changes require `NOTIFICATION_RULE_MANAGE`, and retries
+require `NOTIFICATION_RETRY`. Navigation visibility is not an authorization
+boundary. Notification and recipient details are queried from the central
+MySQL notification tables; administrative changes to templates, channel
+rules, delivery retries and game reminder configuration are audit logged.
 
 ## Admin endpoints
 

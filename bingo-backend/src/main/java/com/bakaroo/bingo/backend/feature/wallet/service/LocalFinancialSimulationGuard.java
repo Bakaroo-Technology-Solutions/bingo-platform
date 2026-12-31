@@ -3,9 +3,9 @@ package com.bakaroo.bingo.backend.feature.wallet.service;
 import com.bakaroo.bingo.backend.common.exception.ConflictException;
 import com.bakaroo.bingo.backend.config.MavenTestDatabasePolicy;
 import java.sql.SQLException;
+import java.util.Arrays;
 import javax.sql.DataSource;
 import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 /** Fails closed unless synthetic financial tests are explicitly opted into on the disposable Maven schema. */
@@ -26,9 +26,8 @@ public class LocalFinancialSimulationGuard {
         if (!enabled) {
             return;
         }
-        if (!environment.acceptsProfiles(Profiles.of("test"))
-                || environment.acceptsProfiles(Profiles.of("qa", "prod", "android-test"))) {
-            throw new IllegalStateException(feature + " synthetic posting requires only the isolated test profile");
+        if (!isMavenIntegrationLane()) {
+            throw new IllegalStateException(feature + " synthetic posting requires the isolated QA Maven lane");
         }
         if (!environment.getProperty(OPT_IN_PROPERTY, Boolean.class, false)) {
             throw new IllegalStateException(feature
@@ -50,10 +49,9 @@ public class LocalFinancialSimulationGuard {
 
     /** Positive ticket purchase tests are also financial simulations and use the same explicit opt-in. */
     public void requireIsolatedTestDatabase(String feature) {
-        if (!environment.acceptsProfiles(Profiles.of("test"))
-                || environment.acceptsProfiles(Profiles.of("qa", "prod", "android-test"))) {
+        if (!isMavenIntegrationLane()) {
             throw new ConflictException("TICKET_PURCHASE_POSTING_DISABLED",
-                    feature + " posting is disabled outside the isolated Maven test profile");
+                    feature + " posting is disabled outside the isolated QA Maven lane");
         }
         if (!environment.getProperty(OPT_IN_PROPERTY, Boolean.class, false)) {
             throw new ConflictException("TICKET_PURCHASE_POSTING_DISABLED",
@@ -61,6 +59,11 @@ public class LocalFinancialSimulationGuard {
         }
         validateConfiguration(true, feature);
         verifyConnectedDisposableDatabase(feature);
+    }
+
+    private boolean isMavenIntegrationLane() {
+        return Arrays.equals(environment.getActiveProfiles(), new String[] {"qa"})
+                && "maven-integration".equals(environment.getProperty("app.qa.lane"));
     }
 
     private void verifyConnectedDisposableDatabase(String feature) {

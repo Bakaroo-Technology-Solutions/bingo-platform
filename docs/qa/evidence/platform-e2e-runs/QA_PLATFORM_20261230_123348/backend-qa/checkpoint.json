@@ -1,0 +1,217 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "parent_run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69"
+  ],
+  "module": "backend-qa",
+  "attempt": "Backend-readonly-api-01",
+  "scenarios": [
+    {
+      "scenario_id": "BE-API-HEALTH-01",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-REACH-01",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-001",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-002",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-003",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-004",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-005",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-006",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-API-UNAUTH-007",
+      "status": "PASS",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-raw.json",
+        "test-results/qa-runs/QA_PLATFORM_20261230_123348/backend-qa/readonly-api-validation.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/api-qa/openapi-live.json"
+      ],
+      "blockers": []
+    },
+    {
+      "scenario_id": "BE-AUTH-POS-001",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "No credential/token used; Admin and Mobile UI identity sessions are in progress and safe role fixtures are not yet available."
+      ]
+    },
+    {
+      "scenario_id": "AUTHZ-01",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "Requires safely available role identities and known owned/restricted fixtures; no auth token or competing UI session used."
+      ]
+    },
+    {
+      "scenario_id": "OPS-02",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "Requires authenticated role fixture and controlled read-only result set; deferred until UI agents finish and fixture is safe."
+      ]
+    },
+    {
+      "scenario_id": "BE-NOTIFY-001",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "No authenticated workflow or delivery simulation run; only preflight routing isolation was verified."
+      ]
+    },
+    {
+      "scenario_id": "GAME-05",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "Would require an authenticated player session and supported live session fixture; no draw injection or session mutation permitted."
+      ]
+    },
+    {
+      "scenario_id": "CONC-01",
+      "status": "BLOCKED",
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "evidence_paths": [
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/attempts/Backend-poststart-01/readiness.json",
+        "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261230_123348/backend-identity.json"
+      ],
+      "blockers": [
+        "Requires authenticated scenario contract, approved fixtures, and immutable before/after verification; no mutation attempted."
+      ]
+    }
+  ],
+  "evidence_paths": [
+    "backend-qa/BACKEND_QA_REPORT.md",
+    "backend-qa/BACKEND_TEST_CASES.csv",
+    "backend-qa/API_CONTRACT_REPORT.md",
+    "backend-qa/MIGRATION_AND_SCHEDULER_REPORT.md",
+    "backend-qa/BACKEND_DEFECTS.md",
+    "api-qa/openapi-live.json",
+    "api-qa/openapi-drift-openapi-20261230_123811_187.json",
+    "backend-identity.json"
+  ],
+  "blockers": [
+    "Authenticated positive and role-specific scenarios await completion of Admin/Mobile UI sessions and safely available approved role fixtures.",
+    "Existing OpenAPI drift remains untriaged.",
+    "Maven lane V18 versus source V172; no Maven tests or migration performed."
+  ],
+  "last_completed_test": "Nine bounded unauthenticated/local read-only GET checks and health validation",
+  "next_action": "Stop this slice; after Admin/Mobile completion, start a distinct authorized attempt for authenticated/role-specific cases only when safe role fixtures are available.",
+  "updated_at": "2026-12-30T12:48:08-05:00"
+}

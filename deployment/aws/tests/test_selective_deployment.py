@@ -153,7 +153,7 @@ esac
                     env = dict(os.environ, PATH=str(binaries).replace('\\', '/') + ':' + os.environ['PATH'].replace(';', ':'),
                                DEPLOY_TEST_LOG=str(log), SERVER='test@example.invalid', SSH_KEY='/unused',
                                DEPLOY_SSH_HOST_KEY=host_public,
-                               DEPLOY_ENVIRONMENT='test',
+                               DEPLOY_ENVIRONMENT='qa',
                                VITE_API_BASE_URL='https://api.example.invalid')
                     if 'admin' in apps: env['ADMIN_PUBLIC_URL'] = 'https://admin.example.invalid'
                     if 'website' in apps: env['PUBLIC_SITE_URL'] = 'https://site.example.invalid'
@@ -165,7 +165,7 @@ esac
                     for app in apps:
                         self.assertTrue(any(f'bingo-{app}/dist' in line for line in uploaded))
                     self.assertIn(
-                        "sudo -n bash -s -- '/home/deploy/.cache/bingo-deploy/frontend.ABCDEFGH' 'test' "
+                        "sudo -n bash -s -- '/home/deploy/.cache/bingo-deploy/frontend.ABCDEFGH' 'qa' "
                         + ' '.join(apps),
                         log.read_text(),
                     )
@@ -181,7 +181,7 @@ esac
             subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(host_private)], check=True)
             host_public = Path(str(host_private) + '.pub').read_text().strip()
             script = shutil.copy(AWS / 'deploy-frontend.sh', deploy)
-            for environment in ('test', 'prod'):
+            for environment in ('qa', 'prod'):
                 result = subprocess.run(
                     [BASH, str(script), 'admin'],
                     env=dict(os.environ, SERVER='test@example.invalid', SSH_KEY='/unused',
@@ -196,6 +196,70 @@ esac
 
 
 class DeploymentUrlValidationTest(unittest.TestCase):
+    @staticmethod
+    def bash_environment():
+        environment = os.environ.copy()
+        git_bin = Path('C:/Program Files/Git/usr/bin')
+        if os.name == 'nt' and git_bin.is_dir():
+            environment['PATH'] = str(git_bin) + os.pathsep + environment.get('PATH', '')
+        return environment
+
+    def test_deployment_environment_must_be_explicit_before_any_connection(self):
+        environment = {key: value for key, value in self.bash_environment().items() if key != 'DEPLOY_ENVIRONMENT'}
+        bash = Path('C:/Program Files/Git/usr/bin/bash.exe')
+        bash = str(bash) if bash.exists() else 'bash'
+        for command in (
+            [sys.executable, str(AWS / 'validate-config.py')],
+            [bash, str(AWS / 'deploy-backend.sh')],
+            [bash, str(AWS / 'deploy-frontend.sh')],
+        ):
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('DEPLOY_ENVIRONMENT', result.stderr)
+
+    def test_hosted_test_backend_is_blocked_before_any_connection(self):
+        bash = Path('C:/Program Files/Git/usr/bin/bash.exe')
+        bash = str(bash) if bash.exists() else 'bash'
+        result = subprocess.run(
+            [bash, str(AWS / 'deploy-backend.sh')],
+            env={**self.bash_environment(), 'DEPLOY_ENVIRONMENT': 'qa', 'DEPLOY_REUSE_REMOTE_ENV': 'true'},
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('disabled until it uses an isolated qa profile', result.stderr)
+
+    def test_legacy_selector_is_rejected_before_any_connection(self):
+        bash = Path('C:/Program Files/Git/usr/bin/bash.exe')
+        bash = str(bash) if bash.exists() else 'bash'
+        environment = {**self.bash_environment(), 'DEPLOY_ENVIRONMENT': 'test', 'DEPLOY_REUSE_REMOTE_ENV': 'true'}
+        for command in (
+            [sys.executable, str(AWS / 'validate-config.py')],
+            [bash, str(AWS / 'deploy-backend.sh')],
+            [bash, str(AWS / 'deploy-frontend.sh')],
+        ):
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('DEPLOY_ENVIRONMENT', result.stderr)
+
+    def test_qa_frontend_rejects_production_hosts_before_any_connection(self):
+        bash = Path('C:/Program Files/Git/usr/bin/bash.exe')
+        bash = str(bash) if bash.exists() else 'bash'
+        with tempfile.TemporaryDirectory() as directory:
+            shim = Path(directory) / 'python3'
+            shim.write_text('#!/usr/bin/env bash\nexec "' + sys.executable.replace('\\', '/') + '" "$@"\n')
+            shim.chmod(0o755)
+            environment = self.bash_environment()
+            environment['PATH'] = directory + os.pathsep + environment['PATH']
+            result = subprocess.run(
+                [bash, str(AWS / 'deploy-frontend.sh'), 'admin'],
+                env={**environment, 'DEPLOY_ENVIRONMENT': 'qa', 'SERVER': 'unused',
+                     'SSH_KEY': 'unused', 'VITE_API_BASE_URL': 'https://api.bingo.bakaroo.com',
+                     'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com'},
+                capture_output=True, text=True,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot contact production endpoints', result.stderr)
+
     def test_payout_enablement_is_not_a_deployment_requirement(self):
         inherited_env = {key: value for key, value in os.environ.items()
                          if key != 'APP_GAME_PAYOUTS_ENABLED'}
@@ -239,7 +303,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             self.assertNotEqual(invalid_deposit_limit.returncode, 0)
             self.assertIn('valid APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', invalid_deposit_limit.stderr)
 
-        test_env = {**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'test',
+        test_env = {**inherited_env, **common, 'DEPLOY_ENVIRONMENT': 'qa',
                     'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
                     'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
                     'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
@@ -252,7 +316,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
 
     def test_database_tls_settings_must_be_explicit_and_environment_appropriate(self):
         base = {
-            'DEPLOY_ENVIRONMENT': 'test',
+            'DEPLOY_ENVIRONMENT': 'qa',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
         }
@@ -288,7 +352,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         }
         test_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
-            env=dict(os.environ, **base_env, DEPLOY_ENVIRONMENT='test'),
+            env=dict(os.environ, **base_env, DEPLOY_ENVIRONMENT='qa'),
             capture_output=True, text=True,
         )
         self.assertEqual(test_result.returncode, 0, test_result.stderr)
@@ -304,7 +368,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         }
         http_test_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
-            env=dict(os.environ, **http_test_env, DEPLOY_ENVIRONMENT='test'),
+            env=dict(os.environ, **http_test_env, DEPLOY_ENVIRONMENT='qa'),
             capture_output=True, text=True,
         )
         self.assertNotEqual(http_test_result.returncode, 0)
@@ -321,7 +385,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         }
         wrong_environment_result = subprocess.run(
             [sys.executable, str(AWS / 'validate-config.py')],
-            env=dict(os.environ, **wrong_environment, DEPLOY_ENVIRONMENT='test'),
+            env=dict(os.environ, **wrong_environment, DEPLOY_ENVIRONMENT='qa'),
             capture_output=True, text=True,
         )
         self.assertNotEqual(wrong_environment_result.returncode, 0)
@@ -337,7 +401,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
     def test_email_provider_must_be_explicit_and_graph_aliases_are_rejected(self):
         base_env = {
             'BINGO_DEPOSIT_BANK_ENCRYPTION_KEY': base64.b64encode(b'0123456789abcdef0123456789abcdef').decode(),
-            'DEPLOY_ENVIRONMENT': 'test',
+            'DEPLOY_ENVIRONMENT': 'qa',
             'MYSQL_SSL_MODE': 'VERIFY_IDENTITY',
             'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL': 'false',
             'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
@@ -459,7 +523,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
 
         test_environment = {
             **base_env,
-            'DEPLOY_ENVIRONMENT': 'test',
+            'DEPLOY_ENVIRONMENT': 'qa',
             'VITE_API_BASE_URL': 'https://api.test.bingo.bakaroo.com',
             'ADMIN_PUBLIC_URL': 'https://admin.test.bingo.bakaroo.com',
             'PUBLIC_SITE_URL': 'https://test.bingo.bakaroo.com',
@@ -486,7 +550,8 @@ class DeploymentUrlValidationTest(unittest.TestCase):
             env=dict(os.environ, **test_bootstrap),
             capture_output=True, text=True,
         )
-        self.assertEqual(test_bootstrap_result.returncode, 0, test_bootstrap_result.stderr)
+        self.assertNotEqual(test_bootstrap_result.returncode, 0)
+        self.assertIn('disabled outside DEPLOY_ENVIRONMENT=prod', test_bootstrap_result.stderr)
         for setting in (
             {'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'true'},
             {'ADMIN_BOOTSTRAP_RECOVERY_ENABLED': 'true'},
@@ -605,7 +670,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertIn('vars.APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT', workflow)
         self.assertIn("branches:\n      - develop\n      - release", workflow)
         self.assertIn("environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}", workflow)
-        self.assertIn("github.ref == 'refs/heads/release' && 'prod' || 'test'", workflow)
+        self.assertIn("DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}", workflow)
         self.assertIn("github.ref == 'refs/heads/release' && 'bingo' || 'bingotest'", workflow)
         self.assertIn("github.ref == 'refs/heads/release' && '8081' || '8091'", workflow)
         self.assertIn('MYSQL_SSL_MODE: VERIFY_IDENTITY', workflow)
@@ -616,7 +681,7 @@ class DeploymentUrlValidationTest(unittest.TestCase):
         self.assertNotIn('Require payouts enabled before production promotion', workflow)
         self.assertNotIn("refs/heads/main", workflow)
         backend_deployment = (AWS / 'deploy-backend.sh').read_text()
-        self.assertIn('test) expected_database=bingotest; expected_port=8091;', backend_deployment)
+        self.assertIn('qa) expected_database=bingotest; expected_port=8091;', backend_deployment)
         self.assertIn('prod) expected_database=bingo; expected_port=8081;', backend_deployment)
         self.assertIn(
             "'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00'",
@@ -757,7 +822,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
     def test_test_and_production_deployments_use_isolated_schema_and_ports(self):
         source = BACKEND_DEPLOY.read_text()
         self.assertIn(
-            'test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;',
+            'qa) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;',
             source,
         )
         self.assertIn(
@@ -767,7 +832,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         production_config = (ROOT / 'bingo-backend/src/main/resources/application-prod.yml').read_text()
         self.assertIn('MYSQL_SSL_MODE:VERIFY_IDENTITY', production_config)
         self.assertIn('MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL:false', production_config)
-        self.assertIn('environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}', production_config)
+        self.assertIn('environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:prod}', production_config)
         self.assertIn('http://127.0.0.1:$server_port/actuator/health', source)
         self.assertNotIn('http://127.0.0.1:8081/actuator/health', source)
 
@@ -780,7 +845,7 @@ class BackendFlywayPreflightTest(unittest.TestCase):
         self.assertIn('/opt/bingotest', deployment)
         self.assertIn('service_name=bingo-backend-test', deployment)
         self.assertIn("defaults['BINGO_DEPLOYMENT_ENVIRONMENT']=deployment_label", deployment)
-        self.assertIn("'BINGO_DEPLOYMENT_ENVIRONMENT': 'production' if deployment_environment == 'prod' else 'test'", deployment)
+        self.assertIn("'BINGO_DEPLOYMENT_ENVIRONMENT': 'prod' if deployment_environment == 'prod' else 'qa'", deployment)
         self.assertIn("APP_PLAYER_APK_ENABLED':'true' if is_production else 'false'", deployment)
         self.assertIn("APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else ''", deployment)
 

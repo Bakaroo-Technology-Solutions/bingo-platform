@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir } from './support/qaHelpers';
 
 const backend = qaBaseUrls().backend;
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 const suffix = `${Date.now()}-${randomBytes(3).toString('hex')}`;
 let pageErrors: string[] = [];
 let consoleErrors: string[] = [];

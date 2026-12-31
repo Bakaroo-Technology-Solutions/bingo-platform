@@ -1,9 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$ShowEffectiveConfig,
-    [ValidateLength(1, 64)]
-    [ValidatePattern('^[A-Za-z0-9_]+$')]
-    [string]$SchemaName = 'bingo'
+    [switch]$ShowEffectiveConfig
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,11 +9,9 @@ Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $settingsFile = Join-Path $env:USERPROFILE '.m2\settings.xml'
-$localDatasourceUrl = "jdbc:mysql://localhost:3306/$SchemaName"
-$localDatasourceArgument = "--spring.datasource.url=$localDatasourceUrl"
-
+$localDatasourceUrl = 'jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
 if ($ShowEffectiveConfig) {
-    Write-Output "profile=dev mysqlHost=localhost mysqlPort=3306 schema=$SchemaName"
+    Write-Output 'profile=dev mysqlHost=localhost mysqlPort=3306 schema=bingo'
     return
 }
 
@@ -41,17 +36,23 @@ if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
 }
 $mavenArguments += @(
     '-Dspring-boot.run.profiles=dev',
-    "-Dspring-boot.run.arguments=$localDatasourceArgument",
     'spring-boot:run'
 )
 
-Write-Host "Starting the local Bingo backend with profile=dev, schema=$SchemaName, port=8080."
+Write-Host 'Starting the local Bingo backend with profile=dev, schema=bingo, port=8080.'
 Push-Location $backendRoot
+$previousDatasourceUrl = $env:SPRING_DATASOURCE_URL
 try {
+    $env:SPRING_DATASOURCE_URL = $localDatasourceUrl
     & $maven.Source @mavenArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Maven backend startup exited with code $LASTEXITCODE."
     }
 } finally {
+    if ($null -eq $previousDatasourceUrl) {
+        Remove-Item Env:SPRING_DATASOURCE_URL -ErrorAction SilentlyContinue
+    } else {
+        $env:SPRING_DATASOURCE_URL = $previousDatasourceUrl
+    }
     Pop-Location
 }

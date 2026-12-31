@@ -17,7 +17,7 @@ DRY_RUN=0
 
 usage() {
   cat <<'EOF'
-Usage: deploy-admin.sh [--dry-run] [--public-url URL] [--environment test|prod]
+Usage: deploy-admin.sh [--dry-run] [--public-url URL] [--environment qa|prod]
 
 Environment variables:
   SERVER             SSH target, for example ubuntu@bingo.example.com
@@ -25,7 +25,7 @@ Environment variables:
   REMOTE_ADMIN_ROOT  Remote runtime root, defaults to /var/www/bingo-admin
   ADMIN_PUBLIC_URL   Public origin used at build time and for health checks
   ADMIN_DIST_DIR     Prebuilt admin dist directory to deploy instead of rebuilding
-  DEPLOY_ENVIRONMENT  Optional test or prod environment marker
+  DEPLOY_ENVIRONMENT  Required qa or prod environment marker
 EOF
 }
 
@@ -67,15 +67,9 @@ done
 
 [[ -n "$PUBLIC_URL" ]] || die "--public-url is required"
 [[ -f "$SSH_KEY" ]] || die "SSH key not found: $SSH_KEY"
-if [[ -z "$DEPLOY_ENVIRONMENT_VALUE" ]]; then
-  case "$PUBLIC_URL ${VITE_API_BASE_URL:-}" in
-    *test.bingo.bakaroo.com*) DEPLOY_ENVIRONMENT_VALUE=test ;;
-    *) DEPLOY_ENVIRONMENT_VALUE=prod ;;
-  esac
-fi
 case "$DEPLOY_ENVIRONMENT_VALUE" in
-  test|prod) ;;
-  *) die "DEPLOY_ENVIRONMENT must be test or prod" ;;
+  qa|prod) ;;
+  *) die "DEPLOY_ENVIRONMENT must be explicitly set to qa or prod" ;;
 esac
 configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bingo-known_hosts}"
 

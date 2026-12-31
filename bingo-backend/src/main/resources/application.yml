@@ -1,13 +1,18 @@
 spring:
   application:
     name: bingo-backend
+  profiles:
+    default: dev
+  task:
+    scheduling:
+      enabled: ${SPRING_TASK_SCHEDULING_ENABLED:true}
   devtools:
     restart:
       enabled: false
   datasource:
     url: jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: ${SPRING_DATASOURCE_USERNAME:root}
-    password: ${SPRING_DATASOURCE_PASSWORD:root}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
   jpa:
     open-in-view: false
@@ -15,7 +20,7 @@ spring:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
   flyway:
     enabled: true
-    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/test}
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release}
   servlet:
     multipart:
       max-file-size: 100MB
@@ -51,7 +56,7 @@ logging:
     org.hibernate.SQL: ${LOG_LEVEL_HIBERNATE_SQL:OFF}
     org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_HIBERNATE_BIND:OFF}
   pattern:
-    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level service=${spring.application.name:bingo-backend} env=${spring.profiles.active:local} correlationId=%X{correlationId:-} %kvp [%thread] %logger{36} - %msg%n%wEx"
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level service=${spring.application.name:bingo-backend} env=${spring.profiles.active:dev} correlationId=%X{correlationId:-} %kvp [%thread] %logger{36} - %msg%n%wEx"
 
 springdoc:
   api-docs:
@@ -85,13 +90,12 @@ app:
     from: ${APP_EMAIL_FROM:${SPRING_MAIL_USERNAME:}}
   admin-account-email:
     from: ${app.email.from}
-  qa:
-    synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
   payment-gateway:
     matching-recovery-enabled: ${APP_PAYMENT_GATEWAY_MATCHING_RECOVERY_ENABLED:true}
     matching-poll-delay: ${APP_PAYMENT_GATEWAY_MATCHING_POLL_DELAY:5000}
     matching-initial-delay: ${APP_PAYMENT_GATEWAY_MATCHING_INITIAL_DELAY:5000}
+    retention-enabled: ${APP_PAYMENT_GATEWAY_RETENTION_ENABLED:true}
     financial-reconciliation-enabled: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_ENABLED:true}
     financial-reconciliation-delay: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_DELAY:86400000}
     financial-reconciliation-initial-delay: ${APP_PAYMENT_GATEWAY_FINANCIAL_RECONCILIATION_INITIAL_DELAY:30000}
@@ -103,6 +107,11 @@ app:
       retention-days: ${APP_PAYMENT_GATEWAY_PAYER_PHONE_FINGERPRINT_RETENTION_DAYS:30}
   jobs:
     enabled: ${APP_JOBS_ENABLED:true}
+    live-draw-enabled: ${APP_JOBS_LIVE_DRAW_ENABLED:true}
+    scheduled-session-start-enabled: ${APP_JOBS_SCHEDULED_SESSION_START_ENABLED:true}
+    policy-activation-enabled: ${APP_JOBS_POLICY_ACTIVATION_ENABLED:true}
+    automatic-claim-sweep-enabled: ${APP_JOBS_AUTOMATIC_CLAIM_SWEEP_ENABLED:true}
+    unclaimed-win-report-enabled: ${APP_JOBS_UNCLAIMED_WIN_REPORT_ENABLED:true}
     live-draw-sweep-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_DELAY:1000}
     live-draw-sweep-initial-delay: ${APP_JOBS_LIVE_DRAW_SWEEP_INITIAL_DELAY:0}
     unclaimed-win-report-delay: ${APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY:300000}
@@ -116,6 +125,7 @@ app:
     max-artifact-bytes: ${APP_REPORTING_MAX_ARTIFACT_BYTES:26214400}
   notifications:
     scheduled-dispatch-enabled: ${APP_NOTIFICATIONS_SCHEDULED_DISPATCH_ENABLED:true}
+    game-reminders-enabled: ${APP_NOTIFICATIONS_GAME_REMINDERS_ENABLED:true}
     external-delivery-enabled: ${APP_NOTIFICATIONS_EXTERNAL_DELIVERY_ENABLED:false}
     poll-delay: ${APP_NOTIFICATIONS_POLL_DELAY:1000}
     initial-delay: ${APP_NOTIFICATIONS_INITIAL_DELAY:1000}

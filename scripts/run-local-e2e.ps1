@@ -2,7 +2,7 @@ param(
   [string]$RunId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
   [string]$BackendUrl = 'http://localhost:8080',
   [string]$AdminUrl = 'http://localhost:5173',
-  [string]$ResultsRoot = (Join-Path $PSScriptRoot '..\test-results\local-e2e')
+  [string]$ResultsRoot = (Join-Path $PSScriptRoot '..\test-results\qa-runs')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,6 +10,10 @@ $ErrorActionPreference = 'Stop'
 $workspaceRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $adminRoot = Join-Path $workspaceRoot 'bingo-admin'
 $playerRoot = Join-Path $workspaceRoot 'bingo-player'
+$expectedResultsRoot = [System.IO.Path]::GetFullPath((Join-Path $workspaceRoot 'test-results\qa-runs'))
+if ([System.IO.Path]::GetFullPath($ResultsRoot) -cne $expectedResultsRoot) {
+  throw 'ResultsRoot must be the Git-ignored repository test-results\qa-runs directory.'
+}
 $runDir = Join-Path $ResultsRoot $RunId
 $manifestPath = Join-Path $runDir 'manifest.json'
 
@@ -18,6 +22,7 @@ New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $env:BINGO_E2E_RUN_ID = $RunId
 $env:BINGO_E2E_BACKEND_URL = $BackendUrl
 $env:BINGO_E2E_ADMIN_URL = $AdminUrl
+$env:BINGO_E2E_RESULTS_DIR = $ResultsRoot
 $env:BINGO_E2E_MANIFEST_PATH = $manifestPath
 
 function Invoke-AdminPhase {
@@ -39,6 +44,7 @@ function Invoke-PlayerPhase {
   Push-Location $playerRoot
   try {
     & flutter test integration_test/local_e2e_test.dart `
+      --dart-define=BINGO_ENVIRONMENT=qa `
       --dart-define=API_BASE_URL=$BackendUrl `
       --dart-define=BINGO_E2E_RUN_ID=$RunId `
       --dart-define=BINGO_E2E_MANIFEST_PATH=$manifestPath `

@@ -2,9 +2,9 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls, requiredQaEnv } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir, requiredQaEnv } from './support/qaHelpers';
 
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 const mailboxPath = path.resolve(process.cwd(), '../.tmp/smtp-catcher-m02b.txt');
 const api = qaBaseUrls().backend;
 

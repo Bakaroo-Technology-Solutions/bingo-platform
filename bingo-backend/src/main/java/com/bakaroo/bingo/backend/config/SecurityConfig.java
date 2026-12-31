@@ -48,7 +48,8 @@ public class SecurityConfig {
                         @Value("${app.cors.allowed-origins:${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3001,http://127.0.0.1:3001}}") String allowedOrigins,
                         Environment environment) {
                 this.allowedOrigins = parseOrigins(allowedOrigins);
-                this.performanceTestProfile = environment.acceptsProfiles(Profiles.of("performance-test"));
+                this.performanceTestProfile = environment.acceptsProfiles(Profiles.of("qa"))
+                                && "performance".equals(environment.getProperty("app.qa.lane"));
         }
 
         @Bean

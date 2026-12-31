@@ -8,6 +8,7 @@
       "program": "${workspaceFolder}/bingo-player/lib/main.dart",
       "cwd": "${workspaceFolder}/bingo-player",
       "toolArgs": [
+        "--dart-define=BINGO_ENVIRONMENT=dev",
         "--dart-define=API_BASE_URL=http://10.0.2.2:8080",
         "--dart-define=WS_BASE_URL=ws://10.0.2.2:8080/ws"
       ]
@@ -21,6 +22,7 @@
       "deviceId": "chrome",
       "toolArgs": [
         "--web-port=5180",
+        "--dart-define=BINGO_ENVIRONMENT=dev",
         "--dart-define=API_BASE_URL=http://localhost:8080",
         "--dart-define=WS_BASE_URL=ws://localhost:8080/ws"
       ]
@@ -33,6 +35,7 @@
       "cwd": "${workspaceFolder}\\bingo-player",
       "deviceId": "windows",
       "toolArgs": [
+        "--dart-define=BINGO_ENVIRONMENT=dev",
         "--dart-define=API_BASE_URL=http://localhost:8080",
         "--dart-define=WS_BASE_URL=ws://localhost:8080/ws"
       ]

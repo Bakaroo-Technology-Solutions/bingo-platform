@@ -16,6 +16,44 @@ import org.junit.jupiter.api.Test;
 
 class GameScheduledJobsTest {
     @Test
+    void disabledStateChangingJobsDoNotStartSessionsDrawClaimsOrReportSweeps() {
+        BingoGameService bingoGameService = mock(BingoGameService.class);
+        GameLiveDrawService liveDrawService = mock(GameLiveDrawService.class);
+        GameDrawPolicyService drawPolicyService = mock(GameDrawPolicyService.class);
+        ScheduledProcessHealthRegistry processHealth = new ScheduledProcessHealthRegistry();
+        GameScheduledJobs jobs = new GameScheduledJobs(
+                bingoGameService, liveDrawService, drawPolicyService, processHealth,
+                false, false, false, false, false);
+
+        jobs.runLiveDrawSweep();
+        jobs.runAutomaticClaimSweep();
+        jobs.reportOverdueUnclaimedWins();
+
+        verify(bingoGameService, org.mockito.Mockito.never()).startDueScheduledSessions(any());
+        verify(bingoGameService, org.mockito.Mockito.never()).processAutomaticWinClaimsForSweep();
+        verify(bingoGameService, org.mockito.Mockito.never()).countOverdueUnclaimedWinsForSweep();
+        verify(liveDrawService, org.mockito.Mockito.never()).advanceDueDraws(any());
+        verify(drawPolicyService, org.mockito.Mockito.never()).activateDuePolicies(any());
+    }
+
+    @Test
+    void scheduledSessionStartCanRunWithoutPolicyActivationOrLiveDraw() {
+        BingoGameService bingoGameService = mock(BingoGameService.class);
+        GameLiveDrawService liveDrawService = mock(GameLiveDrawService.class);
+        GameDrawPolicyService drawPolicyService = mock(GameDrawPolicyService.class);
+        ScheduledProcessHealthRegistry processHealth = new ScheduledProcessHealthRegistry();
+        GameScheduledJobs jobs = new GameScheduledJobs(
+                bingoGameService, liveDrawService, drawPolicyService, processHealth,
+                false, true, false, false, false);
+
+        jobs.runLiveDrawSweep();
+
+        verify(bingoGameService).startDueScheduledSessions(any());
+        verify(liveDrawService, org.mockito.Mockito.never()).advanceDueDraws(any());
+        verify(drawPolicyService, org.mockito.Mockito.never()).activateDuePolicies(any());
+    }
+
+    @Test
     void recordsSuccessfulDrawSweepHeartbeat() {
         BingoGameService bingoGameService = mock(BingoGameService.class);
         GameLiveDrawService liveDrawService = mock(GameLiveDrawService.class);

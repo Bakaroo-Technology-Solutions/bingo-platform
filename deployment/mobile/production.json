@@ -1,3 +1,4 @@
 {
-  "API_BASE_URL": "https://api.bingo.bakaroo.com"
+  "API_BASE_URL": "https://api.bingo.bakaroo.com",
+  "BINGO_ENVIRONMENT": "prod"
 }

@@ -4,8 +4,18 @@
 
 - REST is configured statelessly. Admin authorization uses the current active staff RBAC assignments; player and payment-gateway machine authentication remain separate. The JWT filter reloads the user and active-role permissions on each REST request, validates signature, expiry, user ID, and current `securityTokenVersion`, and rejects inactive/locked/suspended accounts. Role assignment changes, custom-role permission changes, account status changes, password changes, and logout invalidate affected staff tokens through the version mechanism.
 - Player JWTs include a session ID (`sid`). Login locks the user row and rejects an unexpired active Player session unless the user explicitly chooses the replace-session flow. The request filter checks `sid` on every REST request. Logout increments token version and clears the active Player session when the presented `sid` is current; clients clear local credentials even when the remote logout call fails.
+- Self-profile and preference endpoints use the authenticated principal and support `ROLE_PLAYER` or the current `STAFF_IDENTITY`; PIN changes are Player-only. Callers cannot select another user's profile.
 - Admin stores access tokens in tab-scoped `sessionStorage`, not `localStorage`. Logout/401 invalidation clears private query data and broadcasts a token-free invalidation marker to other tabs. A 403 does not log the user out or retry the failed request; it requests one profile refresh per token so changed permissions update route guards and navigation. The Admin refreshes profile permissions when a tab becomes visible, and the server remains authoritative for every operation. The Nginx Admin policy includes a same-origin script CSP without `unsafe-inline`/`unsafe-eval`, frame denial, and HSTS. A source scan found no `dangerouslySetInnerHTML`, `innerHTML`, `document.write`, or eval-based sinks. React escapes ordinary interpolated text. `sessionStorage` remains readable by same-origin JavaScript, so a successful XSS could still steal the bearer token; CSP and safe rendering lower that risk but do not make JavaScript storage equivalent to HttpOnly cookies.
 - Player stores the access token, expiry, and profile using `flutter_secure_storage`; it does not store a refresh token. The Admin Player app page configures the access-token session duration (default 72 hours, maximum 720); the selected duration applies to new sign-ins and profile token renewals. There is no silent refresh. Client-side expiry clears local state. API 401, suspension, and active-game REST failures clear credentials and stop the live socket. Reconnection rereads the current access token and requires a valid session. The server authenticates STOMP CONNECT and checks token version and Player `sid` there; subscriptions are access-checked at subscribe time.
+
+Player registration normalizes phone numbers before checking identity and relies
+on the database uniqueness constraint as the final concurrent-registration
+guard. Only known duplicate-phone constraint violations are translated to
+`PHONE_ALREADY_REGISTERED` / HTTP 409; unrelated integrity errors are not
+silently treated as duplicates. `AuthSecurityIntegrationTest` covers two
+simultaneous registrations creating only one account and verifies that a
+successful login clears the account-failure bucket without clearing the
+independent network-failure bucket.
 
 ## Existing regression coverage reviewed
 

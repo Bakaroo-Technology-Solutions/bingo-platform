@@ -17,28 +17,94 @@ class AppConfig {
   }) : _apiBaseUrl = apiBaseUrl,
        _webSocketBaseUrl = webSocketBaseUrl;
 
-  AppConfig.fromEnvironment()
-    : this(
-        apiBaseUrl: _environmentApiBaseUrl(
-          const String.fromEnvironment('API_BASE_URL'),
-        ),
-        apiBaseUrlLabel: 'API_BASE_URL',
-        webSocketBaseUrl: const String.fromEnvironment('WS_BASE_URL'),
-        // Hosted release builds always retain production URL validation.
-        isProduction: !kDebugMode &&
-            !(kProfileMode &&
-                const bool.fromEnvironment('BINGO_LOCAL_DEVELOPMENT')),
-        isLocalDevelopment: const bool.fromEnvironment(
-          'BINGO_LOCAL_DEVELOPMENT',
-        ),
-        allowInsecureTestApi: const bool.fromEnvironment(
-          'BINGO_TEST_ALLOW_INSECURE_HTTP',
-        ),
-        playerTicketPurchasesEnabled: const bool.fromEnvironment(
-          'BINGO_PLAYER_PURCHASES_ENABLED',
-          defaultValue: true,
-        ),
+  factory AppConfig.fromEnvironment() {
+    final environment = resolveEnvironment(
+      const String.fromEnvironment('BINGO_ENVIRONMENT'),
+      debugBuild: kDebugMode,
+    );
+    final apiUrl = resolveApiBaseUrl(
+      const String.fromEnvironment('API_BASE_URL'),
+      environment: environment,
+      debugBuild: kDebugMode,
+      platform: defaultTargetPlatform,
+    );
+    const webSocketUrl = String.fromEnvironment('WS_BASE_URL');
+    const localDevelopment = bool.fromEnvironment('BINGO_LOCAL_DEVELOPMENT');
+    const allowInsecureTestApi = bool.fromEnvironment(
+      'BINGO_TEST_ALLOW_INSECURE_HTTP',
+    );
+    if (localDevelopment && environment != 'dev') {
+      throw StateError(
+        'Local development overrides require BINGO_ENVIRONMENT=dev.',
       );
+    }
+    if (allowInsecureTestApi && environment != 'qa') {
+      throw StateError('Test HTTP overrides require BINGO_ENVIRONMENT=qa.');
+    }
+    validateEnvironmentTargets(environment, apiUrl, webSocketUrl);
+    return AppConfig(
+      apiBaseUrl: apiUrl,
+      apiBaseUrlLabel: 'API_BASE_URL',
+      webSocketBaseUrl: webSocketUrl,
+      // Hosted release builds always retain production URL validation.
+      isProduction:
+          environment == 'prod' ||
+          (!kDebugMode && !(kProfileMode && localDevelopment)),
+      isLocalDevelopment: localDevelopment,
+      allowInsecureTestApi: allowInsecureTestApi,
+      playerTicketPurchasesEnabled: const bool.fromEnvironment(
+        'BINGO_PLAYER_PURCHASES_ENABLED',
+        defaultValue: true,
+      ),
+    );
+  }
+
+  static String resolveEnvironment(
+    String configured, {
+    required bool debugBuild,
+  }) {
+    final environment = configured.isEmpty && debugBuild ? 'dev' : configured;
+    if (!const {'dev', 'qa', 'prod'}.contains(environment)) {
+      throw StateError(
+        'BINGO_ENVIRONMENT must be dev, qa, or prod and explicitly set outside debug builds.',
+      );
+    }
+    return environment;
+  }
+
+  static String resolveApiBaseUrl(
+    String configuredUrl, {
+    required String environment,
+    required bool debugBuild,
+    required TargetPlatform platform,
+  }) {
+    final trimmedUrl = configuredUrl.trim();
+    if (trimmedUrl.isNotEmpty) return trimmedUrl;
+    if (environment == 'dev' &&
+        debugBuild &&
+        platform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8080';
+    }
+    return trimmedUrl;
+  }
+
+  static void validateEnvironmentTargets(
+    String environment,
+    String apiUrl,
+    String webSocketUrl,
+  ) {
+    for (final url in [apiUrl, webSocketUrl]) {
+      final host = Uri.tryParse(
+        url,
+      )?.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+      if (host == 'api.bingo.bakaroo.com' && environment != 'prod') {
+        throw StateError('The production API requires BINGO_ENVIRONMENT=prod.');
+      }
+      if (host == 'api.test.bingo.bakaroo.com' && environment == 'prod') {
+        throw StateError('Production cannot use the test API.');
+      }
+    }
+  }
 
   final String _apiBaseUrl;
   final String _webSocketBaseUrl;
@@ -170,19 +236,6 @@ class AppConfig {
       allowInsecureTestApi &&
       uri.scheme == 'ws' &&
       uri.host.toLowerCase() == 'api.test.bingo.bakaroo.com';
-}
-
-String _environmentApiBaseUrl(String configuredUrl) {
-  final trimmedUrl = configuredUrl.trim();
-  if (trimmedUrl.isNotEmpty) {
-    return trimmedUrl;
-  }
-
-  if (kDebugMode && defaultTargetPlatform == TargetPlatform.android) {
-    return 'http://10.0.2.2:8080';
-  }
-
-  return trimmedUrl;
 }
 
 enum ApiBaseUrlProblem {

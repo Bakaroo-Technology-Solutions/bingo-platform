@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { loginAdmin, qaBaseUrls, requiredQaEnv } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir, requiredQaEnv } from './support/qaHelpers';
 
 const backend = qaBaseUrls().backend;
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 
 function qaEnv(): Record<string, string> {
   const contents = readFileSync(path.resolve(process.cwd(), '../bingo-backend/.env.qa'), 'utf8');

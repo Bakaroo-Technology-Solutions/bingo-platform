@@ -75,7 +75,8 @@ function readAvailability(value: string | undefined): PlatformAvailability {
   return normalized === "released" ? "released" : "comingSoon";
 }
 
-const siteUrl = readUrl(runtimeEnv.PUBLIC_SITE_URL) ?? "http://localhost:4321";
+const siteUrl = readUrl(runtimeEnv.PUBLIC_SITE_URL) ??
+  (runtimeEnv.PUBLIC_DEPLOY_ENVIRONMENT === "qa" ? "http://127.0.0.1:4321" : "http://localhost:5174");
 
 export const siteConfig: SiteConfig = {
   brandName: "Sunset Bingo",

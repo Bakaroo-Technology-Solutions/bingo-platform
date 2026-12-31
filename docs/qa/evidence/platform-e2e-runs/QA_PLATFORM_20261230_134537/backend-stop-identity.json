@@ -1,0 +1,14 @@
+{
+  "runId": "QA_PLATFORM_20261230_134537",
+  "parentRunId": "QA_PLATFORM_20261230_134537",
+  "operation": "guarded-stop-only",
+  "stoppedRunId": "QA_PLATFORM_20261230_123348",
+  "processId": 41432,
+  "processStartedAt": "12/30/2026 17:35:49",
+  "priorSourceCommit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "priorArtifactSha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+  "sourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+  "sourceFingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7",
+  "stoppedAt": "2026-12-30T18:50:31.3044710+00:00",
+  "listenerAbsentAfterStop": true
+}

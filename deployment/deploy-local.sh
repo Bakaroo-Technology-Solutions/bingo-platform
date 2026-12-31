@@ -167,7 +167,7 @@ try:
         time.sleep(1)
 
     env = dict(os.environ, VITE_API_BASE_URL="http://localhost:8080",
-               VITE_DEPLOY_ENVIRONMENT="test")
+               VITE_DEPLOY_ENVIRONMENT="dev")
     processes.append(subprocess.Popen([
         "node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1",
         "--port", "3000", "--strictPort",

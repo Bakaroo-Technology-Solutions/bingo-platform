@@ -2,7 +2,17 @@
 
 ## Game mutation authorization
 
-The Admin game API requires the `ADMIN` role at the HTTP security matcher, controller method, and `BingoGameService` Admin entry point. The service also requires an enabled, active Admin principal before starting a room or session mutation. Support remains authorized only for the explicitly scoped support workflows; it cannot create or edit rooms/sessions, change session state, or trigger a draw. Existing state-transition checks, row locks, funding checks, and cancellation/refund behavior remain in the game service. The automatic draw scheduler operates through its scheduler service path without an HTTP principal, so the Admin-only check does not block scheduled draws.
+The Admin game API requires an authenticated staff identity and the
+operation-specific effective permission at the controller and service
+boundaries. Staff permissions are derived from active `user_staff_roles`;
+legacy `ADMIN` and `SUPPORT` role authorities are not runtime authorization
+fallbacks. `CUSTOMER_SUPPORT` has scoped viewing/support permissions, not
+session creation, editing, starting, or cancellation permissions. Existing
+state-transition checks, row locks, funding checks, and cancellation/refund
+behavior remain in the game service. Scheduled operations use internal
+service paths without an HTTP principal and are governed by the global and
+per-job scheduling controls; the guarded QA `local-functional` lane also has a
+fail-closed scheduler safety guard.
 
 Private-game host operations keep their existing Player authorization and business-state checks. Scheduled room cadence continues to create future sessions through its internal repository path.
 

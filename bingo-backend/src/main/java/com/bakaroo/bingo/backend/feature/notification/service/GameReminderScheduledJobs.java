@@ -11,7 +11,11 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(prefix="app.notifications",name="scheduled-dispatch-enabled",havingValue="true",matchIfMissing=true)
+@ConditionalOnProperty(
+        name = { "app.jobs.enabled", "spring.task.scheduling.enabled",
+                "app.notifications.game-reminders-enabled" },
+        havingValue = "true",
+        matchIfMissing = true)
 public class GameReminderScheduledJobs {
     private static final Logger log=LoggerFactory.getLogger(GameReminderScheduledJobs.class);
     private final GameReminderScheduler scheduler;

@@ -86,7 +86,7 @@ function Get-LocalQaReadiness {
     $gatewayRuntime = @(
         'Backend runtime', 'Database listener binding', 'MySQL service identity', $functionalDatabase,
         'Gateway emulator readiness', 'Gateway Java runtime',
-        'Local client configuration', 'Gateway localDebug build',
+        'Local client configuration', 'Gateway qaDebug build',
         'Gateway runtime configuration', 'Gateway API connectivity'
     )
     $requirements = [ordered]@{
@@ -141,7 +141,7 @@ function Get-LocalQaReadiness {
             'Player emulator readiness', 'Gateway emulator readiness',
             'Player ADB reverse policy', 'Player local build',
             'Player runtime destination', 'Player local login',
-            'Gateway localDebug build', 'Gateway runtime configuration',
+            'Gateway qaDebug build', 'Gateway runtime configuration',
             'Gateway API connectivity',
             'Financial posting approval', 'Local candidate SMS simulation',
             'External provider simulator'
@@ -208,15 +208,15 @@ function Test-LocalQaGatewayRuntimeEvidence {
     if ((Get-LocalQaEvidenceValue $Evidence 'sourceCommit') -cne $SourceCommit) { $failures.Add('source commit does not match') }
     if ((Get-LocalQaEvidenceValue $Evidence 'sourceFingerprint') -cne $SourceFingerprint) { $failures.Add('Gateway source fingerprint does not match') }
     if ((Get-LocalQaEvidenceValue $Evidence 'deviceSerial') -cne $DeviceSerial) { $failures.Add('emulator serial does not match') }
-    if ((Get-LocalQaEvidenceValue $Evidence 'packageName') -cne 'com.bakaroo.bingogateway.local') { $failures.Add('package is not the localDebug Gateway') }
-    if ((Get-LocalQaEvidenceValue $Evidence 'environment') -cne 'Local') { $failures.Add('build environment is not Local') }
+    if ((Get-LocalQaEvidenceValue $Evidence 'packageName') -cne 'com.bakaroo.bingogateway.qa') { $failures.Add('package is not the qaDebug Gateway') }
+    if ((Get-LocalQaEvidenceValue $Evidence 'environment') -cne 'QA') { $failures.Add('build environment is not QA') }
     if ((Get-LocalQaEvidenceValue $Evidence 'backendBaseUrl') -cne 'http://10.0.2.2:8080') { $failures.Add('configured destination is not the approved local backend') }
     if ((Get-LocalQaEvidenceValue $Evidence 'apkSha256') -cne $ApkSha256) { $failures.Add('installed artifact hash does not match') }
     if ($evidenceSource -cnotin @('MOBILE_MCP', 'INSTRUMENTATION')) {
         $failures.Add('evidence source is unsupported')
     } elseif ($evidenceSource -ceq 'MOBILE_MCP') {
-        if ((Get-LocalQaEvidenceValue $Evidence 'observedEnvironment') -cne 'Local') {
-            $failures.Add('Mobile MCP did not observe the Local environment label')
+        if ((Get-LocalQaEvidenceValue $Evidence 'observedEnvironment') -cne 'QA') {
+            $failures.Add('Mobile MCP did not observe the QA environment label')
         }
         if ((Get-LocalQaEvidenceValue $Evidence 'observedBackendHost') -cne '10.0.2.2') {
             $failures.Add('Mobile MCP did not observe the approved runtime host')
@@ -241,7 +241,7 @@ function Test-LocalQaGatewayRuntimeEvidence {
     return [pscustomobject]@{
         Verified = $failures.Count -eq 0
         Detail = if ($failures.Count -eq 0) {
-            "Run-specific $evidenceSource evidence verified the localDebug Gateway configuration; this does not prove API connectivity."
+            "Run-specific $evidenceSource evidence verified the qaDebug Gateway configuration; this does not prove API connectivity."
         } else {
             'Gateway runtime configuration evidence rejected: ' + ($failures -join '; ') + '.'
         }

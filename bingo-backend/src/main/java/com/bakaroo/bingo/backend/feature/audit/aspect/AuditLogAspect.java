@@ -2,6 +2,7 @@ package com.bakaroo.bingo.backend.feature.audit.aspect;
 
 import com.bakaroo.bingo.backend.common.api.ApiErrorResponseWriter;
 import com.bakaroo.bingo.backend.common.api.CorrelationIdFilter;
+import com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.user.entity.User;
@@ -69,8 +70,8 @@ public class AuditLogAspect {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         Method method = signature.getMethod();
         String methodName = method.getName();
-        if (joinPoint.getTarget() instanceof com.bakaroo.bingo.backend.feature.admin.service.ScheduledProcessHealthRegistry
-                && "started".equals(methodName)) {
+        if (joinPoint.getTarget() instanceof ScheduledProcessHealthRegistry
+                || method.isAnnotationPresent(AuditLogExcluded.class)) {
             return joinPoint.proceed();
         }
         if (!shouldAudit(methodName)) {

@@ -8,6 +8,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.money.MoneyValues;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.audit.aspect.AuditLogExcluded;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerLine;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerPosting;
 import com.bakaroo.bingo.backend.feature.accounting.service.FinancialLedgerService;
@@ -896,6 +897,7 @@ public class BingoGameService {
     }
 
     /** Starts every due OPEN session under its row lock; repeat sweeps and manual start races are harmless. */
+    @AuditLogExcluded
     public int startDueScheduledSessions(Instant now) {
         Instant graceCutoff = now.minus(Duration.ofMinutes(scheduledSessionStartPolicy.gracePeriodMinutes()));
         int minimumTicketSalesPercentage = scheduledSessionStartPolicy.minimumTicketSalesPercentage();
@@ -946,6 +948,12 @@ public class BingoGameService {
                     }
                     applicationEventPublisher.publishEvent(
                             new GameSessionStateChangedEvent(sessionId, session.getState()));
+                    auditLogService.record(null, "START_DUE_SCHEDULED_SESSIONS", "GAME_SESSION", sessionId, null,
+                            UUID.randomUUID().toString(),
+                            Map.of("schemaVersion", 1, "outcome", "SUCCESS",
+                                    "service", "BingoGameService", "method", "startDueScheduledSessions",
+                                    "scheduledStartAt", session.getScheduledStartAt().toString(),
+                                    "trigger", "scheduled-session-start"));
                     return true;
                 });
                 if (Boolean.TRUE.equals(didStart)) started++;

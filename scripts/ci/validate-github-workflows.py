@@ -99,7 +99,7 @@ def main():
     require("Bakaroo-Technology-Solutions/bingo-platform" in trusted_ref_step["run"],
             "trusted deployment refs must be checked against the canonical repository")
     for key, value in {
-        "DEPLOY_ENVIRONMENT": environment_expression,
+        "DEPLOY_ENVIRONMENT": "${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}",
         "MYSQL_DATABASE": "${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}",
         "SERVER_PORT": "${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}",
         "MYSQL_SSL_MODE": "VERIFY_IDENTITY",
@@ -138,11 +138,11 @@ def main():
     gateway_ci = workflows["bingo-payment-gateway-ci.yml"]
     require("paths" not in gateway_ci["on"]["pull_request"],
             "Gateway CI must produce required checks for every protected-branch PR")
-    require("Emulator instrumentation for Local gateway startup and persistence"
+    require("Emulator instrumentation for QA gateway startup and persistence"
             in gateway_ci["jobs"]["instrumentation"].get("name", "")
-            and ":app:connectedLocalDebugAndroidTest"
+            and ":app:connectedQaDebugAndroidTest"
             in str(gateway_ci["jobs"]["instrumentation"]),
-            "Gateway CI must run Local flavor emulator instrumentation")
+            "Gateway CI must run QA flavor emulator instrumentation")
 
     admin_e2e = workflows["admin-browser-e2e.yml"]
     require(set(admin_e2e["on"]) == {"workflow_dispatch"}, "Admin browser E2E must be manually dispatched")
@@ -285,6 +285,11 @@ def main():
         )
         require(job["env"].get("MOBILE_API_BASE_URL") == expected_api,
                 f"{name}: API URL must be selected from the branch")
+        require(job["env"].get("MOBILE_ENVIRONMENT") ==
+                "${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}",
+                f"{name}: Player environment must be selected from the branch")
+        require('--dart-define=BINGO_ENVIRONMENT="${MOBILE_ENVIRONMENT}"' in str(job["steps"]),
+                f"{name}: store build must compile the selected Player environment")
         require(
             job["env"].get("BINGO_TEST_ALLOW_INSECURE_HTTP") == "false",
             f"{name}: cleartext HTTP must be disabled for store builds",

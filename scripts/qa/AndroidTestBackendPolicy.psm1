@@ -4,12 +4,13 @@ if (-not ('BingoQaProcessCommandLineProbe' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 public static class BingoQaProcessCommandLineProbe {
   [StructLayout(LayoutKind.Sequential)] struct UnicodeString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
   [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, int processId);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
   [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr info, uint length, out uint returned);
-  public static bool Matches(int pid, string jar, string resourceUri) {
+  public static bool Matches(int pid, string jar, string resourceUri, bool legacyShutdown) {
     IntPtr handle=OpenProcess(0x1000,false,pid);
     if(handle==IntPtr.Zero) return false;
     try {
@@ -20,13 +21,20 @@ public static class BingoQaProcessCommandLineProbe {
         if(status!=0) return false;
         UnicodeString value=Marshal.PtrToStructure<UnicodeString>(buffer);
         string command=Marshal.PtrToStringUni(value.Buffer,value.Length/2);
-        bool jarMatch=command.Contains("-jar \""+jar+"\"") || command.Contains("-jar "+jar);
-        bool profileMatch=command.Contains("--spring.profiles.active=android-test");
-        bool configMatch=command.Contains("--spring.config.additional-location="+resourceUri);
-        bool bindMatch=command.Contains("--server.address=127.0.0.1");
-        return jarMatch && profileMatch && configMatch && bindMatch;
+        return IsExpectedCommand(command, jar, resourceUri, legacyShutdown);
       } finally { Marshal.FreeHGlobal(buffer); }
     } finally { CloseHandle(handle); }
+  }
+  public static bool IsExpectedCommand(string command, string jar, string resourceUri, bool legacyShutdown) {
+    bool jarMatch=Regex.IsMatch(command, @"(?:^|\s)-jar\s+(?:""" + Regex.Escape(jar) + @"""|" + Regex.Escape(jar) + @")(?=\s|$)");
+    bool profileMatch=HasArgument(command, legacyShutdown ? "--spring.profiles.active=android-test" : "--spring.profiles.active=qa");
+    bool laneMatch=legacyShutdown || HasArgument(command, "--app.qa.lane=local-functional");
+    bool configMatch=HasArgument(command, "--spring.config.additional-location="+resourceUri);
+    bool bindMatch=HasArgument(command, "--server.address=127.0.0.1");
+    return jarMatch && profileMatch && laneMatch && configMatch && bindMatch;
+  }
+  static bool HasArgument(string command, string argument) {
+    return Regex.IsMatch(command, @"(?:^|\s)" + Regex.Escape(argument) + @"(?=\s|$)");
   }
 }
 '@
@@ -65,11 +73,12 @@ function Test-AndroidTestProcessCommandLine {
     param(
         [Parameter(Mandatory)][int]$ProcessId,
         [Parameter(Mandatory)][string]$JarPath,
-        [Parameter(Mandatory)][string]$TestResourcesUri
+        [Parameter(Mandatory)][string]$TestResourcesUri,
+        [switch]$LegacyShutdown
     )
 
     try {
-        return [BingoQaProcessCommandLineProbe]::Matches($ProcessId, $JarPath, $TestResourcesUri)
+        return [BingoQaProcessCommandLineProbe]::Matches($ProcessId, $JarPath, $TestResourcesUri, $LegacyShutdown.IsPresent)
     } catch {
         return $false
     }
@@ -107,7 +116,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
     }
     $processStartedAt = $process.StartTime.ToUniversalTime()
 
-    $evidenceRoot = Join-Path $RepositoryRoot 'docs\qa\evidence\platform-e2e-runs'
+    $evidenceRoot = Join-Path $RepositoryRoot 'test-results\qa-runs'
     if ([string]::IsNullOrWhiteSpace($EvidencePath)) {
         $evidenceFiles = @(
             Get-ChildItem -LiteralPath $evidenceRoot -Filter 'backend-identity.json' -File -Recurse -ErrorAction SilentlyContinue
@@ -137,17 +146,24 @@ function Get-VerifiedAndroidTestBackendIdentity {
 
     $identity = $matchingEvidence[0].Identity
     $identityFile = $matchingEvidence[0].File
-    foreach ($property in @(
+    $requiredProperties = @(
         'runId', 'profile', 'database', 'jdbcHost', 'jdbcPort', 'flyway', 'drawScheduler',
         'financialPostingAndSimulation', 'processId', 'processStartedAt', 'backendUrl',
         'emulatorBackendUrl', 'adminOrigin', 'bindAddress', 'sourceCommit', 'artifactPath',
         'artifactSha256', 'sourceSha256', 'stdoutLogPath', 'stderrLogPath', 'javaExecutable'
-    )) {
+    )
+    if (-not $AllowPriorSourceForShutdown) {
+        $requiredProperties += 'runtimeJobSettings'
+    }
+    foreach ($property in $requiredProperties) {
         if ($null -eq $identity.PSObject.Properties[$property]) {
             throw "Run-specific backend identity evidence is missing required field: $property."
         }
     }
 
+    $legacyShutdown = $AllowPriorSourceForShutdown -and $identity.profile -ceq 'android-test'
+    $functionalQa = $identity.profile -ceq 'qa' -and
+        $null -ne $identity.PSObject.Properties['qaLane'] -and $identity.qaLane -ceq 'local-functional'
     $expectedRunDirectory = [System.IO.Path]::GetFullPath((Split-Path -Parent $identityFile.FullName))
     $expectedRunRoot = [System.IO.Path]::GetFullPath((Join-Path $evidenceRoot ([string]$identity.runId)))
     if ($identity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
@@ -155,7 +171,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
         ($null -ne $identity.PSObject.Properties['parentRunId'] -and
             [string]$identity.parentRunId -cne [string]$identity.runId) -or
         -not $expectedRunDirectory.Equals($expectedRunRoot, [StringComparison]::OrdinalIgnoreCase) -or
-        $identity.profile -cne 'android-test' -or $identity.database -cne 'bingo_qa_test' -or
+        (-not $legacyShutdown -and -not $functionalQa) -or $identity.database -cne 'bingo_qa_test' -or
         $identity.jdbcHost -cne '127.0.0.1' -or [int]$identity.jdbcPort -ne 3306 -or
         $identity.drawScheduler -cne 'disabled' -or
         $identity.financialPostingAndSimulation -cne 'disabled' -or
@@ -231,9 +247,13 @@ function Get-VerifiedAndroidTestBackendIdentity {
     }
 
     $resourcesPath = Join-Path $RepositoryRoot 'bingo-backend\src\test\resources'
-    $resourcesUri = ([Uri]::new(($resourcesPath.TrimEnd('\') + '\'))).AbsoluteUri
-    if (-not (Test-AndroidTestProcessCommandLine -ProcessId $listenerPid -JarPath $artifactPath -TestResourcesUri $resourcesUri)) {
-        throw 'Live backend command line does not match the run-specific artifact, android-test profile, resources, and loopback bind.'
+    $resourcesUri = if ($legacyShutdown) {
+        ([Uri]::new(($resourcesPath.TrimEnd('\') + '\'))).AbsoluteUri
+    } else {
+        ([Uri]::new((Join-Path $resourcesPath 'qa-functional-overrides.yml'))).AbsoluteUri
+    }
+    if (-not (Test-AndroidTestProcessCommandLine -ProcessId $listenerPid -JarPath $artifactPath -TestResourcesUri $resourcesUri -LegacyShutdown:$legacyShutdown)) {
+        throw 'Live backend command line does not match the run-specific artifact, QA lane, resources, and loopback bind.'
     }
 
     $stdoutPath = [System.IO.Path]::GetFullPath([string]$identity.stdoutLogPath)
@@ -250,16 +270,34 @@ function Get-VerifiedAndroidTestBackendIdentity {
         Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue
         Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue
     )
-    $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $listenerPid +
-        ' profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
+    $runtimeProfilePattern = if ($legacyShutdown) { 'profiles=android-test' } else { 'profiles=qa lane=local-functional' }
+    $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $listenerPid + ' ' + $runtimeProfilePattern +
+        ' database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
         [regex]::Escape([string]$identity.flyway) + ' commit=' +
         [regex]::Escape([string]$identity.sourceCommit) + ' artifactSha256=' +
         [regex]::Escape([string]$identity.artifactSha256) + ' sourceSha256=' +
         [regex]::Escape([string]$identity.sourceSha256)
     $runtimeLine = [string]($logs | Where-Object { $_ -match $runtimePattern } | Select-Object -First 1)
     $guardsLine = [string]($logs | Where-Object {
-        $_ -match 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174'
+        $_ -match 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=(removed|disabled) signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174'
     } | Select-Object -First 1)
+    $runtimeJobSettings = $null
+    if (-not $AllowPriorSourceForShutdown) {
+        $jobSettingsLine = [string]($logs | Where-Object {
+            $_ -match 'QA_TEST_RUNTIME_JOB_SETTINGS \{.*\}$'
+        } | Select-Object -First 1)
+        $jobSettingsMatch = [regex]::Match($jobSettingsLine, 'QA_TEST_RUNTIME_JOB_SETTINGS (?<json>\{.*\})$')
+        if (-not $jobSettingsMatch.Success) {
+            throw 'Backend startup logs do not include effective scheduled-job settings.'
+        }
+        try {
+            $runtimeJobSettings = $jobSettingsMatch.Groups['json'].Value | ConvertFrom-Json
+            $null = Assert-AndroidTestScheduledJobsDisabled -Settings $runtimeJobSettings
+            $null = Assert-AndroidTestScheduledJobsDisabled -Settings $identity.runtimeJobSettings
+        } catch {
+            throw 'Backend effective scheduled-job settings are missing, unsafe, or malformed.'
+        }
+    }
     $timestampMatch = [regex]::Match($runtimeLine, '^(?<time>\d{4}-\d{2}-\d{2}T[^\s]+)')
     $runtimeTime = [DateTimeOffset]::MinValue
     if (-not $timestampMatch.Success -or
@@ -314,6 +352,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
         DatabaseHealth = [string]$health.components.db.status
         RuntimeIdentityLine = $runtimeLine
         RuntimeGuardsLine = $guardsLine
+        RuntimeJobSettings = $runtimeJobSettings
         SourceFingerprint = $sourceFingerprint
         ArtifactSha256 = $artifactHash
         ProcessStartedAt = $processStartedAt.ToString('o')
@@ -892,6 +931,41 @@ function Assert-AndroidTestReadonlyGrants {
     }
 }
 
+function Assert-AndroidTestReadonlyMysqlIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$IdentityRow,
+        [Parameter(Mandatory)][string[]]$Grants,
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)][ValidateSet('bingo_qa_test')][string]$Schema
+    )
+
+    if ($Username -notmatch '^[A-Za-z0-9_]+$') {
+        throw 'Read-only database username has an unsupported format.'
+    }
+    $parts = $IdentityRow.Trim() -split "`t"
+    if ($parts.Count -ne 5) {
+        throw 'Read-only QA database identity query returned an unexpected shape.'
+    }
+    $identity = Assert-AndroidTestMysqlIdentity `
+        -IdentityRow ($parts[0..3] -join "`t") -ConfiguredUsername $Username
+    if ([string]::IsNullOrWhiteSpace($identity.ServerHost)) {
+        throw 'Read-only QA database identity is missing its server hostname.'
+    }
+    $authenticatedHost = ($identity.CurrentUser -split '@', 2)[1]
+    $null = Assert-AndroidTestReadonlyGrants -Grants $Grants `
+        -Schema $Schema -Username $Username `
+        -AuthenticatedHost $authenticatedHost -CurrentRole $parts[4]
+
+    return [pscustomobject]@{
+        Database = $identity.Database
+        CurrentUser = $identity.CurrentUser
+        ServerHost = $identity.ServerHost
+        Port = $identity.Port
+        CurrentRole = $parts[4]
+    }
+}
+
 function ConvertTo-AndroidTestEvidenceTimestamp {
     param([Parameter(Mandatory)][object]$Value)
 
@@ -926,13 +1000,14 @@ function Assert-AndroidTestBackendIdentityFreshness {
 
     foreach ($property in @(
         'runId', 'parentRunId', 'processId', 'processStartedAt', 'sourceCommit', 'sourceSha256',
-        'artifactSha256', 'stdoutLogPath', 'stderrLogPath', 'flyway'
+        'artifactSha256', 'stdoutLogPath', 'stderrLogPath', 'flyway', 'runtimeJobSettings', 'profile', 'qaLane'
     )) {
         if ($null -eq $BackendIdentity.PSObject.Properties[$property]) {
             throw "Run-specific backend identity evidence is missing required field: $property."
         }
     }
-    if ($BackendIdentity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+    if ($BackendIdentity.profile -cne 'qa' -or $BackendIdentity.qaLane -cne 'local-functional' -or
+        $BackendIdentity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
         [string]$BackendIdentity.parentRunId -cne [string]$BackendIdentity.runId -or
         [int]$BackendIdentity.processId -ne $ListenerProcessId -or
         [string]::IsNullOrWhiteSpace([string]$BackendIdentity.stdoutLogPath) -or
@@ -951,17 +1026,99 @@ function Assert-AndroidTestBackendIdentityFreshness {
         throw 'Backend source commit, source fingerprint, or artifact hash differs from the current verified build.'
     }
     $runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $ListenerProcessId +
-        ' profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
+        ' profiles=qa lane=local-functional database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' +
         [regex]::Escape([string]$BackendIdentity.flyway) + ' commit=' +
         [regex]::Escape($CurrentSourceCommit) + ' artifactSha256=' +
         [regex]::Escape($ActualArtifactSha256) + ' sourceSha256=' +
         [regex]::Escape($CurrentSourceFingerprint)
     if ($RuntimeIdentityLine -notmatch $runtimePattern -or
-        $RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
+        $RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
         throw 'Current startup logs do not prove the guarded runtime identity and controls.'
+    }
+    $null = Assert-AndroidTestScheduledJobsDisabled -Settings $BackendIdentity.runtimeJobSettings
+    if ([string]$BackendIdentity.runtimeJobSettings.sourceCommit -cne $CurrentSourceCommit -or
+        [string]$BackendIdentity.runtimeJobSettings.artifactSha256 -cne $ActualArtifactSha256 -or
+        [string]$BackendIdentity.runtimeJobSettings.sourceSha256 -cne $CurrentSourceFingerprint) {
+        throw 'Runtime scheduled-job evidence does not match the verified source and artifact identity.'
     }
     if ($BackendHealth -cne 'UP' -or $DatabaseHealth -cne 'UP') {
         throw 'Current backend or database health is not UP.'
+    }
+    return $true
+}
+
+function Assert-AndroidTestScheduledJobsDisabled {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][pscustomobject]$Settings,
+        [string]$ExpectedDatabase = 'bingo_qa_test'
+    )
+
+    foreach ($property in @(
+        'activeProfile', 'qaLane', 'globalScheduledJobsEnabled', 'appJobsEnabled',
+        'springTaskSchedulingEnabled', 'stateChangingJobs', 'unexpectedEnabledJobs',
+        'financialPostingState', 'externalProviderState', 'notificationDeliveryState',
+        'database', 'jdbcHost', 'jdbcPort', 'sourceCommit', 'artifactSha256', 'sourceSha256'
+    )) {
+        if ($null -eq $Settings.PSObject.Properties[$property]) {
+            throw "Runtime scheduled-job evidence is missing field: $property."
+        }
+    }
+    if ($ExpectedDatabase -cne 'bingo_qa_test' -and
+        $ExpectedDatabase -notmatch '^bingo_qa_(?:maven_v26|v22)_v40_[0-9a-f]{32}$') {
+        throw 'Runtime scheduled-job evidence database is outside the approved functional test schemas.'
+    }
+    $expectedJobs = @(
+        'game-live-draw', 'scheduled-session-start', 'policy-activation',
+        'automatic-claim-sweep', 'overdue-win-report', 'scheduled-reports',
+        'payment-gateway-matching-recovery', 'payment-gateway-financial-reconciliation',
+        'payment-gateway-retention', 'notification-dispatch', 'game-reminders'
+    )
+    if ($Settings.activeProfile -cne 'qa' -or $Settings.qaLane -cne 'local-functional' -or
+        [bool]$Settings.globalScheduledJobsEnabled -or
+        [bool]$Settings.appJobsEnabled -or
+        [bool]$Settings.springTaskSchedulingEnabled -or
+        $Settings.database -cne $ExpectedDatabase -or
+        $Settings.jdbcHost -cne '127.0.0.1' -or [int]$Settings.jdbcPort -ne 3306) {
+        throw 'Runtime scheduled-job evidence does not describe the approved safe android-test target.'
+    }
+    foreach ($job in $expectedJobs) {
+        if ($null -eq $Settings.stateChangingJobs.PSObject.Properties[$job] -or
+            [bool]$Settings.stateChangingJobs.$job) {
+            throw "State-changing scheduled job is missing or enabled: $job."
+        }
+    }
+    if (@($Settings.unexpectedEnabledJobs).Count -ne 0) {
+        throw 'Runtime reports unexpected enabled scheduled jobs.'
+    }
+    foreach ($property in @(
+        'depositSimulationEnabled', 'adjustmentSimulationEnabled',
+        'syntheticFinancialTestsEnabled', 'scheduledJobsMayPostFunds'
+    )) {
+        if ($null -eq $Settings.financialPostingState.PSObject.Properties[$property] -or
+            [bool]$Settings.financialPostingState.$property) {
+            throw 'Runtime financial posting controls are not all disabled.'
+        }
+    }
+    if ($Settings.externalProviderState.paymentProviderOutboundCalls -cne 'not-configured' -or
+        [bool]$Settings.externalProviderState.notificationExternalDeliveryEnabled -or
+        [bool]$Settings.externalProviderState.fcmEnabled -or
+        [bool]$Settings.notificationDeliveryState.scheduledDispatchEnabled -or
+        [bool]$Settings.notificationDeliveryState.gameRemindersEnabled -or
+        [bool]$Settings.notificationDeliveryState.externalDeliveryEnabled -or
+        [bool]$Settings.notificationDeliveryState.fcmEnabled -or
+        $Settings.notificationDeliveryState.emailProvider -cne 'smtp' -or
+        $Settings.notificationDeliveryState.emailHost -cne '127.0.0.1' -or
+        [int]$Settings.notificationDeliveryState.emailPort -ne 1025 -or
+        [bool]$Settings.notificationDeliveryState.emailAuthenticationEnabled -or
+        [bool]$Settings.notificationDeliveryState.emailStartTlsEnabled -or
+        [bool]$Settings.notificationDeliveryState.emailStartTlsRequired) {
+        throw 'Runtime external-provider or notification-delivery controls are not safe.'
+    }
+    if ($Settings.sourceCommit -notmatch '^[0-9a-fA-F]{40}$' -or
+        $Settings.artifactSha256 -notmatch '^[0-9a-fA-F]{64}$' -or
+        $Settings.sourceSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+        throw 'Runtime scheduled-job evidence has malformed source or artifact identity.'
     }
     return $true
 }
@@ -977,8 +1134,8 @@ function Assert-AndroidTestE2EEnvironment {
         [AllowNull()][string]$MysqlPassword
     )
 
-    if ($EnvironmentName -cne 'android-test') {
-        throw 'Android E2E environment must be explicitly set to android-test.'
+    if ($EnvironmentName -cne 'qa') {
+        throw 'Android E2E environment must be explicitly set to qa.'
     }
     if ($BackendUrl -cne 'http://127.0.0.1:8080' -or
         $EmulatorBackendUrl -cne 'http://10.0.2.2:8080') {
@@ -1018,8 +1175,8 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     )
 
     foreach ($property in @(
-        'profile', 'database', 'jdbcHost', 'jdbcPort', 'flyway', 'drawScheduler',
-        'financialPostingAndSimulation', 'processId', 'backendUrl',
+        'profile', 'qaLane', 'database', 'jdbcHost', 'jdbcPort', 'flyway', 'drawScheduler',
+        'financialPostingAndSimulation', 'runtimeJobSettings', 'processId', 'backendUrl',
         'emulatorBackendUrl', 'sourceCommit', 'artifactSha256', 'sourceSha256', 'adminOrigin'
     )) {
         if ($null -eq $BackendIdentity.PSObject.Properties[$property]) {
@@ -1027,7 +1184,7 @@ function Assert-AndroidTestBackendRuntimeIdentity {
         }
     }
 
-    if ($BackendIdentity.profile -ne 'android-test' -or
+    if ($BackendIdentity.profile -cne 'qa' -or $BackendIdentity.qaLane -cne 'local-functional' -or
         $BackendIdentity.database -ne 'bingo_qa_test' -or
         $BackendIdentity.jdbcHost -ne '127.0.0.1' -or
         [int]$BackendIdentity.jdbcPort -ne 3306 -or
@@ -1052,7 +1209,7 @@ function Assert-AndroidTestBackendRuntimeIdentity {
         throw 'Running backend artifact or executable source does not match its verified build identity.'
     }
 
-    $identityPattern = 'QA_TEST_RUNTIME_IDENTITY pid={0} profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway={1} commit={2} artifactSha256={3} sourceSha256={4}' -f
+    $identityPattern = 'QA_TEST_RUNTIME_IDENTITY pid={0} profiles=qa lane=local-functional database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway={1} commit={2} artifactSha256={3} sourceSha256={4}' -f
         [int]$BackendIdentity.processId,
         [regex]::Escape([string]$BackendIdentity.flyway),
         [regex]::Escape([string]$BackendIdentity.sourceCommit),
@@ -1061,13 +1218,20 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     if ($RuntimeIdentityLine -notmatch $identityPattern) {
         throw 'Running backend startup log does not confirm its actual datasource, profile, schema version, and artifact.'
     }
-    if ($RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS drawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
+    if ($RuntimeGuardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174') {
         throw 'Running backend startup log does not confirm disabled financial and scheduler controls.'
+    }
+    $null = Assert-AndroidTestScheduledJobsDisabled -Settings $BackendIdentity.runtimeJobSettings
+    if ([string]$BackendIdentity.runtimeJobSettings.sourceCommit -cne [string]$BackendIdentity.sourceCommit -or
+        [string]$BackendIdentity.runtimeJobSettings.artifactSha256 -cne [string]$BackendIdentity.artifactSha256 -or
+        [string]$BackendIdentity.runtimeJobSettings.sourceSha256 -cne [string]$BackendIdentity.sourceSha256) {
+        throw 'Runtime scheduled-job evidence does not match the saved backend identity.'
     }
 
     return [pscustomobject]@{
         ProcessId = [int]$BackendIdentity.processId
-        Profile = 'android-test'
+        Profile = 'qa'
+        QaLane = 'local-functional'
         Database = 'bingo_qa_test'
         MysqlHost = '127.0.0.1'
         MysqlPort = 3306
@@ -1077,4 +1241,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestEvidenceTimestamp, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestQaSourceFingerprint, Get-AndroidTestBackendLifecycleDecision, Assert-AndroidTestBackendParentRunId, Assert-AndroidTestFunctionalParentRunReadiness, Open-AndroidTestBackendLifecycleLock, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestEvidenceTimestamp, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestQaSourceFingerprint, Get-AndroidTestBackendLifecycleDecision, Assert-AndroidTestBackendParentRunId, Assert-AndroidTestFunctionalParentRunReadiness, Open-AndroidTestBackendLifecycleLock, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestReadonlyMysqlIdentity, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestScheduledJobsDisabled, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

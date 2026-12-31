@@ -1,14 +1,30 @@
 # Centralized Player Notification Implementation
 
-This document describes the current implementation in the `functional-review` working tree. Detailed event mappings and operations are maintained in the linked topic documents below. The production-readiness test status is in [notification-production-readiness.md](./notification-production-readiness.md).
+This document describes the current implementation in the `functional-review` working tree. Detailed event mappings and operations are maintained in the linked topic documents below. The latest retained readiness evidence is the [2026-12-26 notification production-readiness report](./notification-production-readiness-2026-12-26.md); its results are tied to that tested source and are not current certification.
 
 ## Architecture and storage
 
 - The Spring Boot backend owns notification events, localized snapshots, recipients, delivery attempts, preferences, device tokens, rules, broadcasts, and game reminder schedules in MySQL.
-- Flyway migrations V88–V97 add the schema in forward-only increments. Run them against a disposable MySQL 8 database before release; migration execution was not verified in the current QA environment.
+- Flyway migrations V89–V98 add the schema in forward-only increments. Run them against a disposable MySQL 8 database before release; migration execution was not verified in the current QA environment.
 - Domain services write notification outbox events through `NotificationEventService` in their existing transactions. A rollback removes the event with the business write. The scheduled workers only claim committed rows.
 - MySQL unique keys, `FOR UPDATE SKIP LOCKED`, leases, restart recovery, bounded retries, and exponential backoff protect concurrent processing. External provider calls use an isolated bounded notification executor, separate from the game drawing scheduler.
 - Persistent recipient read state is independent of channel delivery state. Existing Player App announcement routes and read rows remain supported; the Notification Center synchronizes the legacy records.
+
+```mermaid
+flowchart LR
+    DOMAIN[Business service transaction] -->|event + source change| OUTBOX[(Notification outbox)]
+    OUTBOX --> WORKER[Bounded dispatch workers]
+    RULES[Admin rules and templates] --> WORKER
+    PREFS[Player preferences and devices] --> WORKER
+    WORKER --> INBOX[(Player notification inbox)]
+    WORKER --> DELIVERY[(Channel delivery attempts)]
+    INBOX --> REST[Player REST API]
+    DELIVERY --> WS[Authenticated user WebSocket]
+    DELIVERY --> FCM[Firebase Cloud Messaging]
+    ADMIN[Admin operations] --> RULES
+    PLAYER[Player app] --> REST
+    PLAYER <-->|best-effort hint| WS
+```
 
 ## Player APIs
 
@@ -27,7 +43,7 @@ Player APIs derive ownership from the authenticated player principal and use 404
 
 - [Wallet and reward events](./wallet-notification-events.md): deposit and withdrawal transitions, committed refunds, transfers, approved adjustments, signup/referral/promotional rewards, and daily challenge points.
 - [Game, claim, prize, and ticket events](./game-notification-events.md): server-validated win claims, claim decisions and expiry, committed ticket purchases/refunds, public game lifecycle, and session participants.
-- [Account and support events](./player-account-support-notifications.md): existing account, verification, session-security, private-game membership, and support lifecycle triggers only.
+- [Account and support events](../player-account-support-notifications.md): existing account, verification, session-security, private-game membership, and support lifecycle triggers only.
 - [Durable game reminders](../game-reminder-scheduler.md): persisted UTC schedules, configured intervals, bounded recipient paging, revalidation at send time, quiet hours, opt-out, restart recovery, and stale schedule invalidation.
 - [Admin notification module](./notification-admin.md): Admin-only operational overview/history, versioned templates, category/channel rules, reminder settings, and eligible delivery retry. Existing Player App Content remains the announcement editor; a second broadcast store is not used.
 
@@ -60,7 +76,10 @@ The separate game reminder scheduler can be disabled globally and supports confi
 
 ## Verification status
 
-Current test counts and environment constraints are maintained in [the production-readiness report](./notification-production-readiness.md). In the reviewed environment, backend production/test compilation passed and 360 backend tests passed, while 231 database-backed tests could not initialize without the required isolated MySQL URL. Flutter analysis and 418 unit/widget tests passed (5 skipped); Android debug packaging succeeded. The Admin application lint/build and focused notification/browser tests passed, while the full Admin suite and database-backed Playwright flows need a clean QA environment for final sign-off.
+The latest retained component results and environment constraints are in the
+[2026-12-26 notification production-readiness report](./notification-production-readiness-2026-12-26.md).
+That report records a NO-GO and is evidence for its tested source baseline,
+not a later connected-delivery or release certification.
 
 ## Known limitations and follow-up
 

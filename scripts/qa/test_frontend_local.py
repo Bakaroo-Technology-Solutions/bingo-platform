@@ -20,6 +20,10 @@ class FrontendLocalTest(unittest.TestCase):
                 shutil.copyfile(ROOT / name, destination)
             (root / 'bingo-admin').mkdir()
             (root / 'bin').mkdir()
+            if os.name == 'nt':
+                python3 = root / 'bin/python3'
+                python3.write_text('#!/usr/bin/env bash\nexec python "$@"\n')
+                python3.chmod(0o755)
             npm = root / 'bin/npm'
             npm.write_text('''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -39,16 +43,19 @@ if args[:2] == ['run', 'preview']:
             log = root / 'previews.jsonl'
             env = {**os.environ, 'PATH': str(root / 'bin') + os.pathsep + os.environ['PATH'],
                    'PREVIEW_TEST_LOG': str(log), 'TMPDIR': str(root)}
-            # Two runs of test also ensure one invocation cannot reuse another's files.
-            for mode in ('test', 'prod', 'test'):
-                result = subprocess.run(['bash', str(root / 'frontend-local.sh'), mode],
+            # Two QA runs also ensure one invocation cannot reuse another's files.
+            for mode in ('qa', 'prod', 'qa'):
+                result = subprocess.run([shutil.which('bash') or 'bash', str(root / 'frontend-local.sh'), mode],
                                         env=env, capture_output=True, text=True)
-                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            invalid = subprocess.run([shutil.which('bash') or 'bash', str(root / 'frontend-local.sh'), 'test'],
+                                     env=env, capture_output=True, text=True)
+            self.assertEqual(64, invalid.returncode)
             records = [json.loads(line) for line in log.read_text().splitlines()]
             self.assertEqual(3, len({record['output'] for record in records}))
-            for record, mode, port in zip(records, ('test', 'prod', 'test'), (4273, 4274, 4273)):
+            for record, mode, port in zip(records, ('qa', 'prod', 'qa'), (4273, 4274, 4273)):
                 self.assertEqual(f'http://127.0.0.1:{port}', record['bundleOrigin'])
-                self.assertEqual('https://api.test.bingo.bakaroo.com' if mode == 'test'
+                self.assertEqual('https://api.test.bingo.bakaroo.com' if mode == 'qa'
                                  else 'https://api.bingo.bakaroo.com', record['target'])
                 args = record['args']
                 self.assertEqual(str(port), args[args.index('--port') + 1])
