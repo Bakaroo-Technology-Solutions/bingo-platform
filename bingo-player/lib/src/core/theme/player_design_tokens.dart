@@ -10,11 +10,22 @@ abstract final class PlayerSpacing {
 
 abstract final class PlayerRadii {
   static const double control = 12;
-  static const double card = 16;
+  static const double card = 19;
   static const double sheet = 20;
 }
 
 abstract final class BingoGamePalette {
+  static const plum = Color(0xFF35265F);
+  static const primary = Color(0xFF5D3FC6);
+  static const primaryDark = Color(0xFF453098);
+  static const canvas = Color(0xFFF7F6FC);
+  static const ink = Color(0xFF292340);
+  static const muted = Color(0xFF67617B);
+  static const line = Color(0xFFE4E0EF);
+  static const lilac = Color(0xFFECE7FF);
+  static const mint = Color(0xFFE0F5EC);
+  static const peach = Color(0xFFFFE8D9);
+  static const gold = Color(0xFFFFDD84);
   static const orange = Color(0xFFF97316);
   static const orangeLight = Color(0xFFFDBA74);
   static const orangeDark = Color(0xFFC2410C);
@@ -31,6 +42,5 @@ abstract final class BingoGamePalette {
   static const indigoLight = Color(0xFFA5B4FC);
   static const rose = Color(0xFFBA2456);
   static const roseLight = Color(0xFFFDA4AF);
-  static const ink = Color(0xFF1E293B);
   static const latest = Color(0xFFFFC857);
 }

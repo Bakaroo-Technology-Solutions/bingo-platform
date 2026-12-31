@@ -90,7 +90,7 @@ void main() {
     expect(find.text('Home'), findsNothing);
   });
 
-  testWidgets('navy header background covers the status bar safe area', (
+  testWidgets('light header background covers the status bar safe area', (
     tester,
   ) async {
     tester.view.viewPadding = const FakeViewPadding(top: 24);
@@ -101,7 +101,7 @@ void main() {
     final header = find.byKey(const ValueKey('home-header-background'));
     expect(tester.getTopLeft(header).dy, 0);
     final background = tester.widget<Container>(header);
-    expect(background.color, bingoNavy);
+    expect(background.color, const Color(0xFFF7F6FC));
     expect(background.decoration, isNull);
     expect(tester.takeException(), isNull);
   });
@@ -193,7 +193,7 @@ void main() {
 
   for (final size in [const Size(390, 844), const Size(1024, 768)]) {
     testWidgets(
-      'home expands feature cards to fill ${size.width.toInt()}x${size.height.toInt()}',
+      'home uses the reference card proportions at ${size.width.toInt()}x${size.height.toInt()}',
       (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -210,7 +210,11 @@ void main() {
               matching: find.byType(Material),
             )
             .first;
-        expect(tester.getSize(liveGamesCard).height, greaterThan(140));
+        expect(tester.getSize(liveGamesCard).height, closeTo(131, 1));
+        expect(
+          tester.getSize(find.byKey(const ValueKey('home-play-bingo'))).height,
+          closeTo(118, 1),
+        );
         final icon = find.descendant(
           of: liveGamesCard,
           matching: find.byIcon(Icons.emoji_events_rounded),

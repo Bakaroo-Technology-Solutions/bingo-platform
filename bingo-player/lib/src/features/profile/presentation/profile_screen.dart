@@ -12,6 +12,7 @@ import 'package:bingo_player/src/core/storage/player_preferences.dart';
 import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/localization/language_selector.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
@@ -414,6 +415,57 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               _ProfileReferralCard(profile: profile),
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 8),
+                child: Text(
+                  localizations.settingsTitle,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      key: const ValueKey('profile-general-game-rules'),
+                      minTileHeight: 53,
+                      visualDensity: VisualDensity.compact,
+                      leading: Icon(
+                        Icons.menu_book_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: Text(localizations.generalGameRulesTitle),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const GeneralGameRulesScreen(),
+                        ),
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 58,
+                      endIndent: 12,
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    ListTile(
+                      key: const ValueKey('profile-change-pin'),
+                      minTileHeight: 53,
+                      visualDensity: VisualDensity.compact,
+                      leading: Icon(
+                        Icons.lock_outline_rounded,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: Text(localizations.changePinTitle),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _showChangePinDialog,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               if (_contentFuture != null)
                 FutureBuilder<PlayerAppContent>(
                   future: _contentFuture,
@@ -532,43 +584,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   },
                 ),
               SectionCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: ListTile(
-                  key: const ValueKey('profile-general-game-rules'),
-                  leading: const Icon(Icons.menu_book_outlined),
-                  title: Text(localizations.generalGameRulesTitle),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const GeneralGameRulesScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: ListTile(
-                  key: const ValueKey('profile-change-pin'),
-                  leading: const Icon(Icons.lock_reset_rounded),
-                  title: Text(localizations.changePinTitle),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _showChangePinDialog,
-                ),
-              ),
-              const SizedBox(height: 16),
-              SectionCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      localizations.settingsTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
                       localizations.themeTitle,
-                      style: Theme.of(context).textTheme.bodyMedium,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
                     SegmentedButton<ThemeMode>(
@@ -1050,13 +1071,17 @@ class _ProfileIdentityCard extends StatelessWidget {
       key: const ValueKey('profile-identity-card'),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: theme.colorScheme.primaryContainer,
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: BingoGamePalette.lilac,
+              borderRadius: BorderRadius.circular(18),
+            ),
             child: Icon(
               Icons.person_outline_rounded,
               size: 32,
-              color: theme.colorScheme.onPrimaryContainer,
+              color: theme.colorScheme.primary,
             ),
           ),
           const SizedBox(width: 16),
@@ -1101,7 +1126,7 @@ class _ProfileBalanceCard extends ConsumerWidget {
               Text(
                 label,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: Colors.white70,
                 ),
               ),
               const SizedBox(height: 6),
@@ -1116,14 +1141,21 @@ class _ProfileBalanceCard extends ConsumerWidget {
                       ),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: highlight ? theme.colorScheme.primary : null,
+                  color: highlight ? BingoGamePalette.gold : Colors.white,
                 ),
               ),
             ],
           ),
         );
-    return SectionCard(
+    return Container(
       key: const ValueKey('profile-balance-card'),
+      decoration: BoxDecoration(
+        color: theme.brightness == Brightness.dark
+            ? const Color(0xFF302645)
+            : BingoGamePalette.plum,
+        borderRadius: BorderRadius.circular(PlayerRadii.card),
+      ),
+      padding: const EdgeInsets.all(PlayerSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1133,7 +1165,7 @@ class _ProfileBalanceCard extends ConsumerWidget {
                 child: Text(
                   l.totalBalance,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: Colors.white70,
                   ),
                 ),
               ),
@@ -1144,7 +1176,7 @@ class _ProfileBalanceCard extends ConsumerWidget {
                     .setHideBalances(!hideBalances),
                 icon: Icon(
                   hideBalances ? Icons.visibility_off : Icons.visibility,
-                  color: theme.colorScheme.primary,
+                  color: Colors.white,
                 ),
               ),
             ],
@@ -1164,11 +1196,16 @@ class _ProfileBalanceCard extends ConsumerWidget {
                         minimumFractionDigits: 2,
                       ),
                 style: theme.textTheme.headlineLarge?.copyWith(
-                  color: theme.colorScheme.onSurface,
+                  color: Colors.white,
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              Text(balance.currency, style: theme.textTheme.titleSmall),
+              Text(
+                balance.currency,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                ),
+              ),
             ],
           ),
           const Padding(

@@ -1,4 +1,5 @@
 import 'package:bingo_player/src/core/theme/app_theme.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,7 +10,15 @@ void main() {
 
     expect(lightTheme.brightness, Brightness.light);
     expect(darkTheme.brightness, Brightness.dark);
-    expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF101725));
+    expect(lightTheme.tabBarTheme.labelColor, const Color(0xFF5D3FC6));
+    expect(
+      lightTheme.tabBarTheme.unselectedLabelColor,
+      const Color(0xFF67617B),
+    );
+    expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF171326));
+    expect(darkTheme.tabBarTheme.labelColor, const Color(0xFFC8B8FF));
+    expect(darkTheme.tabBarTheme.unselectedLabelColor, const Color(0xFFB8B1CB));
+    expect(darkTheme.tabBarTheme.indicatorColor, const Color(0xFFC8B8FF));
     const darkInputHighlightColor = Colors.white;
     expect(
       darkTheme.inputDecorationTheme.focusedBorder!.borderSide.color,
@@ -27,7 +36,7 @@ void main() {
       darkTheme.inputDecorationTheme.errorStyle!.color,
       darkTheme.colorScheme.error,
     );
-    const lightInputHighlightColor = Color(0xFF1264C8);
+    const lightInputHighlightColor = BingoGamePalette.primary;
     expect(
       lightTheme.inputDecorationTheme.focusedBorder!.borderSide.color,
       lightInputHighlightColor,

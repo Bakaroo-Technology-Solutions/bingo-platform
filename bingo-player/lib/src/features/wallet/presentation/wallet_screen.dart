@@ -244,65 +244,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
     final hideBalances = ref.watch(playerPreferencesProvider).hideBalances;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final bannerHeight = walletBalance == null
-        ? 0.0
-        : _WalletBalanceBanner.heightFor(
-            textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
-            hasReferralCode: referralCode.isNotEmpty,
-          );
-
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF10264A),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         toolbarHeight: 0,
         automaticallyImplyLeading: false,
         title: const SizedBox.shrink(),
-        bottom: PreferredSize(
-          preferredSize: Size.fromHeight(49 + bannerHeight),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (walletBalance != null)
-                _WalletBalanceBanner(
-                  balance: walletBalance,
-                  referralCode: referralCode,
-                  hideBalances: hideBalances,
-                  onToggleVisibility: () => ref
-                      .read(playerPreferencesProvider)
-                      .setHideBalances(!hideBalances),
-                ),
-              DecoratedBox(
-                decoration: BoxDecoration(color: colorScheme.surface),
-                child: TabBar(
-                  isScrollable: walletTabsNeedScrolling,
-                  tabAlignment: walletTabsNeedScrolling
-                      ? TabAlignment.start
-                      : TabAlignment.fill,
-                  controller: _tabController,
-                  labelColor: isDark
-                      ? const Color(0xFFFFB46A)
-                      : const Color(0xFFB84500),
-                  unselectedLabelColor: isDark
-                      ? colorScheme.onSurfaceVariant
-                      : const Color(0xFF526176),
-                  indicatorColor: isDark
-                      ? const Color(0xFFFFB46A)
-                      : const Color(0xFFB84500),
-                  indicatorWeight: 3,
-                  dividerColor: colorScheme.outlineVariant,
-                  labelPadding: EdgeInsets.symmetric(
-                    horizontal: walletTabsNeedScrolling ? 12 : 4,
-                  ),
-                  onTap: (index) => setState(() => _selectedTabIndex = index),
-                  tabs: [for (final label in walletTabs) Tab(text: label)],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
       body: ResponsiveContent(
         child: balanceAsync.when(
@@ -318,6 +267,63 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (walletBalance != null) ...[
+                  _WalletBalanceBanner(
+                    balance: walletBalance,
+                    hideBalances: hideBalances,
+                    onToggleVisibility: () => ref
+                        .read(playerPreferencesProvider)
+                        .setHideBalances(!hideBalances),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (referralCode.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: BingoGamePalette.lilac,
+                      border: Border.all(color: const Color(0xFFDCD2FA)),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: SelectableText(
+                      '${localizations.yourReferralCode}: $referralCode',
+                      key: const ValueKey('player-referral-code'),
+                      style: const TextStyle(
+                        color: BingoGamePalette.primaryDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: colorScheme.outlineVariant),
+                  ),
+                  child: TabBar(
+                    isScrollable: walletTabsNeedScrolling,
+                    tabAlignment: walletTabsNeedScrolling
+                        ? TabAlignment.start
+                        : TabAlignment.fill,
+                    controller: _tabController,
+                    labelColor: colorScheme.primary,
+                    unselectedLabelColor: colorScheme.onSurfaceVariant,
+                    indicatorColor: colorScheme.primary,
+                    indicatorWeight: 3,
+                    dividerColor: Colors.transparent,
+                    labelPadding: EdgeInsets.symmetric(
+                      horizontal: walletTabsNeedScrolling ? 12 : 4,
+                    ),
+                    onTap: (index) => setState(() => _selectedTabIndex = index),
+                    tabs: [for (final label in walletTabs) Tab(text: label)],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 if (_selectedTabIndex == 1) ...[
                   SectionCard(
                     child: SizedBox(
@@ -832,7 +838,9 @@ class _DepositSubmissionScreenState
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final telebirrAccounts = (receivingAccountsAsync.asData?.value ?? [])
-        .where((account) => account.paymentProviderCode.toUpperCase() == 'TELEBIRR')
+        .where(
+          (account) => account.paymentProviderCode.toUpperCase() == 'TELEBIRR',
+        )
         .toList(growable: false);
     final selectedReceivingAccountId = _effectiveReceivingAccountId(
       telebirrAccounts,
@@ -1229,7 +1237,7 @@ class _DepositSubmissionScreenState
                 child: FilledButton(
                   key: const ValueKey('wallet-confirm-deposit-button'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFEB6500),
+                    backgroundColor: Theme.of(context).colorScheme.primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(PlayerRadii.control),
@@ -1520,7 +1528,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
           child: FilledButton.icon(
             key: const ValueKey('wallet-open-withdrawal-form-button'),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFB84500),
+              backgroundColor: Theme.of(context).colorScheme.primary,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(9),
               ),
@@ -1552,7 +1560,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                   Text(
                     AppLocalizations.of(context)!.withdrawalHistoryTitle,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: const Color(0xFF10264A),
+                      color: Theme.of(context).colorScheme.onSurface,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -3067,145 +3075,122 @@ bool _walletTabsNeedScrolling(BuildContext context, List<String> labels) {
 class _WalletBalanceBanner extends StatelessWidget {
   const _WalletBalanceBanner({
     required this.balance,
-    required this.referralCode,
     required this.hideBalances,
     required this.onToggleVisibility,
   });
   final WalletBalance balance;
-  final String referralCode;
   final bool hideBalances;
   final VoidCallback onToggleVisibility;
-
-  static double heightFor({
-    required double textScale,
-    required bool hasReferralCode,
-  }) =>
-      max(122.0, 112 * textScale + 10) + (hasReferralCode ? 26 * textScale : 0);
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
-    return SizedBox(
-      height: heightFor(
-        textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
-        hasReferralCode: referralCode.isNotEmpty,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF302645)
+            : BingoGamePalette.plum,
+        borderRadius: BorderRadius.circular(22),
       ),
-      child: DecoratedBox(
-        decoration: const BoxDecoration(color: Color(0xFF10264A)),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 5, 20, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l.totalBalance,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
-                    ),
-                  ),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Text(
-                        hideBalances
-                            ? '••••'
-                            : formatCurrencyAmount(
-                                balance.totalBalance,
-                                balance.currency,
-                                l.localeName,
-                              ),
-                        maxLines: 1,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: const EdgeInsets.only(left: 6),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: hideBalances ? l.showBalances : l.hideBalances,
-                    onPressed: onToggleVisibility,
-                    icon: Icon(
-                      hideBalances ? Icons.visibility_off : Icons.visibility,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              const Divider(color: Color(0xFF40516D), height: 1),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _BalanceFigure(
-                      label: l.availableBalanceLabel,
-                      value: balance.availableBalance,
-                      currency: balance.currency,
-                      hideBalance: hideBalances,
-                    ),
-                  ),
-                  Container(
-                    width: 1,
-                    height: 34,
-                    color: const Color(0xFF40516D),
-                  ),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _BalanceFigure(
-                            label: l.promotionalBalanceLabel,
-                            value: balance.promotionalBalance,
-                            currency: balance.currency,
-                            hideBalance: hideBalances,
-                          ),
-                        ),
-                        Tooltip(
-                          message: l.promotionalBalanceRestrictionHelp,
-                          child: const Icon(
-                            Icons.info_outline,
-                            size: 16,
-                            color: Color(0xFF9ACBFF),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (referralCode.isNotEmpty) ...[
-                const SizedBox(height: 5),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: SelectableText(
-                    '${l.yourReferralCode}: $referralCode',
-                    key: const ValueKey('player-referral-code'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.totalBalance,
                     maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: Color(0xFFDAE8FF),
-                      fontSize: 12,
+                      color: Color(0xFFECE7FF),
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
+                IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  tooltip: hideBalances ? l.showBalances : l.hideBalances,
+                  onPressed: onToggleVisibility,
+                  icon: Icon(
+                    hideBalances ? Icons.visibility_off : Icons.visibility,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
               ],
-            ],
-          ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  hideBalances
+                      ? '••••'
+                      : formatCurrencyAmount(
+                          balance.totalBalance,
+                          balance.currency,
+                          l.localeName,
+                        ),
+                  maxLines: 1,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -.8,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            const Divider(color: Color(0x40FFFFFF), height: 1),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _BalanceFigure(
+                    label: l.availableBalanceLabel,
+                    value: balance.availableBalance,
+                    currency: balance.currency,
+                    hideBalance: hideBalances,
+                  ),
+                ),
+                Container(width: 1, height: 34, color: Colors.white24),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _BalanceFigure(
+                          label: l.promotionalBalanceLabel,
+                          value: balance.promotionalBalance,
+                          currency: balance.currency,
+                          hideBalance: hideBalances,
+                        ),
+                      ),
+                      Tooltip(
+                        message: l.promotionalBalanceRestrictionHelp,
+                        child: const Icon(
+                          Icons.info_outline,
+                          size: 16,
+                          color: Color(0xFF9ACBFF),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -3234,7 +3219,7 @@ class _BalanceFigure extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Color(0xFFDAE8FF), fontSize: 12),
+        style: const TextStyle(color: Color(0xFFECE7FF), fontSize: 12),
       ),
       Text(
         hideBalance

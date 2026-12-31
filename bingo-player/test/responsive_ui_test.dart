@@ -194,7 +194,7 @@ void main() {
     }
   }
 
-  testWidgets('home uses light status icons over its navy header', (
+  testWidgets('home status icons contrast with its light header', (
     tester,
   ) async {
     viewport(tester, const Size(390, 568));
@@ -206,10 +206,10 @@ void main() {
     final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
       find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
     );
-    expect(region.value.statusBarIconBrightness, Brightness.light);
-    expect(region.value.statusBarColor, const Color(0xFF081D46));
+    expect(region.value.statusBarIconBrightness, Brightness.dark);
+    expect(region.value.statusBarColor, Colors.transparent);
     expect(
-      find.byKey(const ValueKey('home-status-bar-backdrop')),
+      find.byKey(const ValueKey('home-header-background')),
       findsOneWidget,
     );
     await tester.drag(
@@ -222,10 +222,6 @@ void main() {
           .getTopLeft(find.byKey(const ValueKey('home-header-background')))
           .dy,
       lessThan(0),
-    );
-    expect(
-      find.byKey(const ValueKey('home-status-bar-backdrop')),
-      findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -373,9 +369,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('wallet-open-deposit-form-button')),
+    final openDepositForm = find.byKey(
+      const ValueKey('wallet-open-deposit-form-button'),
     );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(openDepositForm).bottom,
+      lessThanOrEqualTo(tester.view.physicalSize.height - 220),
+    );
+    await tester.tap(openDepositForm);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('deposit-reference-field')),

@@ -413,17 +413,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen>
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          centerTitle: false,
-          titleSpacing: 24,
-          toolbarHeight: 80,
-          title: Text(
-            localizations.homeGames,
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
+          toolbarHeight: 56,
           bottom: TabBar(
             isScrollable: MediaQuery.textScalerOf(context).scale(1) > 1.15,
             tabAlignment: MediaQuery.textScalerOf(context).scale(1) > 1.15
@@ -1129,11 +1119,15 @@ class _SessionList extends StatelessWidget {
               final configuredPrizePool = session.configuredPrizes.fold<BigInt>(
                 BigInt.zero,
                 (total, prize) =>
-                    total + (parseAmountMinorUnits(prize.amount) ?? BigInt.zero),
+                    total +
+                    (parseAmountMinorUnits(prize.amount) ?? BigInt.zero),
               );
-              final ticketPriceMinor = parseAmountMinorUnits(session.ticketPrice);
-              final prizePercentageMinor =
-                  parseAmountMinorUnits(session.prizePercentage);
+              final ticketPriceMinor = parseAmountMinorUnits(
+                session.ticketPrice,
+              );
+              final prizePercentageMinor = parseAmountMinorUnits(
+                session.prizePercentage,
+              );
               final prizeAmountMinor = ticketPriceMinor == null
                   ? null
                   : prizePercentageMinor != null &&
@@ -1658,7 +1652,9 @@ Future<void> buySessionTickets(
             final priceMinor = parseAmountMinorUnits(quote.ticketPrice);
             final balanceMinor = parseAmountMinorUnits(wallet.totalBalance);
             if (priceMinor == null || balanceMinor == null) {
-              throw StateError('The wallet or game quote returned an invalid amount.');
+              throw StateError(
+                'The wallet or game quote returned an invalid amount.',
+              );
             }
             final totalMinor = priceMinor * BigInt.from(count);
             if (balanceMinor < totalMinor) {
