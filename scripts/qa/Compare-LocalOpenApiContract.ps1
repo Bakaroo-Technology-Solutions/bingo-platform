@@ -15,11 +15,11 @@ if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 $backend = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
-if ($backend.Identity.profile -ne 'android-test' -or
+if ($backend.Identity.profile -cne 'qa' -or $backend.Identity.qaLane -cne 'local-functional' -or
     $backend.Identity.database -ne 'bingo_qa_test' -or
     $backend.Identity.backendUrl -ne 'http://127.0.0.1:8080' -or
     $backend.BackendHealth -ne 'UP' -or $backend.DatabaseHealth -ne 'UP') {
-    throw 'OpenAPI comparison requires the verified local android-test backend for this parent run.'
+    throw 'OpenAPI comparison requires the verified local-functional QA backend for this parent run.'
 }
 
 function Get-CanonicalJson {

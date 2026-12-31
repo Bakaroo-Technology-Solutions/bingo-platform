@@ -23,8 +23,9 @@ import org.springframework.stereotype.Component;
 
 /** Emits a credential-free startup identity and fails closed outside the local test schema. */
 @Component
-@Profile("android-test & !prod & !qa")
+@Profile("qa")
 @ConditionalOnProperty(prefix = "app.qa", name = "test-runtime-identity-reporting-enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "app.qa", name = "lane", havingValue = "local-functional")
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TestRuntimeIdentityReporter implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(TestRuntimeIdentityReporter.class);
@@ -48,8 +49,9 @@ public class TestRuntimeIdentityReporter implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        if (Arrays.stream(environment.getActiveProfiles()).noneMatch("android-test"::equals)) {
-            throw new IllegalStateException("Test runtime identity reporter requires the android-test profile");
+        if (!Arrays.equals(environment.getActiveProfiles(), new String[] {"qa"})
+                || !"local-functional".equals(environment.getProperty("app.qa.lane"))) {
+            throw new IllegalStateException("Test runtime identity reporter requires the local-functional QA lane");
         }
 
         String commit = requiredEnvironment("BINGO_QA_BUILD_COMMIT");
@@ -82,11 +84,12 @@ public class TestRuntimeIdentityReporter implements ApplicationRunner {
 
             var currentMigration = flyway.info().current();
             String flywayVersion = currentMigration == null ? "none" : currentMigration.getVersion().toString();
-            log.info("QA_TEST_RUNTIME_IDENTITY pid={} profiles={} database={} jdbcHost={} jdbcPort={} flyway={} commit={} artifactSha256={} sourceSha256={}",
+            log.info("QA_TEST_RUNTIME_IDENTITY pid={} profiles={} lane=local-functional database={} jdbcHost={} jdbcPort={} flyway={} commit={} artifactSha256={} sourceSha256={}",
                     ProcessHandle.current().pid(), String.join(",", environment.getActiveProfiles()), database,
                     uri.getHost(), uri.getPort(), flywayVersion, commit, checksum, sourceChecksum);
             Map<String, Object> runtimeSettings = new LinkedHashMap<>();
             runtimeSettings.put("activeProfile", String.join(",", environment.getActiveProfiles()));
+            runtimeSettings.put("qaLane", "local-functional");
             runtimeSettings.put("globalScheduledJobsEnabled", scheduledJobSafety.globalSchedulingEnabled());
             runtimeSettings.put("appJobsEnabled", scheduledJobSafety.appJobsEnabled());
             runtimeSettings.put("springTaskSchedulingEnabled", scheduledJobSafety.taskSchedulingEnabled());

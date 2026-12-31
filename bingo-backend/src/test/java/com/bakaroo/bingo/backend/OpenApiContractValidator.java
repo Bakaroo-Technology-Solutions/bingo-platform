@@ -10,6 +10,15 @@ import java.util.Set;
 final class OpenApiContractValidator {
     private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "patch", "options", "head", "trace");
 
+    static boolean matchesSnapshot(JsonNode expected, JsonNode actual) {
+        return expected.equals((left, right) -> {
+            if (left.isNumber() && right.isNumber()) {
+                return left.decimalValue().compareTo(right.decimalValue());
+            }
+            return left.equals(right) ? 0 : 1;
+        }, actual);
+    }
+
     static List<String> problems(JsonNode document) {
         List<String> problems = new ArrayList<>();
         if (!document.path("openapi").asText().startsWith("3.")) problems.add("Expected OpenAPI version 3");

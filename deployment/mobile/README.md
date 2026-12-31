@@ -13,7 +13,7 @@ booted iOS simulators:
 ```bash
 ./deployment/deploy-local.sh
 # In another terminal:
-./localReleaseInstall.sh both local
+./localReleaseInstall.sh both dev
 ```
 
 The backend binds to `0.0.0.0` by default for local device access. The installer

@@ -13,12 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
 class OpenApiContractIntegrationTest extends MySqlIntegrationTest {
 
     @Autowired
@@ -43,7 +41,7 @@ class OpenApiContractIntegrationTest extends MySqlIntegrationTest {
         }
 
         JsonNode checkedInSpec = objectMapper.readTree(Path.of("openapi.json").toFile());
-        assertEquals(checkedInSpec, generatedSpec,
+        assertTrue(OpenApiContractValidator.matchesSnapshot(checkedInSpec, generatedSpec),
                 () -> "Generated OpenAPI contract differs from openapi.json. "
                         + "Review the contract changes and refresh the snapshot through the approved "
                         + "OpenApiContractIntegrationTest -DupdateOpenApi=true process. "

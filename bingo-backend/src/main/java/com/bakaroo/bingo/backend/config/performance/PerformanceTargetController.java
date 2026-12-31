@@ -3,6 +3,7 @@ package com.bakaroo.bingo.backend.config.performance;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -11,9 +12,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Exists only in the guarded disposable performance-test profile. */
+/** Exists only in the guarded disposable QA performance lane. */
 @RestController
-@Profile("performance-test")
+@Profile("qa")
+@ConditionalOnProperty(prefix = "app.qa", name = "lane", havingValue = "performance")
 @RequestMapping("/api/v1/admin/performance-target")
 public class PerformanceTargetController {
 
@@ -38,7 +40,7 @@ public class PerformanceTargetController {
         PerformanceDatabaseGuard.TargetIdentity identity = databaseGuard.requireVerifiedIdentity();
         return new PerformanceTargetResponse(
                 true,
-                "performance-test",
+                "qa",
                 identity.schemaName(),
                 identity.databaseAccount().substring(0, identity.databaseAccount().indexOf('@')),
                 identity.mysqlPort(),

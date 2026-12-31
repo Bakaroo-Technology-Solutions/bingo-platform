@@ -60,5 +60,5 @@ section consolidates the still-open 04D-5B design requirements:
 The current local functional-E2E `ALL PRIVILEGES` exception is scoped to
 `bingo_qa_test`; it does not itself approve a ticket fixture. Verify exact
 runtime identity and cross-schema denial. The machine-local root exception is
-only for the guarded `android-test` backend on that same fixed target and never
+only for the guarded `qa` / `local-functional` backend on that same fixed target and never
 authorizes Maven, persistent QA, or production access.

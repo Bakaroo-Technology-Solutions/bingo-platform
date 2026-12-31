@@ -125,8 +125,8 @@ any runner:
    ```
 
    It validates the fixed `127.0.0.1:3306/bingo_qa_test` target, authenticated
-   identity/grants, Flyway version, source fingerprint, and `android-test`
-   settings. Android-test disables both global scheduling switches and every
+   identity/grants, Flyway version, source fingerprint, and `qa` / `local-functional`
+   settings. The functional lane disables both global scheduling switches and every
    state-changing job by default; startup verifies the effective per-job
    settings, local SMTP sink, financial controls, and source/artifact identity.
    The single game-sweep loop has separate controls for live draws, scheduled
@@ -167,13 +167,13 @@ any runner:
 The owner-approved local functional-QA policy accepts `ALL PRIVILEGES` only on
 the local `bingo_qa_test` schema; do not change that grant or allow cross-schema
 access. The machine-local MySQL `root` exception is limited to the guarded
-`android-test` backend on `127.0.0.1:3306/bingo_qa_test`, with secure local
+`qa` / `local-functional` backend on `127.0.0.1:3306/bingo_qa_test`, with secure local
 password entry. It does not authorize Maven tests, another schema, persistent
 QA, a verification clone, shared services, or production. Verify the effective
 catalog and authenticated account at runtime; a profile name alone is not
 proof of isolation.
 
-The separate Maven profile uses `BINGO_MAVEN_MYSQL_*` and
+The separate Maven QA lane uses `BINGO_MAVEN_MYSQL_*` and
 `bingo_qa_maven_test`. Do not load `BINGO_TEST_MYSQL_*` for Maven. The Maven
 suite contains broad fixture cleanup and `A00FlywayUpgradeRecoveryIntegrationTest`
 calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
@@ -315,8 +315,8 @@ The script writes a new run-specific `readiness.json` under the Git-ignored
 `ExternalProviderScenarios`, or `FullPlatformAcceptance`. The process exit code and requested-scope status
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
 visible in the report. `FunctionalInfrastructure` is the guarded
-android-test startup scope; it requires the local MySQL listener/service,
-functional DB V172/checksum compatibility, pinned android-test datasource,
+local-functional QA startup scope; it requires the local MySQL listener/service,
+functional DB V172/checksum compatibility, pinned functional QA datasource,
 backend JDK 25, loopback and notification safeguards, but not Maven DB
 readiness. Authentication checks run only for the selected `Admin`,
 `Player`, or `FullPlatformAcceptance` scope; infrastructure-only preflights
@@ -346,8 +346,8 @@ npm run build
 npm run dev -- --host 127.0.0.1 --port 4321
 ```
 
-The Payment Gateway localDebug Gradle runtime accepts JDK 17 or JDK 25 after
-the localDebug unit tests, lint, and APK assembly have passed. Java source and
+The Payment Gateway qaDebug Gradle runtime accepts JDK 17 or JDK 25 after
+the qaDebug unit tests, lint, and APK assembly have passed. Java source and
 target compatibility and the Kotlin JVM target remain 17; CI's broader matrix
 continues to use JDK 17.
 
@@ -557,7 +557,7 @@ Any future fixture implementation must meet all of these conditions:
 The current local functional-E2E `ALL PRIVILEGES` exception is scoped to
 `bingo_qa_test`; it does not itself approve a ticket fixture. Verify exact
 runtime identity and cross-schema denial. The machine-local root exception is
-only for the guarded `android-test` backend on that same fixed target and never
+only for the guarded `qa` / `local-functional` backend on that same fixed target and never
 authorizes Maven, persistent QA, or production access.
 
 See the [current scenario matrix](platform-e2e-scenario-matrix.md) for stable

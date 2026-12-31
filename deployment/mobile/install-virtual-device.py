@@ -202,7 +202,8 @@ def install(args):
         run([tool, 'pub', 'get'], cwd=directory)
         run([tool, 'gen-l10n'], cwd=directory)
         command = [tool, 'build', 'apk' if args.platform == 'android' else 'ios',
-                   '--debug', '--target=lib/main.dart', f'--dart-define=API_BASE_URL={args.api_url}']
+                   '--debug', '--target=lib/main.dart', f'--dart-define=API_BASE_URL={args.api_url}',
+                   f'--dart-define=BINGO_ENVIRONMENT={args.environment}']
         if args.platform == 'android':
             adb, serial, sdk, target = selected
             command.append(f'--target-platform={target}')
@@ -248,14 +249,24 @@ def main():
     parser.add_argument('--device', help='Android AVD name/emulator serial, or iOS simulator name/UDID')
     parser.add_argument('--list', action='store_true', help='List virtual devices without building or booting')
     parser.add_argument('--no-launch', action='store_true', help='Install without launching the app')
-    parser.add_argument('--api-url', default=json.loads((ROOT / 'deployment/mobile/production.json').read_text())['API_BASE_URL'])
+    parser.add_argument('--environment', choices=['dev', 'qa', 'prod'], default='dev')
+    parser.add_argument('--api-url', help='Backend origin; defaults to the local emulator bridge')
     parser.add_argument('--timeout', type=int, default=240, help='Boot timeout in seconds (default 240)')
     args = parser.parse_args()
+    if not args.api_url:
+        if args.environment == 'prod':
+            parser.error('production requires an explicit --api-url')
+        args.api_url = 'http://10.0.2.2:8080' if args.platform == 'android' else 'http://127.0.0.1:8080'
     url = urlparse(args.api_url)
     if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
         parser.error('--api-url must be an HTTP(S) backend origin without credentials')
     if url.path not in ('', '/') or url.query or url.fragment:
         parser.error('--api-url must be an origin, without /api or other path/query/fragment')
+    host = url.hostname.rstrip('.')
+    if host == 'api.bingo.bakaroo.com' and args.environment != 'prod':
+        parser.error('the production API requires --environment prod')
+    if host == 'api.test.bingo.bakaroo.com' and args.environment == 'prod':
+        parser.error('production cannot use the test API')
     if args.timeout < 1:
         parser.error('--timeout must be positive')
     try:

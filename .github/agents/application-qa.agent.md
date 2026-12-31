@@ -21,7 +21,7 @@ or emulator identities, network destinations, credentials and evidence:
 | React Admin | `http://127.0.0.1:5174`; approved Chromium/Playwright context | `RUN_DIR/web/admin/` |
 | Public Website | verified loopback Astro origin `http://127.0.0.1:4321` | `RUN_DIR/web/website/` |
 | Flutter Player | local debug `com.bakaroo.bingo_app`; Player emulator `emulator-5554`; verified local API/WebSocket route | `RUN_DIR/mobile/player/` |
-| Kotlin Payment Gateway | `localDebug`, `com.bakaroo.bingogateway.local`, Gateway emulator `emulator-5556`, emulator host backend `http://10.0.2.2:8080` | `RUN_DIR/mobile/payment-gateway/` |
+| Kotlin Payment Gateway | `qaDebug`, `com.bakaroo.bingogateway.qa`, Gateway emulator `emulator-5556`, emulator host backend `http://10.0.2.2:8080` | `RUN_DIR/mobile/payment-gateway/` |
 
 Use Playwright MCP/local Playwright, browser console/network and screenshots for
 web flows. Use Mobile MCP, Computer MCP, explicit-serial ADB, Android logs,

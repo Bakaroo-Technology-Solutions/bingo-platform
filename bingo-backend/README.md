@@ -46,10 +46,20 @@ versioned APK at <http://localhost:8080/download-apk>. Set
 The launcher pins the local `dev` profile to `localhost:3306/bingo` even when
 `SPRING_DATASOURCE_URL` is set in the shell or imported `.env` file. QA and test
 databases remain available only through their explicit profiles and guarded
-launchers. To inspect the launcher's resolved target without starting Spring
+launchers. The DEV startup guard also rejects alternate datasource or Flyway
+targets when Spring is launched directly. To inspect the launcher's resolved target without starting Spring
 or connecting to MySQL, run
 `.\scripts\Start-BingoBackendLocal.ps1 -ShowEffectiveConfig` from the
 repository root.
+
+The backend defaults to `dev`, rejects unsupported or combined profiles, and
+requires explicit `prod` selection. Maven integration tests use `qa` with
+test-only `maven-integration` overrides and the guarded disposable schema.
+The guarded Android functional backend uses `qa` with `local-functional`
+overrides and its separate isolated schema. The `qa` profile requires one of
+these guarded lanes or the separately provisioned `performance` lane; it
+cannot start without a lane or use the persistent `bingo_qa` comparison schema
+as an application datasource.
 
 ### Local email capture with Mailpit (Windows)
 
@@ -82,8 +92,10 @@ confirm it is running with the `dev` profile and that Mailpit is listening on
 1025. SMTP delivery failures are logged with the user ID and exception type
 only; message bodies, recipients, and activation/reset links are not logged.
 
-The local datasource defaults to `jdbc:mysql://localhost:3306/bingo` and may
-create the development database. Development account seeding is disabled by
+The local datasource targets the existing `jdbc:mysql://localhost:3306/bingo`
+schema and never creates it. Set `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD` in the ignored `.env`; no credentials are
+defaulted. The DEV server binds to loopback. Development account seeding is disabled by
 default; enabling it requires unique `DEV_ADMIN_*` and `DEV_PLAYER_*` values
 in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
 `DEV_PLAYER_THREE_*` settings seed two additional players when each phone and

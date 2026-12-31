@@ -165,7 +165,8 @@ try {
     $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
         -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
     $backend = $backendVerification.Identity
-    if ($backend.profile -ne 'android-test' -or $backend.database -ne 'bingo_qa_test' -or
+    if ($backend.profile -cne 'qa' -or $backend.qaLane -cne 'local-functional' -or
+        $backend.database -ne 'bingo_qa_test' -or
         $backend.backendUrl -ne 'http://127.0.0.1:8080' -or $backend.emulatorBackendUrl -ne 'http://10.0.2.2:8080' -or
         $backend.jdbcHost -ne '127.0.0.1' -or $backend.jdbcPort -ne 3306 -or $backend.drawScheduler -ne 'disabled' -or
         $backend.financialPostingAndSimulation -ne 'disabled') {
@@ -216,7 +217,7 @@ try {
 
     $settings = Read-EnvFile $envPath
     $null = Assert-AndroidTestE2EEnvironment `
-        -EnvironmentName 'android-test' `
+        -EnvironmentName 'qa' `
         -BackendUrl ([string]$backend.backendUrl) `
         -EmulatorBackendUrl ([string]$backend.emulatorBackendUrl) `
         -JdbcUrl $mysqlUrl `
@@ -376,6 +377,7 @@ try {
     Push-Location $appRoot
     try {
         & $flutter test integration_test/module_06a9_player_e2e_test.dart -d $PlayerSerial `
+            '--dart-define=BINGO_ENVIRONMENT=qa' `
             "--dart-define-from-file=$secretPath" `
             '--dart-define=API_BASE_URL=http://127.0.0.1:8080' `
             '--dart-define=WS_BASE_URL=ws://127.0.0.1:8080/ws' `

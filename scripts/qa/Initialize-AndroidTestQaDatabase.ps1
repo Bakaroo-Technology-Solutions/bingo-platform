@@ -10,7 +10,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $envFile = Join-Path $backendRoot '.env.test'
 $testResources = Join-Path $backendRoot 'src\test\resources'
-$androidTestConfig = Join-Path $testResources 'application-android-test.yml'
+$androidTestConfig = Join-Path $testResources 'qa-functional-overrides.yml'
 $migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 $mysqlModule = Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1'
@@ -207,7 +207,7 @@ if ($jarCandidates.Count -ne 1) {
 }
 $jarPath = $jarCandidates[0].FullName
 $artifactSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash
-$testResourcesUri = ([Uri]::new(($testResources.TrimEnd('\') + '\'))).AbsoluteUri
+$testResourcesUri = ([Uri]::new($androidTestConfig)).AbsoluteUri
 
 $adminUsername = Read-Host 'Local MySQL administrator username (blank selects root)'
 if ([string]::IsNullOrWhiteSpace($adminUsername)) { $adminUsername = 'root' }

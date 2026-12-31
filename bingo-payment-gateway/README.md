@@ -4,31 +4,49 @@ Private, company-managed Android application for collecting *candidate* Telebirr
 
 ## Build
 
-This standalone Android project compiles and targets stable Android 16 (API 36), with minimum Android 8.0 (API 26), Java and Kotlin bytecode targets 17, Kotlin 2.4.0, Gradle 9.3.1, and Android Gradle Plugin 9.1.1. It uses Compose BOM 2026.06.01, Activity Compose 1.13.1, Core KTX 1.18.0, Lifecycle 2.10.0, Room 2.8.5, WorkManager 2.12.0, OkHttp 5.3.0, and coroutines 1.11.0. Android 17 (API 37) is currently preview; newer Compose/Core/Lifecycle/OkHttp artifacts require API 37, so the app intentionally stays on stable API 36-compatible dependencies. AGP 9.1.1 supports Gradle 9.3.1 and SDK Build Tools 36.0.0. Install Android SDK Platform 36 and Build Tools 36.0.0. The Gradle runtime is validated with JDK 17 and JDK 25; the local Windows `localDebug` unit tests, lint, and APK build pass on JDK 25. CI currently uses Temurin JDK 17 for its broader flavor and emulator matrix. Neither runtime choice changes Java source/target compatibility or the Kotlin JVM target from 17. See the [Android 16 SDK setup](https://developer.android.com/about/versions/16/setup-sdk) and [AGP 9.1 release compatibility notes](https://developer.android.com/build/releases/agp-9-1-0-release-notes).
+This standalone Android project compiles and targets stable Android 16 (API 36), with minimum Android 8.0 (API 26), Java and Kotlin bytecode targets 17, Kotlin 2.4.0, Gradle 9.3.1, and Android Gradle Plugin 9.1.1. It uses Compose BOM 2026.06.01, Activity Compose 1.13.1, Core KTX 1.18.0, Lifecycle 2.10.0, Room 2.8.5, WorkManager 2.12.0, OkHttp 5.3.0, and coroutines 1.11.0. Android 17 (API 37) is currently preview; newer Compose/Core/Lifecycle/OkHttp artifacts require API 37, so the app intentionally stays on stable API 36-compatible dependencies. AGP 9.1.1 supports Gradle 9.3.1 and SDK Build Tools 36.0.0. Install Android SDK Platform 36 and Build Tools 36.0.0. Use JDK 17 or 25 for Gradle; CI uses JDK 17. Java source/target compatibility and the Kotlin JVM target remain 17. See the [Android 16 SDK setup](https://developer.android.com/about/versions/16/setup-sdk) and [AGP 9.1 release compatibility notes](https://developer.android.com/build/releases/agp-9-1-0-release-notes).
 
 Installable development/QA debug builds are signed only with the local Android debug key. Production distribution must use organization-approved private device management and company-controlled release signing; Google Play distribution must separately satisfy its SMS permission policy. Do not publish this as a public consumer app.
 
 ### Environment variants and release signing
 
-The backend origin is compiled into each Android product flavor and is shared by enrollment, heartbeat, event ingestion, provider-configuration synchronization, credential rotation, and retry. There is no runtime URL override or editable backend URL.
+The backend origin is compiled into each Android product flavor and shared by enrollment, heartbeat, event ingestion, provider-configuration synchronization, credential rotation, and retry. There is no runtime URL override or editable backend URL.
 
 | Flavor | Displayed environment | Application ID | Backend origin | Cleartext |
 | --- | --- | --- | --- | --- |
-| `local` | Local | `com.bakaroo.bingogateway.local` | `http://10.0.2.2:8080` | Local debug variant only |
-| `dev` | Development | `com.bakaroo.bingogateway.dev` | `https://api.test.bingo.bakaroo.com` | No |
-| `qa` | QA | `com.bakaroo.bingogateway.qa` | `https://api.test.bingo.bakaroo.com` | No |
+| `dev` | Development | `com.bakaroo.bingogateway.dev` | `http://10.0.2.2:8080` by default | Emulator debug only |
+| `qa` | QA | `com.bakaroo.bingogateway.qa` | Explicitly configured | Emulator debug only |
 | `prod` | Production | `com.bakaroo.bingogateway` | `https://api.bingo.bakaroo.com` | No |
 
-Development and QA currently share the configured test API origin; distinct flavor IDs and app data keep their device credentials isolated, but server-side separation requires the respective service configuration. The local flavor uses the Android emulator host alias and port 8080, matching `scripts/Start-BingoBackendLocal.ps1`. Local HTTP is enabled only by the local manifest overlay, and Local release packaging is prohibited. Remote flavors require HTTPS; redirects remain disabled.
+Dev and QA have separate application IDs and app data. Dev accepts only the
+emulator host and a configured local port via `-PgatewayDevBackendUrl`.
+QA builds require an explicit `-PgatewayQaBackendUrl=http://10.0.2.2:8080`
+for local emulators and must use a verified guarded QA backend, not DEV. An
+`-PgatewayQaBackendUrl=https://api.test.bingo.bakaroo.com` selects the isolated
+HTTPS test origin for a separately authorized non-local workflow. Existing
+local QA automation must never use that remote origin. Emulator endpoints
+cannot be packaged as release APKs. Remote QA and production require HTTPS;
+redirects remain disabled.
 
 On upgrade, an older saved backend URL is used only to verify that the existing device configuration belongs to this flavor. A matching legacy configuration is migrated to the profile marker and the saved URL is discarded. A mismatch or unverifiable saved configuration pauses synchronization and prevents re-enrollment from the screen. Credentials and queued events are retained for authorized recovery; do not clear app data or install another environment build over an active installation to resolve a conflict. Newly generated signing-key aliases include the environment ID; existing aliases are retained so upgrades do not invalidate enrolled keys.
 
-Use JDK 17 or JDK 25 for the Gradle runtime, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 9.3.1). JDK 25 was validated locally for `localDebug`; CI remains on JDK 17. From this directory:
+Saved device configuration is also bound to the compiled backend origin. Existing
+profile-only records migrate only when the current origin matches that profile's
+original pinned origin; a changed or unverifiable origin fails closed without
+discarding credentials or queued events.
+The former `com.bakaroo.bingogateway.local` package is a separate Android app
+from the new dev and QA packages; its data does not transfer automatically.
+Keep that installation and its queued evidence until an authorized recovery
+procedure is complete. A prior QA or dev installation bound to the hosted
+test origin likewise requires authorized recovery if its new build targets
+the emulator.
+
+Use JDK 17 or JDK 25 for the Gradle runtime, Android SDK Platform 36, and the checked-in Gradle wrapper (Gradle 9.3.1). From this directory:
 
 ```powershell
-.\gradlew.bat :app:testLocalDebugUnitTest :app:testDevDebugUnitTest :app:testQaDebugUnitTest :app:testProdDebugUnitTest
-.\gradlew.bat :app:lintLocalDebug :app:lintDevDebug :app:lintQaDebug :app:lintProdDebug
-.\gradlew.bat :app:assembleLocalDebug :app:assembleDevDebug :app:assembleQaDebug :app:assembleProdDebug
+.\gradlew.bat -PgatewayQaBackendUrl=http://10.0.2.2:8080 :app:testDevDebugUnitTest :app:testQaDebugUnitTest :app:testProdDebugUnitTest
+.\gradlew.bat -PgatewayQaBackendUrl=http://10.0.2.2:8080 :app:lintDevDebug :app:lintQaDebug :app:lintProdDebug
+.\gradlew.bat -PgatewayQaBackendUrl=http://10.0.2.2:8080 :app:assembleDevDebug :app:assembleQaDebug :app:assembleProdDebug
 ```
 
 Debug APKs use the developer debug key and are for development/isolated QA only. No production APK is built or distributed by CI. Production gateway APKs reuse the established Player release signing configuration at `../bingo-player/android/key.properties`, including its existing keystore, alias, and credentials. The production Gradle task fails closed if that configuration or keystore is missing. Do not create or substitute a gateway signing key. From the repository root, build and publish through:
@@ -39,7 +57,7 @@ Debug APKs use the developer debug key and are for development/isolated QA only.
 
 The release script verifies that the APK certificate matches the Player production release certificate, uploads it to the production download directory, and confirms the public HTTPS download checksum. Never print or copy signing credentials into logs or source control.
 
-The `Bingo Payment Gateway Android CI` workflow runs all flavor debug unit tests and lint, builds only development/QA debug variants, and runs Local startup, Keystore, and Room instrumentation tests on an API 36 emulator. It does not upload APKs. OSV scans the gateway dependency tree. GitHub Actions test reports are retained for 14 days and are not an APK distribution channel.
+The `Bingo Payment Gateway Android CI` workflow runs flavor debug unit tests and lint, builds debug variants, and runs QA startup, Keystore, and Room instrumentation tests on an API 36 emulator. It does not upload APKs. OSV scans the gateway dependency tree. GitHub Actions test reports are retained for 14 days and are not an APK distribution channel.
 
 ## Company phone installation and enrollment runbook
 
@@ -71,7 +89,7 @@ All functional QA uses synthetic messages and isolated QA accounts. Automatic pr
 
 ## Provisioning and backend contract
 
-An active Admin creates a ten-minute, single-use enrollment invitation for an active Telebirr receiving account through `POST /api/v1/admin/payment-gateway/enrollments`, including either an authorized SIM subscription ID or explicit single-SIM authorization. The invitation token is returned once and must be transferred only through the approved company provisioning channel. The app creates a P-256 signing key in Android Keystore and enrolls with `POST /api/v1/payment-gateway/enrollments`; the private key never leaves the phone. The server binds the resulting device to the account and versioned SIM assignment in the invitation. Admins can change that assignment through `POST /api/v1/admin/payment-gateway/devices/{deviceId}/assignment`; prior versions remain available for validating already-queued events. Do not paste player/Admin credentials or use a manually shared bearer secret. Configure TLS on remote servers with a publicly trusted or organization-managed certificate; remote cleartext HTTP and redirects are disabled. The `localDebug` flavor alone permits HTTP to the explicitly configured emulator-host backend for local development.
+An active Admin creates a ten-minute, single-use enrollment invitation for an active Telebirr receiving account through `POST /api/v1/admin/payment-gateway/enrollments`, including either an authorized SIM subscription ID or explicit single-SIM authorization. The invitation token is returned once and must be transferred only through the approved company provisioning channel. The app creates a P-256 signing key in Android Keystore and enrolls with `POST /api/v1/payment-gateway/enrollments`; the private key never leaves the phone. The server binds the resulting device to the account and versioned SIM assignment in the invitation. Admins can change that assignment through `POST /api/v1/admin/payment-gateway/devices/{deviceId}/assignment`; prior versions remain available for validating already-queued events. Do not paste player/Admin credentials or use a manually shared bearer secret. Configure TLS on remote servers with a publicly trusted or organization-managed certificate; remote cleartext HTTP and redirects are disabled. Only dev/QA debug variants configured for the emulator permit local HTTP.
 
 An enrollment retry is idempotent only after the invitation was consumed and only when its original device is still active and the submitted exact display name, P-256 public key, and invitation all match. Recovery returns the current server assignment and never creates a second device. The client keeps the invitation encrypted until the server response and local device configuration are committed together; it removes the pending request and key reference atomically with the enrolled configuration. An unused invitation still expires after ten minutes. If the device key is lost or the invitation was consumed by a different key, stop retrying and have an Admin inspect/revoke any orphan device before resetting the local pending enrollment and issuing a new invitation. Do not clear application data to recover enrollment; queued payment events are preserved separately.
 

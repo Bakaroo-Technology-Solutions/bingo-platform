@@ -12,13 +12,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.sql.DataSource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("android-test & !prod & !qa")
+@Profile("qa")
+@ConditionalOnProperty(prefix = "app.qa", name = "lane", havingValue = "local-functional")
 public class AndroidTestScheduledJobSafetyGuard implements SmartInitializingSingleton {
     private static final String EXPECTED_DATABASE = "bingo_qa_test";
     private static final Map<String, String> JOB_FLAGS = Map.ofEntries(

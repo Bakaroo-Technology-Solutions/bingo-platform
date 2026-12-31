@@ -11,8 +11,8 @@ session creation, editing, starting, or cancellation permissions. Existing
 state-transition checks, row locks, funding checks, and cancellation/refund
 behavior remain in the game service. Scheduled operations use internal
 service paths without an HTTP principal and are governed by the global and
-per-job scheduling controls; the `android-test` profile also has a fail-closed
-scheduler safety guard.
+per-job scheduling controls; the guarded QA `local-functional` lane also has a
+fail-closed scheduler safety guard.
 
 Private-game host operations keep their existing Player authorization and business-state checks. Scheduled room cadence continues to create future sessions through its internal repository path.
 

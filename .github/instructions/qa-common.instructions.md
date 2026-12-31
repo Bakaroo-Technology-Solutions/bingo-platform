@@ -28,10 +28,11 @@ application targets are:
 - Player Android: a local debug build. Use only its configured local backend
   through the explicit device's approved ADB reverse tunnel to
   `127.0.0.1:8080`; verify its API and WebSocket destinations.
-- Payment Gateway: `localDebug`, package
-  `com.bakaroo.bingogateway.local`, compiled backend
+- Payment Gateway: `qaDebug`, package
+  `com.bakaroo.bingogateway.qa`, compiled backend
   `http://10.0.2.2:8080`.
-- Functional QA database: `bingo_qa_test`; backend profile: `android-test`.
+- Functional QA database: `bingo_qa_test`; backend profile: `qa` with the
+  `local-functional` lane.
 - Maven integration database: `bingo_qa_maven_test`, only through its
   dedicated guarded Maven runner.
 

@@ -16,8 +16,23 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    url: ${BINGO_MAVEN_MYSQL_URL:}
+    user: ${BINGO_MAVEN_MYSQL_USERNAME:}
+    password: ${BINGO_MAVEN_MYSQL_PASSWORD:}
     clean-disabled: true
     validate-on-migrate: true
+  mail:
+    host: 127.0.0.1
+    port: 1025
+    username: ""
+    password: ""
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+            required: false
 
 management:
   endpoints:
@@ -30,6 +45,11 @@ management:
       show-details: never
 
 app:
+  email:
+    provider: smtp
+  rbac:
+    migration-preflight:
+      require-active-administrator: false
   admin-account-email:
     activation-url: http://localhost:5173/activate-account
   payment-gateway:
@@ -61,6 +81,9 @@ app:
     fcm:
       enabled: false
   qa:
+    lane: maven-integration
+    bootstrap:
+      enabled: false
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: ${BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED:false}
   wallet:

@@ -14,11 +14,11 @@ timezone/calendar preferences.
 `ScheduledJobsConfiguration` registers Spring scheduling only when both
 `app.jobs.enabled` and `spring.task.scheduling.enabled` are true. Both default
 to enabled when absent in ordinary configuration. State-changing jobs also
-have per-job controls. In the `android-test` profile, both global switches and
-all state-changing job controls are explicitly disabled; the QA safety guard
-rejects contradictory settings and requires an exact run authorization,
-allowlist, and `bingo_qa_test` identity before any explicitly authorized job
-can run. See the [guarded QA runbook](qa/platform-e2e-runbook.md). Do not
+have per-job controls. In the guarded `qa` `local-functional` lane, both global
+switches and all state-changing job controls are explicitly disabled; the QA
+safety guard rejects contradictory settings and requires an exact run
+authorization, allowlist, and `bingo_qa_test` identity before any explicitly
+authorized job can run. See the [guarded QA runbook](qa/platform-e2e-runbook.md). Do not
 interpret a disabled draw scheduler alone as proof that all recurring
 operations are disabled.
 
@@ -58,5 +58,5 @@ report generation, and Gateway recovery/retention are controlled by their
 configuration and feature flags, not by an arbitrary Admin pause/run action.
 Scheduled notification delivery may contact an external provider only when
 that provider is explicitly configured and its separate delivery controls
-allow it. The Android-test profile forces external notification delivery and
-FCM off and requires the local SMTP sink.
+allow it. The guarded QA `local-functional` lane forces external notification
+delivery and FCM off and requires the local SMTP sink.

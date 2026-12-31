@@ -13,9 +13,14 @@ and never a secret. For local development, set it in ignored `.env.local`:
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
-Set `VITE_DEPLOY_ENVIRONMENT=test` in `.env.local` when a local admin build
+Set `VITE_DEPLOY_ENVIRONMENT=qa` in `.env.local` when a local admin build
 should be visibly marked as the test environment (for example, when using a
 local API URL). The deployment workflow sets this automatically for each lane.
+
+The DEV server listens on `http://localhost:5173` with a strict port; it
+fails instead of moving to another port. Its `/api` and `/ws` proxies target
+the configured backend, normally `http://localhost:8080`. Guarded QA uses
+its separately specified `127.0.0.1:5174` endpoint.
 
 Run:
 
@@ -32,7 +37,7 @@ To build and serve the Admin locally against the test or production API, run
 from the repository root:
 
 ```bash
-./frontend-local.sh test
+./frontend-local.sh qa
 ./frontend-local.sh prod
 ```
 

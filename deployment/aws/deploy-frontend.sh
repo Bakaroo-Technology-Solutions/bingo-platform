@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${DEPLOY_ENVIRONMENT:?Explicitly set DEPLOY_ENVIRONMENT to qa or prod}"
+case "$DEPLOY_ENVIRONMENT" in
+  qa|prod) ;;
+  *) echo 'DEPLOY_ENVIRONMENT must be qa or prod.' >&2; exit 64 ;;
+esac
 : "${SERVER:?Set SERVER}"
 : "${SSH_KEY:?Set SSH_KEY}"
 source "$ROOT/deployment/lib/pinned-ssh-host.sh"
-configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bingo-known_hosts}"
 case "${1:-all}" in
   all) apps=(admin website) ;;
   admin) apps=(admin) ;;
@@ -12,7 +16,7 @@ case "${1:-all}" in
   *) echo 'Usage: deploy-frontend.sh [all|admin|website]' >&2; exit 1 ;;
 esac
 : "${VITE_API_BASE_URL:?Set VITE_API_BASE_URL}"
-deployment_environment="${DEPLOY_ENVIRONMENT:-prod}"
+deployment_environment="$DEPLOY_ENVIRONMENT"
 urls=()
 for app in "${apps[@]}"; do
   if [[ "$app" == admin ]]; then
@@ -23,6 +27,17 @@ for app in "${apps[@]}"; do
     urls+=("$PUBLIC_SITE_URL")
   fi
 done
+if [[ "$deployment_environment" == qa ]]; then
+  python3 - "${urls[@]}" "$VITE_API_BASE_URL" <<'PY'
+import sys
+from urllib.parse import urlsplit
+
+production_hosts = {'api.bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'bingo.bakaroo.com'}
+if any((urlsplit(url).hostname or '').lower().rstrip('.') in production_hosts for url in sys.argv[1:]):
+    raise SystemExit('QA frontend deployment cannot contact production endpoints')
+PY
+fi
+configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bingo-known_hosts}"
 # Verify each public endpoint before replacing static files.
 for url in "${urls[@]}" "$VITE_API_BASE_URL"; do
   [[ "$url" == https://* ]] || { echo "URL must use HTTPS: $url" >&2; exit 1; }
@@ -57,7 +72,7 @@ shift
 deployment_environment="$1"
 shift
 case "$deployment_environment" in
-  test) site_root=/var/www/bingotest; legacy_prefix=/var/www/bingo-test ;;
+  qa) site_root=/var/www/bingotest; legacy_prefix=/var/www/bingo-test ;;
   prod) site_root=/var/www/bingo; legacy_prefix=/var/www/bingo ;;
   *) echo 'Invalid deployment environment' >&2; exit 1 ;;
 esac

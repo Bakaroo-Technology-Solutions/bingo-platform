@@ -29,11 +29,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 
 /** Opt-in load harness. It uses the isolated disposable MySQL database guarded by MySqlIntegrationTest. */
 @SpringBootTest
-@ActiveProfiles("test")
 class NotificationBroadcastLoadTest extends MySqlIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired NotificationEventRepository events;

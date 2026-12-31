@@ -143,12 +143,12 @@ export function setup() {
   let identity;
   try { identity = response.json(); } catch (_) { identity = null; }
   if (response.status !== 200 || identity?.disposable !== true ||
-      identity?.profile !== 'performance-test' || identity?.schemaName !== expectedSchema ||
+      identity?.profile !== 'qa' || identity?.schemaName !== expectedSchema ||
       identity?.databaseAccount !== 'bingo_perf_runner' ||
       String(identity?.mysqlServerUuid).toLowerCase() !== expectedMysqlServerUuid.toLowerCase() ||
       Number(identity?.approvedMaximumConnections) !== maxApprovedDbConnections ||
       Number(identity?.hikariPoolMaximum) > maxApprovedDbConnections) {
-    throw new Error('Backend identity guard refused target; no VUs will start. Verify performance-test profile, schema and restricted account.');
+    throw new Error('Backend identity guard refused target; no VUs will start. Verify the QA performance lane, schema and restricted account.');
   }
   return { verifiedSchema: identity.schemaName, databaseAccount: identity.databaseAccount, profile: identity.profile };
 }

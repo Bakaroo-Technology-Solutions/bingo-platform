@@ -12,6 +12,9 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    url: ${BINGO_TEST_MYSQL_URL}
+    user: ${BINGO_TEST_MYSQL_USERNAME}
+    password: ${BINGO_TEST_MYSQL_PASSWORD}
     locations: classpath:db/migration/common,classpath:db/migration/test
     schemas: bingo_qa_test
     default-schema: bingo_qa_test
@@ -32,6 +35,9 @@ spring:
             required: false
 
 app:
+  rbac:
+    migration-preflight:
+      require-active-administrator: false
   jobs:
     enabled: false
     live-draw-enabled: false
@@ -46,6 +52,9 @@ app:
     financial-reconciliation-enabled: false
     retention-enabled: false
   qa:
+    lane: local-functional
+    bootstrap:
+      enabled: false
     test-runtime-identity-reporting-enabled: false
     synthetic-financial-tests-enabled: false
     android-test-fixtures-bootstrap-enabled: false

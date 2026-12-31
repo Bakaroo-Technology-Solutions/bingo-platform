@@ -258,6 +258,7 @@ if (-not [string]::IsNullOrWhiteSpace($MySqlUsername)) {
     $mysqlUser = $configuredUsername
 }
 if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'MySQL username contains unsupported characters.' }
+if ($mysqlUser -ieq 'root') { throw 'The functional QA backend requires a scoped, non-root MySQL account.' }
 
 $mysqlPassword = [string]$settings['BINGO_TEST_MYSQL_PASSWORD']
 if ((-not [string]::IsNullOrWhiteSpace($MySqlUsername) -and $mysqlUser -cne $configuredUsername) -or
@@ -324,16 +325,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Read-only MySQL identity query failed.' }
     $mysqlIdentity = Assert-AndroidTestMysqlIdentity -IdentityRow ([string]($identityRow | Select-Object -First 1)) -ConfiguredUsername $mysqlUser
 
-    if ($mysqlUser -cne 'root') {
-        $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
-        if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
-        $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
-        if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
-            throw 'Refusing startup: authenticated QA application account could not be parsed.'
-        }
-        Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
-            -Username $mysqlUser -HostName $accountParts[1]
+    $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
+    if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
+    $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
+    if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
+        throw 'Refusing startup: authenticated QA application account could not be parsed.'
     }
+    Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
+        -Username $mysqlUser -HostName $accountParts[1]
 
     $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
     $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute $flywayHistorySql
@@ -420,7 +419,7 @@ $jar = Get-ChildItem -LiteralPath $buildDirectory -Filter 'bingo-backend-*.jar' 
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $jar) { throw 'Packaged backend JAR was not found.' }
 $jarHash = (Get-FileHash -LiteralPath $jar.FullName -Algorithm SHA256).Hash
-$resourceUri = ([Uri]::new(($testResources.TrimEnd('\') + '\'))).AbsoluteUri
+$resourceUri = ([Uri]::new((Join-Path $testResources 'qa-functional-overrides.yml'))).AbsoluteUri
 
 $env:BINGO_TEST_MYSQL_URL = $settings.BINGO_TEST_MYSQL_URL
 $env:BINGO_TEST_MYSQL_USERNAME = $mysqlUser
@@ -440,7 +439,8 @@ if ($ProvisionAndroidTestFixtures) {
 $args = @(
     '-jar', "`"$($jar.FullName)`"",
     "--spring.config.additional-location=$resourceUri",
-    '--spring.profiles.active=android-test',
+    '--spring.profiles.active=qa',
+    '--app.qa.lane=local-functional',
     '--server.address=127.0.0.1',
     "--server.port=$Port",
     '--app.jobs.enabled=false',
@@ -506,7 +506,7 @@ try {
     $settings['BINGO_TEST_MYSQL_PASSWORD'] = $null
 }
 
-$identityPattern = 'QA_TEST_RUNTIME_IDENTITY .*profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' + [regex]::Escape([string]$dbFlyway) + ' '
+$identityPattern = 'QA_TEST_RUNTIME_IDENTITY .*profiles=qa lane=local-functional database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' + [regex]::Escape([string]$dbFlyway) + ' '
 $verified = $false
 $runtimeJobSettings = $null
 $runtimeSettingsValidationFailed = $false
@@ -559,7 +559,8 @@ $status = [ordered]@{
     runId = $runId
     parentRunId = $runId
     verifiedAt = (Get-Date).ToString('o')
-    profile = 'android-test'
+    profile = 'qa'
+    qaLane = 'local-functional'
     database = 'bingo_qa_test'
     jdbcHost = '127.0.0.1'
     jdbcPort = 3306
@@ -602,7 +603,7 @@ try {
         Remove-Item -LiteralPath $identityTemporaryFile -Force
     }
 }
-Write-Host "Verified QA backend: profile=android-test database=bingo_qa_test flyway=V$dbFlyway stateful-jobs=disabled financial-posting=disabled"
+Write-Host "Verified QA backend: profile=qa lane=local-functional database=bingo_qa_test flyway=V$dbFlyway stateful-jobs=disabled financial-posting=disabled"
 Write-Host "Backend PID: $($process.Id), run: $runId, bind: 127.0.0.1. Sanitized identity evidence: $identityFile"
 $backendLifecycleLock.Dispose()
 $backendLifecycleLock = $null

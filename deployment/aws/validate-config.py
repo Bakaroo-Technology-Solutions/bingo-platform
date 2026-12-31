@@ -4,9 +4,9 @@ import base64
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 origins = {}
-deployment_environment = os.environ.get('DEPLOY_ENVIRONMENT', 'prod')
-if deployment_environment not in ('test', 'prod'):
-    raise SystemExit('DEPLOY_ENVIRONMENT must be test or prod')
+deployment_environment = os.environ.get('DEPLOY_ENVIRONMENT', '')
+if deployment_environment not in ('qa', 'prod'):
+    raise SystemExit('DEPLOY_ENVIRONMENT must be explicitly set to qa or prod')
 if deployment_environment == 'prod':
     try:
         deposit_maximum = Decimal(os.environ['APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT'])
@@ -43,7 +43,7 @@ for key in ('VITE_API_BASE_URL', 'ADMIN_PUBLIC_URL', 'PUBLIC_SITE_URL'):
     origins[key] = value
 expected_hosts = (
     {'api.test.bingo.bakaroo.com', 'admin.test.bingo.bakaroo.com', 'test.bingo.bakaroo.com'}
-    if deployment_environment == 'test'
+    if deployment_environment == 'qa'
     else {'api.bingo.bakaroo.com', 'admin.bingo.bakaroo.com', 'bingo.bakaroo.com'}
 )
 if {urlsplit(value).hostname for value in origins.values()} != expected_hosts:
@@ -66,14 +66,12 @@ if initial_bootstrap_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_INITIAL_BOOTSTRAP_ENABLED must be true or false')
 if recovery_enabled not in ('true', 'false'):
     raise SystemExit('ADMIN_BOOTSTRAP_RECOVERY_ENABLED must be true or false')
-if deployment_environment not in ('test', 'prod'):
-    if initial_bootstrap_enabled == 'true' or recovery_enabled == 'true':
+if deployment_environment != 'prod':
+    if (initial_bootstrap_enabled == 'true' or recovery_enabled == 'true'
+            or os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').strip()):
         raise SystemExit(
             'Production administrator bootstrap and recovery controls are disabled outside DEPLOY_ENVIRONMENT=prod'
         )
-if deployment_environment == 'test' and os.environ.get('ADMIN_BOOTSTRAP_EMAILS', '').strip() \
-        and initial_bootstrap_enabled != 'true':
-    raise SystemExit('Test ADMIN_BOOTSTRAP_EMAILS requires ADMIN_INITIAL_BOOTSTRAP_ENABLED=true')
 if initial_bootstrap_enabled == 'true' and recovery_enabled == 'true':
     raise SystemExit('Initial administrator bootstrap and invitation recovery cannot run together')
 

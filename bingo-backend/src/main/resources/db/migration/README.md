@@ -1,19 +1,17 @@
 # Flyway migration locations
 
 The `common` location contains the shared migration history through V115 and
-the resumed shared sequence from V143 onward. Preserve the historical claim
-migrations at V152 and V153. The staff permission catalog and staff/player
-identity migrations use V152.1 and V153.1 so they do not reuse those versions.
-Keep each version and SQL file immutable after it has been applied. The local
+the resumed shared sequence from V143 onward. The staff permission catalog
+and staff/player identity migrations are V152 and V153. The claim retry and
+claim-window migrations are V163 and V171. Keep each version and SQL file
+immutable after it has been applied. The local
 `dev` profile allows out-of-order migrations so databases that already applied
 later versions can catch up on earlier shared migrations; production keeps
 Flyway's default strict ordering.
 
-The test database was approved for a clean rebuild after the temporary
-conflicting version assignments. Rebuild it from the corrected files; do not
-rewrite migration history rows to disguise a version collision. Production's
-existing V152 claim migration remains unchanged, and its V153 claim-window
-migration remains available for databases that have not yet applied it.
+Do not rewrite migration history rows to disguise a version collision. The
+staff and claim migrations retain the versions already recorded by existing
+databases; new work must use new migration versions.
 The historical databases then diverged:
 
 - `test` preserves the payment gateway migrations V116–V140 and the bingo
@@ -33,13 +31,13 @@ belong in a new migration; do not edit an applied migration.
 
 V161 restricts `user_roles` to the PLAYER identity role. Staff authorization
 uses only active `user_staff_roles` assignments and the permissions mapped to
-those roles. The V153.1 migration snapshot and V156 review table remain the
+those roles. The V153 migration snapshot and V156 review table remain the
 historical record of removed ADMIN, SUPPORT, and LEDGER_APPLY assignments.
 V161 fails rather than deleting unexpected non-PLAYER rows; reconcile them
 against those preserved records before retrying the migration.
 
 V156 migrates only the explicitly designated legacy ADMIN identity and
-unambiguous legacy SUPPORT identities from the V153.1 snapshot. Other legacy
+unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
 ADMIN, conflicting staff-role, and LEDGER_APPLY assignments are retained in
 `legacy_staff_role_migration_review` for explicit review; they are not granted
 replacement privileges automatically. On an existing database, preserve the
@@ -65,7 +63,7 @@ The evidence table has update/delete guards. Its forward migration can resume
 after compatible partial DDL; malformed partial objects require investigation
 before Flyway repair.
 
-After V162, Flyway validates the evidence against the V153.1 snapshot and review
+After V162, Flyway validates the evidence against the V153 snapshot and review
 records, checks the protected role mappings against the current application
 catalog, and verifies current authorization invariants. Review resolution fields
 are mutable operational state; the immutable evidence retains the state captured

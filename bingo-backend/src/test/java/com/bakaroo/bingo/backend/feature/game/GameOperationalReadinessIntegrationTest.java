@@ -28,7 +28,6 @@ import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +36,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(properties = {"DEPLOY_ENVIRONMENT=prod"})
-@ActiveProfiles("test")
 @Transactional
 class GameOperationalReadinessIntegrationTest extends MySqlIntegrationTest {
     @Autowired BingoGameService games;

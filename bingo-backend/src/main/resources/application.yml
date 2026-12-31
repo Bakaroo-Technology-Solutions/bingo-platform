@@ -1,6 +1,8 @@
 spring:
   application:
     name: bingo-backend
+  profiles:
+    default: dev
   task:
     scheduling:
       enabled: ${SPRING_TASK_SCHEDULING_ENABLED:true}
@@ -9,8 +11,8 @@ spring:
       enabled: false
   datasource:
     url: jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: ${SPRING_DATASOURCE_USERNAME:root}
-    password: ${SPRING_DATASOURCE_PASSWORD:root}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
   jpa:
     open-in-view: false
@@ -54,7 +56,7 @@ logging:
     org.hibernate.SQL: ${LOG_LEVEL_HIBERNATE_SQL:OFF}
     org.hibernate.orm.jdbc.bind: ${LOG_LEVEL_HIBERNATE_BIND:OFF}
   pattern:
-    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level service=${spring.application.name:bingo-backend} env=${spring.profiles.active:local} correlationId=%X{correlationId:-} %kvp [%thread] %logger{36} - %msg%n%wEx"
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level service=${spring.application.name:bingo-backend} env=${spring.profiles.active:dev} correlationId=%X{correlationId:-} %kvp [%thread] %logger{36} - %msg%n%wEx"
 
 springdoc:
   api-docs:
@@ -88,8 +90,6 @@ app:
     from: ${APP_EMAIL_FROM:${SPRING_MAIL_USERNAME:}}
   admin-account-email:
     from: ${app.email.from}
-  qa:
-    synthetic-financial-tests-enabled: false
   business-timezone: ${APP_BUSINESS_TIMEZONE:Africa/Addis_Ababa}
   payment-gateway:
     matching-recovery-enabled: ${APP_PAYMENT_GATEWAY_MATCHING_RECOVERY_ENABLED:true}

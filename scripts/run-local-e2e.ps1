@@ -44,6 +44,7 @@ function Invoke-PlayerPhase {
   Push-Location $playerRoot
   try {
     & flutter test integration_test/local_e2e_test.dart `
+      --dart-define=BINGO_ENVIRONMENT=qa `
       --dart-define=API_BASE_URL=$BackendUrl `
       --dart-define=BINGO_E2E_RUN_ID=$RunId `
       --dart-define=BINGO_E2E_MANIFEST_PATH=$manifestPath `

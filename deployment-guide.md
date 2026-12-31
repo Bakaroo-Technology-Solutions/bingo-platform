@@ -11,9 +11,9 @@ secrets are configured correctly.
 | Environment | Database target | Backend | Admin | Website |
 |---|---|---|---|---|
 | Windows local development | `localhost:3306/bingo` | `dev`, `localhost:8080` | `localhost:5173` | `localhost:4321` |
-| Guarded local functional QA | `bingo_qa_test` through the guarded QA profile | `android-test`, `127.0.0.1:8080` | `127.0.0.1:5174` | Not part of the guarded Admin/Player backend run |
+| Guarded local functional QA | `bingo_qa_test` through the guarded QA profile | `qa` (`local-functional` lane), `127.0.0.1:8080` | `127.0.0.1:5174` | Not part of the guarded Admin/Player backend run |
 | macOS/Linux local launcher | `localhost:3307/bingotest` | `dev`, `localhost:8080` | `localhost:3000` | Separate application |
-| Hosted test (`develop`) | `bingotest` on MySQL `:3306` | `prod` profile, loopback `:8091` behind Nginx | `https://admin.test.bingo.bakaroo.com` | `https://test.bingo.bakaroo.com` |
+| Hosted test (`develop`) | `bingotest` on MySQL `:3306` | Backend deployment blocked until a separately isolated QA datasource and guarded `qa` lane are provisioned | `https://admin.test.bingo.bakaroo.com` | `https://test.bingo.bakaroo.com` |
 | Hosted production (`release`) | `bingo` on MySQL `:3306` | `prod` profile, loopback `:8081` behind Nginx | `https://admin.bingo.bakaroo.com` | `https://bingo.bakaroo.com` |
 
 Hosted API origins are `https://api.test.bingo.bakaroo.com` for test and
@@ -49,7 +49,7 @@ separate Astro application; from `bingo-website`, run `npm ci` and
 
 Player and Gateway are separate clients. The Player launcher uses the local
 backend at port 8080 (Android uses ADB reverse forwarding). The Gateway
-`localDebug` flavor is pinned to `http://10.0.2.2:8080` from an Android
+`devDebug` flavor defaults to `http://10.0.2.2:8080` from an Android
 emulator; it has no runtime backend URL override. See the [Player guide](bingo-player/README.md)
 and [Payment Gateway guide](bingo-payment-gateway/README.md).
 
@@ -62,7 +62,7 @@ and captures locally; it does not relay messages.
 Functional QA is isolated from ordinary development. The backend launcher
 requires a source-bound parent QA run, current readiness evidence, and verified
 process ownership before reuse, restart, or stop. Use the existing lifecycle
-script; do not start an `android-test` backend directly with Maven or Java:
+script; do not start a QA backend directly with Maven or Java:
 
 ```powershell
 .\scripts\qa\Start-AndroidTestBackend.ps1 -RunId <QA_PLATFORM_RUN_ID>

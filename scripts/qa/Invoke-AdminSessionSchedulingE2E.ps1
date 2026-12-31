@@ -125,10 +125,11 @@ Set-AdminRunnerCheckpoint -Stage 'backend-runtime-verification' -Status 'IN_PROG
 $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
     -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
 $backendStatus = $backendVerification.Identity
-if ($backendStatus.profile -ne 'android-test' -or $backendStatus.database -ne 'bingo_qa_test' -or
+if ($backendStatus.profile -cne 'qa' -or $backendStatus.qaLane -cne 'local-functional' -or
+    $backendStatus.database -ne 'bingo_qa_test' -or
     $backendStatus.backendUrl -ne 'http://127.0.0.1:8080' -or $backendStatus.drawScheduler -ne 'disabled' -or
     $backendStatus.financialPostingAndSimulation -ne 'disabled') {
-    throw 'Refusing E2E: the verified backend must be local android-test on bingo_qa_test with scheduler and financial paths disabled.'
+    throw 'Refusing E2E: the verified backend must use the local-functional QA lane on bingo_qa_test with scheduler and financial paths disabled.'
 }
 if ($backendVerification.BackendHealth -ne 'UP' -or $backendVerification.DatabaseHealth -ne 'UP') {
     throw 'Isolated backend or database health is not UP.'

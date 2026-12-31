@@ -14,7 +14,7 @@ any directory and starts the app with the correct API and live-draw URLs:
 .\scripts\Run-BingoLocal.ps1 -App player -Platform windows
 ```
 
-For Android, the launcher selects a connected device or starts the only
+For Android, the launcher prefers `emulator-5554`, selects a connected device or starts the only
 configured emulator. Use `-DeviceId <id>` when you want a specific device.
 Chrome uses port 5180. Windows desktop builds require Visual Studio 2022 Build
 Tools with the **Desktop development with C++** workload and a Windows 10/11
@@ -34,8 +34,7 @@ ordinary launches retain it.
 The equivalent VS Code launch configurations are **Bingo Player — Android
 emulator**, **Bingo Player — Chrome**, and **Bingo Player — Windows**. For
 Android, select the emulator in the VS Code device picker. The app uses the
-backend origin `http://127.0.0.1:8080` through the local launcher's ADB
-reverse tunnel in the emulator and
+backend origin `http://10.0.2.2:8080` through the Android emulator host bridge and
 `http://localhost:8080` in Chrome/Windows. REST routes are under `/api/v1`;
 live draws use `ws://<backend-host>:8080/ws`. Chrome authentication is stored
 for its origin; logout clears that app's saved session. Chrome runs on port
@@ -63,6 +62,12 @@ release builds require HTTPS/WSS and reject loopback addresses. Local player
 accounts must be configured through the backend's documented development
 account setup or created through its supported registration flow. Keep local
 credentials in the ignored backend `.env`, never in launch files.
+
+`BINGO_ENVIRONMENT` selects `dev`, `qa`, or `prod`. Debug builds default to
+`dev`; profile and release builds must set it explicitly with `--dart-define`.
+QA and dev cannot target the production API or WebSocket host, and production
+cannot target the hosted test API. Build modes such as `debug` and `release`
+are separate from this environment selection.
 
 Useful checks:
 

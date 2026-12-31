@@ -170,7 +170,7 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
    ```
 
    Compare exact ordered Flyway history (successful V22), table/column/index/FK definitions, exact per-table row counts, and deterministic data fingerprints before migration. Preserve protected evidence only; do not include account values or secrets in logs.
-5. Build the checkout once and run Flyway against only the verified clone. The test profile has scheduler, simulation, fixture bootstrap, and synthetic financial testing disabled. Never use the standard port-8080 launcher for the clone or expose it beyond loopback. The following exact command template uses only environment variables for the datasource password and refuses reused output paths:
+5. Build the checkout once and run Flyway against only the verified clone. The local-functional QA lane has scheduler, simulation, fixture bootstrap, and synthetic financial testing disabled. Never use the standard port-8080 launcher for the clone or expose it beyond loopback. The following exact command template uses only environment variables for the datasource password and refuses reused output paths:
 
    ```powershell
    $backendRoot = Join-Path $repoRoot 'bingo-backend'
@@ -185,15 +185,18 @@ The guarded command binds only to `127.0.0.1:8080`; the existing `bingo_qa_test`
        Where-Object { $_.Name -notmatch 'original|sources|javadoc' } |
        Sort-Object LastWriteTime -Descending | Select-Object -First 1
    if (-not $jar) { throw 'Packaged backend not found.' }
-   $env:BINGO_TEST_MYSQL_URL = "jdbc:mysql://127.0.0.1:3306/$verifyDb"
+   $env:BINGO_TEST_MYSQL_URL = "jdbc:mysql://127.0.0.1:3306/$verifyDb`?createDatabaseIfNotExist=false"
    $env:BINGO_TEST_MYSQL_USERNAME = $verifyUser
    $env:BINGO_TEST_MYSQL_PASSWORD = $verifyPassword
-   $resourceUri = ([Uri]::new(($testResources.TrimEnd('\') + '\'))).AbsoluteUri
+   $resourceUri = ([Uri]::new((Join-Path $testResources 'qa-functional-overrides.yml'))).AbsoluteUri
    $stdout = Join-Path $runDir 'v22-v40.stdout.log'
    $stderr = Join-Path $runDir 'v22-v40.stderr.log'
    foreach ($path in @($stdout,$stderr)) { if (Test-Path -LiteralPath $path) { throw 'Refuse overwrite.' } }
    $javaArgs = @('-jar',"`"$($jar.FullName)`"", "--spring.config.additional-location=$resourceUri",
-       '--spring.profiles.active=android-test','--server.address=127.0.0.1','--server.port=0',
+       '--spring.profiles.active=qa','--app.qa.lane=local-functional',
+       "--app.qa.test-runtime-expected-database=$verifyDb",
+       "--spring.flyway.schemas=$verifyDb","--spring.flyway.default-schema=$verifyDb",
+       '--server.address=127.0.0.1','--server.port=0',
        '--app.qa.test-runtime-identity-reporting-enabled=false',
        '--app.wallet.deposit-simulation-enabled=false','--app.wallet.adjustment-simulation-enabled=false',
        '--app.qa.synthetic-financial-tests-enabled=false',

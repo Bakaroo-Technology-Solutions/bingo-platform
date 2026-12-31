@@ -14,7 +14,7 @@ assigned run/baseline or establish a unique standalone run.
 
 Validate the local Spring Boot service. Functional connected tests use only
 `http://127.0.0.1:8080`, the guarded
-`android-test` profile and `bingo_qa_test`, with `scripts/qa/Start-AndroidTestBackend.ps1`
+`qa` profile, `local-functional` lane and `bingo_qa_test`, with `scripts/qa/Start-AndroidTestBackend.ps1`
 and approved scenario runners. Verify current process ownership, exact
 database identity/grants, Flyway state, effective feature/scheduler settings,
 artifact identity and notification isolation first. Maven integration is a

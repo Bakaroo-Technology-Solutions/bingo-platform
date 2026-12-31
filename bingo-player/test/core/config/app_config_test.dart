@@ -3,6 +3,52 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('requires a supported environment and explicit non-debug selection', () {
+    expect(AppConfig.resolveEnvironment('', debugBuild: true), 'dev');
+    for (final environment in ['dev', 'qa', 'prod']) {
+      expect(
+        AppConfig.resolveEnvironment(environment, debugBuild: false),
+        environment,
+      );
+    }
+    for (final environment in ['', 'test', 'local', 'production']) {
+      expect(
+        () => AppConfig.resolveEnvironment(environment, debugBuild: false),
+        throwsStateError,
+      );
+    }
+  });
+
+  test(
+    'keeps production and non-production API and WebSocket targets separate',
+    () {
+      expect(
+        () => AppConfig.validateEnvironmentTargets(
+          'qa',
+          'https://api.bingo.bakaroo.com.',
+          '',
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => AppConfig.validateEnvironmentTargets(
+          'dev',
+          'http://127.0.0.1:8080',
+          'wss://api.bingo.bakaroo.com/ws',
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => AppConfig.validateEnvironmentTargets(
+          'prod',
+          'https://api.test.bingo.bakaroo.com',
+          '',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+
   test('uses the local host bridge in debug Android when URL is omitted', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -11,6 +57,20 @@ void main() {
 
     expect(config.apiBaseUrl, 'http://10.0.2.2:8080');
     expect(config.isValid, isTrue);
+  });
+
+  test('does not default QA or production to the DEV emulator URL', () {
+    for (final environment in ['qa', 'prod']) {
+      expect(
+        AppConfig.resolveApiBaseUrl(
+          '',
+          environment: environment,
+          debugBuild: true,
+          platform: TargetPlatform.android,
+        ),
+        isEmpty,
+      );
+    }
   });
 
   test('does not default a missing URL on other platforms', () {
@@ -63,10 +123,7 @@ void main() {
     );
 
     expect(config.isValid, isTrue);
-    expect(
-      config.liveGameWebSocketUri,
-      Uri.parse('ws://localhost:8080/ws'),
-    );
+    expect(config.liveGameWebSocketUri, Uri.parse('ws://localhost:8080/ws'));
   });
 
   test('rejects invalid and insecure production WebSocket URLs', () {

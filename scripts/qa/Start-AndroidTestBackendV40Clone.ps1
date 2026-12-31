@@ -204,12 +204,14 @@ foreach ($name in $environment.Keys) {
     $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
     [Environment]::SetEnvironmentVariable($name, [string]$environment[$name], 'Process')
 }
-$resourceUri = ([Uri]::new(((Join-Path $backendRoot 'src\test\resources').TrimEnd('\') + '\'))).AbsoluteUri
+$resourceUri = ([Uri]::new((Join-Path $backendRoot 'src\test\resources\qa-functional-overrides.yml'))).AbsoluteUri
 $stdout = Join-Path $logRoot 'backend.stdout.log'
 $stderr = Join-Path $logRoot 'backend.stderr.log'
     $javaArgs = @(
     '-jar', "`"$($jar.FullName)`"", "--spring.config.additional-location=$resourceUri",
-    '--spring.profiles.active=android-test', '--server.address=127.0.0.1', '--server.port=8080',
+    '--spring.profiles.active=qa', '--app.qa.lane=local-functional',
+    '--server.address=127.0.0.1', '--server.port=8080',
+    "--spring.flyway.schemas=$Database", "--spring.flyway.default-schema=$Database",
         '--app.jobs.enabled=false', '--spring.task.scheduling.enabled=false',
         '--app.jobs.live-draw-enabled=false', '--app.jobs.scheduled-session-start-enabled=false',
         '--app.jobs.policy-activation-enabled=false', '--app.jobs.automatic-claim-sweep-enabled=false',
@@ -245,7 +247,7 @@ try {
 $verified = $false
 $runtimeJobSettings = $null
 $runtimeSettingsRejected = $false
-$runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $process.Id + ' profiles=android-test database=' +
+$runtimePattern = 'QA_TEST_RUNTIME_IDENTITY pid=' + $process.Id + ' profiles=qa lane=local-functional database=' +
     [regex]::Escape($Database) + ' jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=40 '
 for ($attempt = 0; $attempt -lt 90; $attempt++) {
     Start-Sleep -Seconds 1
@@ -294,7 +296,8 @@ if (-not $verified) {
 
 $status = [ordered]@{
     verifiedAt = (Get-Date).ToString('o')
-    profile = 'android-test'
+    profile = 'qa'
+    qaLane = 'local-functional'
     database = $Database
     jdbcHost = '127.0.0.1'
     jdbcPort = 3306

@@ -93,7 +93,7 @@ function runMobile(app) {
       process.env.JAVA_TOOL_OPTIONS,
       '-Dorg.gradle.project.allowDebugSigningForValidation=true',
     ].filter(Boolean).join(' ');
-    run('flutter', ['build', 'appbundle', '--release', '--dart-define=API_BASE_URL=https://api.example.invalid'], cwd, {
+    run('flutter', ['build', 'appbundle', '--release', '--dart-define=BINGO_ENVIRONMENT=qa', '--dart-define=API_BASE_URL=https://api.example.invalid'], cwd, {
       ...process.env,
       ORG_GRADLE_PROJECT_allowDebugSigningForValidation: 'true',
       // Flutter on Windows can drop ORG_GRADLE_PROJECT_* before launching Gradle.
@@ -108,7 +108,7 @@ function runBackend() {
   const cwd = path.join(repoRoot, 'bingo-backend');
   requireTool('mvn', 'Install Maven and Java 25 as used by PR Validation Pipeline.');
   if (ci) {
-    run('mvn', ['-q', 'verify'], cwd, { ...process.env, SPRING_PROFILES_ACTIVE: 'test' });
+    run('mvn', ['-q', 'verify'], cwd, { ...process.env, SPRING_PROFILES_ACTIVE: 'qa' });
     return;
   }
   const url = mavenEnv.BINGO_MAVEN_MYSQL_URL || '';
@@ -124,7 +124,7 @@ function runBackend() {
     console.log('Using the dedicated bingo_qa_maven_test target. MySqlIntegrationTest verifies the database identity and schema-only grants before database tests run.');
     run('mvn', ['-q', 'verify'], cwd, {
       ...process.env,
-      SPRING_PROFILES_ACTIVE: 'test',
+      SPRING_PROFILES_ACTIVE: 'qa',
       BINGO_MAVEN_CI_DISPOSABLE: 'false',
       BINGO_MAVEN_SYNTHETIC_FINANCIAL_TESTS_ENABLED: 'true',
     });

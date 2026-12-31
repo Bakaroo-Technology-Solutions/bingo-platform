@@ -1,6 +1,20 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 
+$probeJar = 'C:\Temp\qa\backend.jar'
+$probeResource = 'file:///C:/repo/qa-functional-overrides.yml'
+$probeCommand = "java -jar `"$probeJar`" --spring.config.additional-location=$probeResource --spring.profiles.active=qa --app.qa.lane=local-functional --server.address=127.0.0.1"
+if (-not [BingoQaProcessCommandLineProbe]::IsExpectedCommand($probeCommand, $probeJar, $probeResource, $false) -or
+    [BingoQaProcessCommandLineProbe]::IsExpectedCommand($probeCommand.Replace('lane=local-functional', 'lane=local-functional-other'), $probeJar, $probeResource, $false) -or
+    [BingoQaProcessCommandLineProbe]::IsExpectedCommand($probeCommand.Replace('active=qa', 'active=qa-extra'), $probeJar, $probeResource, $false)) {
+    throw 'QA backend process command identity did not enforce exact profile and lane arguments.'
+}
+$legacyCommand = $probeCommand.Replace('--spring.profiles.active=qa --app.qa.lane=local-functional', '--spring.profiles.active=android-test')
+if (-not [BingoQaProcessCommandLineProbe]::IsExpectedCommand($legacyCommand, $probeJar, $probeResource, $true) -or
+    [BingoQaProcessCommandLineProbe]::IsExpectedCommand($legacyCommand, $probeJar, $probeResource, $false)) {
+    throw 'Legacy process identity must be accepted only by the controlled shutdown check.'
+}
+
 $sampleBytes = [System.Text.Encoding]::UTF8.GetBytes('PowerShell 5.1 SHA-256 compatibility')
 $sampleHash = [System.Security.Cryptography.SHA256]::Create()
 try {
@@ -264,7 +278,8 @@ if ((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema 'bingo_qa_maven_v26_v40_
 
 $freshStart = [DateTimeOffset]::UtcNow
 $freshRuntimeJobSettings = [pscustomobject]@{
-    activeProfile = 'android-test'
+    activeProfile = 'qa'
+    qaLane = 'local-functional'
     globalScheduledJobsEnabled = $false
     appJobsEnabled = $false
     springTaskSchedulingEnabled = $false
@@ -313,6 +328,8 @@ $freshRuntimeJobSettings = [pscustomobject]@{
     sourceSha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 }
 $freshIdentity = [pscustomobject]@{
+    profile = 'qa'
+    qaLane = 'local-functional'
     runId = 'QA_PLATFORM_20261229_120000'
     parentRunId = 'QA_PLATFORM_20261229_120000'
     processId = 20588
@@ -325,7 +342,7 @@ $freshIdentity = [pscustomobject]@{
     flyway = '52'
     runtimeJobSettings = $freshRuntimeJobSettings
 }
-$freshRuntimeLine = 'QA_TEST_RUNTIME_IDENTITY pid=20588 profiles=android-test database=bingo_qa_test jdbcHost=127.0.0.1 jdbcPort=3306 flyway=52 commit=0123456789abcdef0123456789abcdef01234567 artifactSha256=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 sourceSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+$freshRuntimeLine = 'QA_TEST_RUNTIME_IDENTITY pid=20588 profiles=qa lane=local-functional database=bingo_qa_test jdbcHost=127.0.0.1 jdbcPort=3306 flyway=52 commit=0123456789abcdef0123456789abcdef01234567 artifactSha256=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 sourceSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 $freshGuardsLine = 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=disabled signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127.0.0.1:5174'
 $freshArgs = @{
     BackendIdentity = $freshIdentity

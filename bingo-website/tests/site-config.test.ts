@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
 import {
@@ -16,6 +17,68 @@ const unavailablePlatforms: SiteConfig["platforms"] = {
   ios: { availability: "comingSoon", url: null },
 };
 const readSource = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("DEV defaults to the strict local website port", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { default: config } = await import("./astro.config.mjs");
+    if (config.site !== "http://localhost:5174" ||
+        config.server.host !== "127.0.0.1" || config.server.port !== 5174 ||
+        config.vite.server.strictPort !== true) process.exit(1);
+  `], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, PUBLIC_DEPLOY_ENVIRONMENT: "dev", PUBLIC_SITE_URL: "" },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("QA defaults to its separate local website port", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { default: config } = await import("./astro.config.mjs");
+    if (config.site !== "http://127.0.0.1:4321" ||
+        config.server.port !== 4321 || config.vite.server.strictPort !== true) process.exit(1);
+  `], {
+    cwd: new URL("..", import.meta.url),
+    env: { ...process.env, PUBLIC_DEPLOY_ENVIRONMENT: "qa", PUBLIC_SITE_URL: "" },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("page canonical origins match the DEV and QA server defaults", () => {
+  for (const [environment, origin] of [["dev", "http://localhost:5174"], ["qa", "http://127.0.0.1:4321"]]) {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import { siteConfig } from "./src/config/site.ts";
+      if (siteConfig.siteUrl !== ${JSON.stringify(origin)}) process.exit(1);
+    `], {
+      cwd: new URL("..", import.meta.url),
+      env: { ...process.env, PUBLIC_DEPLOY_ENVIRONMENT: environment, PUBLIC_SITE_URL: "" },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
+
+test("build environments reject aliases, production URLs in QA, and non-production indexing", () => {
+  const check = (environment: string, siteUrl: string, indexable = "false") =>
+    spawnSync(process.execPath, ["--input-type=module", "-e", "import('./astro.config.mjs')"], {
+      cwd: new URL("..", import.meta.url),
+      env: {
+        ...process.env,
+        PUBLIC_DEPLOY_ENVIRONMENT: environment,
+        PUBLIC_SITE_URL: siteUrl,
+        PUBLIC_SITE_INDEXABLE: indexable,
+      },
+      encoding: "utf8",
+    });
+
+  assert.equal(check("qa", "http://127.0.0.1:4321").status, 0);
+  assert.equal(check("prod", "https://bingo.bakaroo.com").status, 0);
+  assert.notEqual(check("test", "http://127.0.0.1:4321").status, 0);
+  assert.notEqual(check("qa", "https://bingo.bakaroo.com").status, 0);
+  assert.notEqual(check("qa", "http://127.0.0.1:4321", "true").status, 0);
+  assert.notEqual(check("prod", "https://localhost:4321").status, 0);
+});
 
 test("platform links require an explicitly released platform and an HTTP(S) URL", () => {
   assert.equal(isPlatformAvailable({ availability: "comingSoon", url: "https://example.test/app" }), false);

@@ -264,7 +264,7 @@ def main():
             "untrusted evidence", "separately provisioned",
             "Local-only application policy", "http://127.0.0.1:5174",
             "http://127.0.0.1:8080", "http://127.0.0.1:4321",
-            "http://10.0.2.2:8080", "android-test", "localDebug",
+            "http://10.0.2.2:8080", "local-functional", "qaDebug",
             "Performance/load testing is a separate gated lane",
             "Independent verification and release authority",
             "cannot override", "must not certify",
@@ -394,7 +394,7 @@ def main():
         for marker in (
             "PASS", "FAIL", "BLOCKED", r"10\.0\.2\.2:8080",
             "bingo_qa_test", "bingo_qa_maven_test",
-            "com.bakaroo.bingogateway.local", "android-test",
+            "com.bakaroo.bingogateway.qa", "local-functional",
             "RequestedScope", "OutputFormat", "readiness.json",
             "remediation-report.md", "FinancialScenarios",
             "Get-LocalQaFunctionalDatabaseComponent", "Gateway Java runtime",

@@ -57,7 +57,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -70,7 +69,6 @@ import org.springframework.test.web.servlet.MvcResult;
         "app.wallet.adjustment-simulation-enabled=false"
 })
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
 class DrawRetrySafetyIntegrationTest extends MySqlIntegrationTest {
     // Funding and eligibility have database-backed coverage in GameOperationalReadinessIntegrationTest.
     @org.springframework.test.context.bean.override.mockito.MockitoBean

@@ -619,7 +619,7 @@ function Get-InstalledGatewayBaseApkSha256 {
     )
 
     $pathResult = Invoke-AdbRead -Adb $Adb -Serial $Serial `
-        -Arguments @('shell', 'pm', 'path', 'com.bakaroo.bingogateway.local')
+        -Arguments @('shell', 'pm', 'path', 'com.bakaroo.bingogateway.qa')
     $packagePaths = @(
         $pathResult.Output | ForEach-Object {
             if ($_ -match '^package:(?<path>/\S+\.apk)$') { $matches.path }
@@ -814,14 +814,14 @@ $adminConfig = Join-Path $repoRoot 'bingo-admin\vite.config.ts'
 $playerLauncher = Join-Path $repoRoot 'scripts\Run-BingoLocal.ps1'
 $playerE2eRunner = Join-Path $PSScriptRoot 'Invoke-AndroidPlayerFunctionalE2E.ps1'
 $gatewayGradle = Join-Path $repoRoot 'bingo-payment-gateway\app\build.gradle.kts'
-$androidTestConfig = Join-Path $backendRoot 'src\test\resources\application-android-test.yml'
+$androidTestConfig = Join-Path $backendRoot 'src\test\resources\qa-functional-overrides.yml'
 $startBackendScript = Join-Path $PSScriptRoot 'Start-AndroidTestBackend.ps1'
 
 $adminConfigText = Get-Content -LiteralPath $adminConfig -Raw
 $playerLauncherText = Get-Content -LiteralPath $playerLauncher -Raw
 $playerE2eRunnerText = Get-Content -LiteralPath $playerE2eRunner -Raw
 $gatewayGradleText = Get-Content -LiteralPath $gatewayGradle -Raw
-$gatewayLocalFlavor = [regex]::Match($gatewayGradleText, '(?s)create\("local"\)\s*\{(?<body>.*?)\n\s*\}').Groups['body'].Value
+$gatewayQaFlavor = [regex]::Match($gatewayGradleText, '(?s)create\("qa"\)\s*\{(?<body>.*?)\n\s*\}').Groups['body'].Value
 $androidTestConfigText = Get-Content -LiteralPath $androidTestConfig -Raw
 $startBackendText = Get-Content -LiteralPath $startBackendScript -Raw
 $verifiedBackendIdentity = $null
@@ -833,9 +833,11 @@ if ($adminConfigText -match "http://localhost:8080" -and
     $playerE2eRunnerText -match 'reverse tcp:8080 tcp:8080' -and
     $playerE2eRunnerText -match "API_BASE_URL\s*=\s*'http://127\.0\.0\.1:8080'" -and
     $playerE2eRunnerText -match "WS_BASE_URL\s*=\s*'ws://127\.0\.0\.1:8080/ws'" -and
-    $gatewayLocalFlavor -match 'applicationIdSuffix\s*=\s*"\.local"' -and
-    $gatewayLocalFlavor -match 'BACKEND_BASE_URL.*10\.0\.2\.2:8080') {
-    Add-Result 'Local client configuration' 'PASS' 'Admin, Player API/WebSocket, approved tunnel, and Gateway localDebug origins match the local-only policy.'
+    $gatewayQaFlavor -match 'applicationIdSuffix\s*=\s*"\.qa"' -and
+    $gatewayQaFlavor -match 'BACKEND_BASE_URL.*qaBackendUrl' -and
+    $gatewayGradleText -match '(?s)val qaBackendUrl\s*=\s*providers\.gradleProperty\("gatewayQaBackendUrl"\)\s*\.orElse\(""\)' -and
+    $gatewayGradleText -match 'QA builds require an explicit -PgatewayQaBackendUrl') {
+    Add-Result 'Local client configuration' 'PASS' 'Admin, Player API/WebSocket, approved tunnel, and explicit Gateway QA configuration match local-only policy; compiled and runtime destinations must also be verified.'
 } else {
     Add-Result 'Local client configuration' 'FAIL' 'A tracked local client origin or local build identity differs from the required target.'
 }
@@ -956,9 +958,9 @@ if ($androidTestConfigText -match '(?m)^\s+host:\s*127\.0\.0\.1\s*$' -and
     $startBackendText -match '--spring\.mail\.host=127\.0\.0\.1' -and
     $startBackendText -match '--app\.notifications\.external-delivery-enabled=false' -and
     $startBackendText -match '--app\.notifications\.fcm\.enabled=false') {
-    Add-Result 'Notification routing' 'PASS' 'Android-test mail is loopback-only and external/push delivery is disabled by test profile and guarded launcher.'
+    Add-Result 'Notification routing' 'PASS' 'Functional QA mail is loopback-only and external/push delivery is disabled by the QA lane and guarded launcher.'
 } else {
-    Add-Result 'Notification routing' 'FAIL' 'Local test profile or guarded launcher does not enforce loopback-only mail and disabled external delivery.'
+    Add-Result 'Notification routing' 'FAIL' 'The functional QA lane or guarded launcher does not enforce loopback-only mail and disabled external delivery.'
 }
 
 if ($androidTestConfigText -match '(?m)^\s+url:\s*\$\{BINGO_TEST_MYSQL_URL\}\s*$' -and
@@ -969,9 +971,9 @@ if ($androidTestConfigText -match '(?m)^\s+url:\s*\$\{BINGO_TEST_MYSQL_URL\}\s*$
     $androidTestConfigText -match '(?m)^\s+create-schemas:\s*false\s*$' -and
     $androidTestConfigText -match '(?m)^\s+ddl-auto:\s*validate\s*$' -and
     $androidTestConfigText -match '(?m)^\s+clean-disabled:\s*true\s*$') {
-    Add-Result 'Android-test datasource and Flyway scope' 'PASS' 'The android-test profile requires explicit QA datasource credentials and pins Flyway to bingo_qa_test without schema creation or cleanup.'
+    Add-Result 'Android-test datasource and Flyway scope' 'PASS' 'The local-functional QA lane requires explicit credentials and pins Flyway to bingo_qa_test without schema creation or cleanup.'
 } else {
-    Add-Result 'Android-test datasource and Flyway scope' 'FAIL' 'The android-test profile does not fail closed on missing datasource credentials or pin safe Flyway/Hibernate behavior to bingo_qa_test.'
+    Add-Result 'Android-test datasource and Flyway scope' 'FAIL' 'The local-functional QA lane does not fail closed on missing datasource credentials or pin safe Flyway/Hibernate behavior to bingo_qa_test.'
 }
 
 $databaseListeners = @(Get-LocalListeners -Port 3306)
@@ -1197,7 +1199,7 @@ if ($null -eq $adb) {
     Add-Result 'Player emulator readiness' 'BLOCKED' 'Cannot inspect a Player emulator without ADB.'
     Add-Result 'Gateway emulator readiness' 'BLOCKED' 'Cannot inspect a Gateway emulator without ADB.'
     Add-Result 'Player local build' 'BLOCKED' 'Cannot inspect the explicit Player emulator without ADB.'
-    Add-Result 'Gateway localDebug build' 'BLOCKED' 'Cannot inspect the explicit Gateway emulator without ADB.'
+    Add-Result 'Gateway qaDebug build' 'BLOCKED' 'Cannot inspect the explicit Gateway emulator without ADB.'
     Add-Result 'Gateway runtime configuration' 'BLOCKED' 'Cannot verify an installed Gateway runtime without ADB.'
 } else {
     $deviceList = & $adb.Source devices 2>$null
@@ -1206,7 +1208,7 @@ if ($null -eq $adb) {
         Add-Result 'Player emulator readiness' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Gateway emulator readiness' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Player local build' 'BLOCKED' 'ADB device discovery failed.'
-        Add-Result 'Gateway localDebug build' 'BLOCKED' 'ADB device discovery failed.'
+        Add-Result 'Gateway qaDebug build' 'BLOCKED' 'ADB device discovery failed.'
         Add-Result 'Gateway runtime configuration' 'BLOCKED' 'ADB device discovery failed.'
     } else {
         $connectedSerials = @(
@@ -1219,7 +1221,7 @@ if ($null -eq $adb) {
                 $health = Test-Emulator -Adb $adb.Source -Serial $serial -Package 'qa.health.probe'
                 $playerInstall = Test-Emulator -Adb $adb.Source -Serial $serial -Package 'com.bakaroo.bingo_app'
                 $gatewayInstall = Test-Emulator -Adb $adb.Source -Serial $serial `
-                    -Package 'com.bakaroo.bingogateway.local' -Gateway
+                    -Package 'com.bakaroo.bingogateway.qa' -Gateway
                 [pscustomobject]@{
                     Serial = $serial
                     Healthy = [bool]$health.Healthy
@@ -1304,14 +1306,14 @@ if ($null -eq $adb) {
         }
 
         if (-not $selectedGateway) {
-            Add-Result 'Gateway localDebug build' 'BLOCKED' 'No separate responsive Gateway emulator is available.'
+            Add-Result 'Gateway qaDebug build' 'BLOCKED' 'No separate responsive Gateway emulator is available.'
             Add-Result 'Gateway runtime configuration' 'BLOCKED' 'No responsive Gateway runtime is available for destination verification.'
         } else {
             $gateway = Test-Emulator -Adb $adb.Source -Serial $selectedGateway.Serial `
-                -Package 'com.bakaroo.bingogateway.local' -Gateway
+                -Package 'com.bakaroo.bingogateway.qa' -Gateway
             if (-not $gateway.Healthy -or -not $gateway.PackageInstalled) {
-                Add-Result 'Gateway localDebug build' 'BLOCKED' $gateway.Detail
-                Add-Result 'Gateway runtime configuration' 'BLOCKED' 'No responsive installed localDebug Gateway runtime is available for destination verification.'
+                Add-Result 'Gateway qaDebug build' 'BLOCKED' $gateway.Detail
+                Add-Result 'Gateway runtime configuration' 'BLOCKED' 'No responsive installed qaDebug Gateway runtime is available for destination verification.'
             } else {
                 try {
                     $gatewayApkSha256 = Get-InstalledGatewayBaseApkSha256 `
@@ -1322,7 +1324,7 @@ if ($null -eq $adb) {
                 $gatewayActivity = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
                     -Arguments @('shell', 'dumpsys', 'activity', 'activities')
                 $gatewayForeground = $gatewayActivity.ExitCode -eq 0 -and
-                    ($gatewayActivity.Output -join "`n") -match 'mResumedActivity.*com\.bakaroo\.bingogateway\.local'
+                    ($gatewayActivity.Output -join "`n") -match 'mResumedActivity.*com\.bakaroo\.bingogateway\.qa'
                 if ($gatewayForeground) {
                     $uiDumpPath = "/sdcard/qa-gateway-runtime-$runId.xml"
                     $dumpResult = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
@@ -1341,9 +1343,9 @@ if ($null -eq $adb) {
                 } else {
                     $gatewayRuntimeTargetVerified = $false
                 }
-                Add-Result 'Gateway localDebug build' 'PASS' 'Expected local-debug package is installed on the selected responsive emulator.'
+                Add-Result 'Gateway qaDebug build' 'PASS' 'Expected qa-debug package is installed on the selected responsive emulator.'
                 if ($gatewayRuntimeTargetVerified) {
-                    Add-Result 'Gateway runtime configuration' 'PASS' "Foreground localDebug UI exposes 10.0.2.2; installed base APK SHA-256=$gatewayApkSha256; source commit=$currentSourceCommit; Gateway source fingerprint=$gatewaySourceFingerprint."
+                    Add-Result 'Gateway runtime configuration' 'PASS' "Foreground qaDebug UI exposes 10.0.2.2; installed base APK SHA-256=$gatewayApkSha256; source commit=$currentSourceCommit; Gateway source fingerprint=$gatewaySourceFingerprint."
                 } else {
                     $gatewayRuntimeEvidence = Test-GatewayRuntimeEvidence `
                         -DeviceSerial $selectedGateway.Serial -ApkSha256 $gatewayApkSha256
@@ -1358,7 +1360,7 @@ if ($null -eq $adb) {
 if ($null -eq $adb -or -not $selectedGateway -or
     -not $selectedGateway.Healthy -or -not $selectedGateway.GatewayUseAllowed -or
     -not $verifiedBackendIdentity) {
-    Add-Result 'Gateway API connectivity' 'BLOCKED' 'A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent.'
+    Add-Result 'Gateway API connectivity' 'BLOCKED' 'A current guarded backend identity and a separate responsive qaDebug Gateway emulator are required before the API probe is sent.'
 } else {
     $gatewayHealthProbe = Invoke-AdbRead -Adb $adb.Source -Serial $selectedGateway.Serial `
         -Arguments @('shell', 'toybox', 'wget', '-T', '8', '-q', '-O', '-', 'http://10.0.2.2:8080/actuator/health')

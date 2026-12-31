@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -8,6 +9,24 @@ plugins {
 }
 
 jacoco { toolVersion = "0.8.14" }
+
+val devBackendUrl = providers.gradleProperty("gatewayDevBackendUrl")
+    .orElse("http://10.0.2.2:8080").get()
+val qaBackendUrl = providers.gradleProperty("gatewayQaBackendUrl")
+    .orElse("").get()
+
+fun isEmulatorOrigin(value: String): Boolean {
+    val uri = URI(value)
+    return uri.scheme == "http" && uri.host == "10.0.2.2" &&
+        uri.port in 1..65535 && uri.userInfo == null &&
+        uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null
+}
+
+check(isEmulatorOrigin(devBackendUrl)) { "Gateway dev backend must be an Android emulator HTTP origin." }
+check(qaBackendUrl.isEmpty() || qaBackendUrl == "http://10.0.2.2:8080" ||
+    qaBackendUrl == "https://api.test.bingo.bakaroo.com") {
+    "Gateway QA backend must be the approved local emulator or isolated test origin."
+}
 
 android {
     namespace = "com.bakaroo.bingogateway"
@@ -25,23 +44,15 @@ android {
     }
     flavorDimensions += "environment"
     productFlavors {
-        create("local") {
-            dimension = "environment"
-            applicationIdSuffix = ".local"
-            versionNameSuffix = "-local"
-            buildConfigField("String", "ENVIRONMENT_ID", "\"local\"")
-            buildConfigField("String", "ENVIRONMENT_NAME", "\"Local\"")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080\"")
-            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "true")
-        }
         create("dev") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            buildConfigField("String", "ENVIRONMENT_ID", "\"development\"")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"dev\"")
             buildConfigField("String", "ENVIRONMENT_NAME", "\"Development\"")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$devBackendUrl\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "true")
+            manifestPlaceholders["gatewayAllowCleartext"] = "true"
         }
         create("qa") {
             dimension = "environment"
@@ -49,12 +60,13 @@ android {
             versionNameSuffix = "-qa"
             buildConfigField("String", "ENVIRONMENT_ID", "\"qa\"")
             buildConfigField("String", "ENVIRONMENT_NAME", "\"QA\"")
-            buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.test.bingo.bakaroo.com\"")
-            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$qaBackendUrl\"")
+            buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", isEmulatorOrigin(qaBackendUrl).toString())
+            manifestPlaceholders["gatewayAllowCleartext"] = isEmulatorOrigin(qaBackendUrl).toString()
         }
         create("prod") {
             dimension = "environment"
-            buildConfigField("String", "ENVIRONMENT_ID", "\"production\"")
+            buildConfigField("String", "ENVIRONMENT_ID", "\"prod\"")
             buildConfigField("String", "ENVIRONMENT_NAME", "\"Production\"")
             buildConfigField("String", "BACKEND_BASE_URL", "\"https://api.bingo.bakaroo.com\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_BACKEND", "false")
@@ -89,12 +101,16 @@ android {
     }
 
     gradle.taskGraph.whenReady {
-        val packagesLocalRelease = allTasks.any { task ->
-            task.name.endsWith("LocalRelease") &&
+        check(qaBackendUrl.isNotEmpty() || allTasks.none { it.name.contains("Qa") }) {
+            "QA builds require an explicit -PgatewayQaBackendUrl."
+        }
+        val packagesEmulatorRelease = allTasks.any { task ->
+            (task.name.endsWith("DevRelease") ||
+                (task.name.endsWith("QaRelease") && isEmulatorOrigin(qaBackendUrl))) &&
                 (task.name.startsWith("package") || task.name.startsWith("bundle"))
         }
-        check(!packagesLocalRelease) {
-            "The local backend profile is debug-only and must not be packaged as a release APK"
+        check(!packagesEmulatorRelease) {
+            "An emulator backend is debug-only and must not be packaged as a release APK"
         }
         val packagesProductionRelease = allTasks.any { task ->
             task.name.endsWith("ProdRelease") &&
@@ -127,22 +143,22 @@ android {
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
-tasks.register<JacocoReport>("jacocoLocalDebugUnitTestReport") {
-    dependsOn("testLocalDebugUnitTest")
+tasks.register<JacocoReport>("jacocoDevDebugUnitTestReport") {
+    dependsOn("testDevDebugUnitTest")
     reports {
         xml.required.set(true)
         html.required.set(true)
     }
-    val kotlinClasses = fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/localDebug")) {
+    val kotlinClasses = fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/devDebug")) {
         include("**/classes/**")
     }
-    val javaClasses = fileTree(layout.buildDirectory.dir("intermediates/javac/localDebug")) {
+    val javaClasses = fileTree(layout.buildDirectory.dir("intermediates/javac/devDebug")) {
         include("**/classes/**")
     }
     classDirectories.setFrom(files(kotlinClasses, javaClasses))
     sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
     executionData.setFrom(fileTree(layout.buildDirectory) {
-        include("outputs/unit_test_code_coverage/localDebugUnitTest/testLocalDebugUnitTest.exec")
+        include("outputs/unit_test_code_coverage/devDebugUnitTest/testDevDebugUnitTest.exec")
     })
 }
 

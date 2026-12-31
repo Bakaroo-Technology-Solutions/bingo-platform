@@ -53,7 +53,7 @@ logging:
     json:
       add:
         service: bingo-backend
-        environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:production}
+        environment: ${BINGO_DEPLOYMENT_ENVIRONMENT:prod}
       stacktrace:
         max-length: 8192
         max-throwable-depth: 12
@@ -75,5 +75,3 @@ app:
     withdrawal-maximum-amount: ${APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT}
   admin-account-email:
     activation-url: ${ADMIN_ACCOUNT_ACTIVATION_URL}
-  dev:
-    seed-enabled: false

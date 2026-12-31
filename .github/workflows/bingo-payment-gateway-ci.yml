@@ -44,19 +44,18 @@ jobs:
       - name: Run gateway unit tests and lint
         run: >-
           ./gradlew
-          :app:testLocalDebugUnitTest
+          -PgatewayQaBackendUrl=http://10.0.2.2:8080
           :app:testDevDebugUnitTest
           :app:testQaDebugUnitTest
           :app:testProdDebugUnitTest
-          :app:lintLocalDebug
           :app:lintDevDebug
           :app:lintQaDebug
           :app:lintProdDebug
 
-      - name: Build local, development, QA, and production debug variants
+      - name: Build development, QA, and production debug variants
         run: >-
           ./gradlew
-          :app:assembleLocalDebug
+          -PgatewayQaBackendUrl=http://10.0.2.2:8080
           :app:assembleDevDebug
           :app:assembleQaDebug
           :app:assembleProdDebug
@@ -73,7 +72,7 @@ jobs:
           retention-days: 14
 
   instrumentation:
-    name: Emulator instrumentation for Local gateway startup and persistence
+    name: Emulator instrumentation for QA gateway startup and persistence
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -101,7 +100,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Local flavor instrumentation tests on an emulator
+      - name: Run QA flavor instrumentation tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2.34.0
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -111,7 +110,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: cd bingo-payment-gateway && ./gradlew :app:connectedLocalDebugAndroidTest
+          script: cd bingo-payment-gateway && ./gradlew -PgatewayQaBackendUrl=http://10.0.2.2:8080 :app:connectedQaDebugAndroidTest
 
       - name: Upload emulator instrumentation reports
         if: always()

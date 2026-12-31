@@ -4,8 +4,14 @@ import { isTestEnvironmentConfig } from "./environment";
 describe("test environment detection", () => {
   it("recognizes an explicitly configured local test build", () => {
     expect(
-      isTestEnvironmentConfig("http://localhost:8080", "localhost", "test"),
+      isTestEnvironmentConfig("http://localhost:8080", "localhost", "qa"),
     ).toBe(true);
+  });
+
+  it("does not treat dev as QA when using a local API", () => {
+    expect(
+      isTestEnvironmentConfig("http://localhost:8080", "localhost", "dev"),
+    ).toBe(false);
   });
 
   it("recognizes the test API URL on a local app host", () => {

@@ -1,6 +1,9 @@
 # Safe load-test runtime: schema changes are forbidden. Prepare the disposable
 # bingo_perf_<run> schema through the normal guarded migration workflow first.
 spring:
+  task:
+    scheduling:
+      enabled: false
   datasource:
     url: ${BINGO_PERF_MYSQL_URL}
     username: ${BINGO_PERF_MYSQL_USERNAME}
@@ -17,10 +20,32 @@ spring:
   sql:
     init:
       mode: never
+  mail:
+    host: 127.0.0.1
+    port: 1025
+    username: ""
+    password: ""
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+            required: false
 
 app:
   jobs:
     enabled: false
+  email:
+    provider: smtp
+  notifications:
+    external-delivery-enabled: false
+    fcm:
+      enabled: false
+  qa:
+    lane: performance
+    bootstrap:
+      enabled: false
   performance:
     expected-catalog: ${BINGO_PERF_MYSQL_DATABASE}
     expected-mysql-port: ${BINGO_PERF_MYSQL_PORT:3306}

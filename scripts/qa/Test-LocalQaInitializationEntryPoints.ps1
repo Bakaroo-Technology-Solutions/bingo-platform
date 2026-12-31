@@ -599,7 +599,8 @@ public final class QaMigrationProbe {
             throw 'Migration helper did not safely collect and redact both output streams.'
         }
         foreach ($requiredArgument in @(
-            '--spring.profiles.active=android-test',
+            '--spring.profiles.active=qa',
+            '--app.qa.lane=local-functional',
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:3306/bingo_qa_test',
             '--spring.datasource.username=synthetic',
             '--spring.flyway.schemas=bingo_qa_test',

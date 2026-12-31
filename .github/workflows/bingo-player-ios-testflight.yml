@@ -43,6 +43,7 @@ jobs:
         working-directory: bingo-player
     env:
       MOBILE_API_BASE_URL: ${{ github.ref == 'refs/heads/release' && 'https://api.bingo.bakaroo.com' || 'https://api.test.bingo.bakaroo.com' }}
+      MOBILE_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
       BINGO_TEST_ALLOW_INSECURE_HTTP: 'false'
       MOBILE_BUILD_NUMBER_BASE: ${{ vars.MOBILE_BUILD_NUMBER_BASE }}
       IOS_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
@@ -164,7 +165,7 @@ jobs:
           python3 ../deployment/mobile/configure_ios_bundle_id.py "$IOS_BUNDLE_ID" --provisioning-profile-uuid "$IOS_PROVISIONING_PROFILE_UUID"
           BUILD_LOG="${RUNNER_TEMP:-/tmp}/bingo-ios-build.log"
           for attempt in 1 2 3; do
-            if flutter build ipa --release --export-options-plist="$IOS_EXPORT_OPTIONS_PLIST" --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" >"$BUILD_LOG" 2>&1; then
+            if flutter build ipa --release --export-options-plist="$IOS_EXPORT_OPTIONS_PLIST" --build-name="$RELEASE_APP_VERSION" --build-number="$RELEASE_BUILD_NUMBER" --dart-define=BINGO_ENVIRONMENT="${MOBILE_ENVIRONMENT}" --dart-define=API_BASE_URL="${MOBILE_API_BASE_URL}" --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP="${BINGO_TEST_ALLOW_INSECURE_HTTP}" >"$BUILD_LOG" 2>&1; then
               cat "$BUILD_LOG"
               break
             else
