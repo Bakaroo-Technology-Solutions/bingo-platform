@@ -13,8 +13,9 @@ $environmentNames = @(
     'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME',
     'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD'
 )
+$sensitiveEnvironmentNames = @($environmentNames + 'MYSQL_PWD')
 $oldEnvironment = @{}
-foreach ($name in $environmentNames) {
+foreach ($name in $sensitiveEnvironmentNames) {
     $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 
@@ -65,29 +66,35 @@ try {
         }
     }
 
+    $env:MYSQL_PWD = 'synthetic-mysql-pwd-' + $runId
     $suspendedEnvironment = Suspend-LocalQaReadOnlyCredentialEnvironment
-    if (@($environmentNames | Where-Object {
+    if (@($sensitiveEnvironmentNames | Where-Object {
         -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_, 'Process'))
     }).Count -ne 0) {
         throw 'Read-only verifier credentials were not removed from a child-process environment.'
+    }
+    Restore-LocalQaReadOnlyCredentialEnvironment -SavedEnvironment $suspendedEnvironment
+    if ($env:MYSQL_PWD -cne ('synthetic-mysql-pwd-' + $runId)) {
+        throw 'Credential environment restoration did not preserve the synthetic MYSQL_PWD value.'
     }
     $modulePath = Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1'
     $escapedModulePath = $modulePath.Replace("'", "''")
     $childCommand = @"
 `$ErrorActionPreference = 'Stop'
-`$names = @('$($environmentNames -join "','")')
+`$names = @('$($sensitiveEnvironmentNames -join "','")')
+`$credentialNames = @('$($environmentNames -join "','")')
 if (@(`$names | Where-Object { -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable(`$_, 'Process')) }).Count -ne 0) {
     throw 'Parent read-only verifier credentials leaked into the fresh process.'
 }
 Import-Module '$escapedModulePath' -Force
 `$null = Import-LocalQaReadOnlyCredentials
-if (@(`$names | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable(`$_, 'Process')) }).Count -ne 0) {
+if (@(`$credentialNames | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable(`$_, 'Process')) }).Count -ne 0) {
     throw 'Fresh process did not load protected verifier credentials.'
 }
 Write-Output 'FRESH_PROCESS_CREDENTIAL_LOAD_PASS'
 "@
     Restore-LocalQaReadOnlyCredentialEnvironment -SavedEnvironment $suspendedEnvironment
-    foreach ($name in $environmentNames) {
+    foreach ($name in $sensitiveEnvironmentNames) {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
     $powershell = Get-Command powershell.exe -ErrorAction Stop
@@ -99,7 +106,7 @@ Write-Output 'FRESH_PROCESS_CREDENTIAL_LOAD_PASS'
     }
     Write-Host 'PASS: current-user DPAPI protection, no plaintext persistence, duplicate protection, and process-scoped import.'
 } finally {
-    foreach ($name in $environmentNames) {
+    foreach ($name in $sensitiveEnvironmentNames) {
         [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
     }
     $env:LOCALAPPDATA = $oldLocalAppData

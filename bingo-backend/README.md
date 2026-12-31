@@ -46,10 +46,25 @@ versioned APK at <http://localhost:8080/download-apk>. Set
 The launcher pins the local `dev` profile to `localhost:3306/bingo` even when
 `SPRING_DATASOURCE_URL` is set in the shell or imported `.env` file. QA and test
 databases remain available only through their explicit profiles and guarded
-launchers. To inspect the launcher's resolved target without starting Spring
+launchers. The DEV startup guard also rejects alternate datasource or Flyway
+targets when Spring is launched directly. To inspect the launcher's resolved target without starting Spring
 or connecting to MySQL, run
 `.\scripts\Start-BingoBackendLocal.ps1 -ShowEffectiveConfig` from the
 repository root.
+
+DEV defaults to the migration history recorded by the existing local `bingo`
+schema. Databases with the release migration history require the explicitly
+verified location override documented in the
+[Flyway migration guide](src/main/resources/db/migration/README.md).
+
+The backend defaults to `dev`, rejects unsupported or combined profiles, and
+requires explicit `prod` selection. Maven integration tests use `qa` with
+test-only `maven-integration` overrides and the guarded disposable schema.
+The guarded Android functional backend uses `qa` with `local-functional`
+overrides and its separate isolated schema. The `qa` profile requires one of
+these guarded lanes or the separately provisioned `performance` lane; it
+cannot start without a lane or use the persistent `bingo_qa` comparison schema
+as an application datasource.
 
 ### Local email capture with Mailpit (Windows)
 
@@ -82,8 +97,10 @@ confirm it is running with the `dev` profile and that Mailpit is listening on
 1025. SMTP delivery failures are logged with the user ID and exception type
 only; message bodies, recipients, and activation/reset links are not logged.
 
-The local datasource defaults to `jdbc:mysql://localhost:3306/bingo` and may
-create the development database. Development account seeding is disabled by
+The local datasource targets the existing `jdbc:mysql://localhost:3306/bingo`
+schema and never creates it. Set `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD` in the ignored `.env`; no credentials are
+defaulted. The DEV server binds to loopback. Development account seeding is disabled by
 default; enabling it requires unique `DEV_ADMIN_*` and `DEV_PLAYER_*` values
 in the ignored `.env`. Optional `DEV_PLAYER_TWO_*` and
 `DEV_PLAYER_THREE_*` settings seed two additional players when each phone and
@@ -123,13 +140,23 @@ The checked-in [OpenAPI contract](openapi.json) is a documentation and fixture
 snapshot. During local development the live contract is at
 `http://localhost:8080/v3/api-docs`. Backend validation tests required API
 operations, response definitions, schema references, and authentication directly
-from that generated contract. Adding an endpoint does not require updating the
-snapshot to pass validation. Each contract test exports the current specification
-to `target/surefire-reports/openapi-generated.json`, included in CI test artifacts.
-Failures report concise contract problems instead of dumping the full API JSON. Refresh
+from that generated contract and fail when it differs from the checked-in
+snapshot. Each contract test exports the current specification to
+`target/surefire-reports/openapi-generated.json`, included in CI test artifacts.
+Drift failures point to that artifact without dumping the full API JSON. Refresh
 `openapi.json` when publishing an API documentation update by running
 `OpenApiContractIntegrationTest` with `-DupdateOpenApi=true` against the
 isolated Maven MySQL test database.
+For read-only functional QA drift checks against the verified shared local
+backend, run:
+
+```powershell
+.\scripts\qa\Compare-LocalOpenApiContract.ps1 -ParentRunId <parent-run-id>
+```
+
+It writes a run- and attempt-specific summary under the QA evidence directory
+and never replaces the checked-in snapshot. Snapshot updates still require the
+isolated Maven integration test above.
 Admin consumes `/api/v1/admin/**` and `/api/v1/admin/support/**`; Player
 consumes public auth/game/wallet/support operations.
 

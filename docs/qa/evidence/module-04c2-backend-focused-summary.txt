@@ -1,3 +1,0 @@
-Focused lifecycle/draw/WebSocket/OpenAPI backend suite: 32 tests, 0 failures, 0 errors, 0 skipped.
-Full backend regression: 159 tests, 0 failures, 0 errors, 0 skipped across 31 suites.
-Both runs used the MySqlIntegrationTest guard and local bingo_qa_test only.

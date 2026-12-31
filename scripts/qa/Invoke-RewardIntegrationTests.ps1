@@ -127,7 +127,8 @@ try {
         }
         $migrationDirectories = @(
             (Join-Path $backendRoot 'src\main\resources\db\migration\common'),
-            (Join-Path $backendRoot 'src\main\resources\db\migration\test')
+            (Join-Path $backendRoot 'src\main\resources\db\migration\test'),
+            (Join-Path $backendRoot 'src\main\resources\db\migration\history-release')
         )
         $sourceVersions = @(
             foreach ($migrationDirectory in $migrationDirectories) {

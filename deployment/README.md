@@ -37,11 +37,16 @@ Development account seeding remains controlled by `APP_DEV_SEED_ENABLED` in
 the backend environment file. This launcher serves the Admin frontend;
 the public marketing website and Flutter Player are separate applications.
 
-`frontend-local.sh test|prod` serves Admin against a hosted API;
+`frontend-local.sh qa|prod` serves Admin against a hosted API;
 `deployment/aws/*` and `deployment/admin/deploy-admin.sh` deploy to remote
 hosts. The legacy `deploy-all.sh` references the removed
 `deployment/backend/deploy-backend.sh`; use the local launcher above for local
 work and the GitHub workflow below for hosted deployments.
+
+Hosted test backend deployment is temporarily blocked: its legacy launcher
+selects the production Spring profile. Restore it only after migrating and
+verifying an isolated QA configuration. GitHub's protected `test` Environment
+remains an approval boundary, not a Spring profile.
 
 This file covers deployment operations only. The canonical
 [deployment guide](../deployment-guide.md) is the source of truth for branch

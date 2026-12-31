@@ -67,6 +67,7 @@ Write-Host 'The device-scoped ADB reverse mapping was verified. No purchase or f
 Push-Location (Join-Path $repoRoot 'bingo-player')
 try {
     & $flutter run -d $PlayerSerial `
+        --dart-define=BINGO_ENVIRONMENT=qa `
         --dart-define="API_BASE_URL=$BackendUrl" `
         --dart-define=WS_BASE_URL=ws://127.0.0.1:8080/ws `
         --dart-define=BINGO_PLAYER_PURCHASES_ENABLED=false

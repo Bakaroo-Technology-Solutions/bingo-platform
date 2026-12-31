@@ -4,10 +4,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls, requiredQaEnv } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir, requiredQaEnv } from './support/qaHelpers';
 
 const backend = qaBaseUrls().backend;
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 const smtpCaptureFile = path.resolve(process.cwd(), '../.tmp/smtp-catcher-m02b.txt');
 const runId = `${Date.now()}-${randomBytes(3).toString('hex')}`;
 type User = { id: number; displayName: string; email: string; phoneNumber: string; roles: string[]; status: string };

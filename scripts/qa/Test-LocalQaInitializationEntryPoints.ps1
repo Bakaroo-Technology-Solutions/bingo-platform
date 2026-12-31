@@ -18,6 +18,7 @@ $childSource = @'
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'The integration child must run under PowerShell 7.' }
+Microsoft.PowerShell.Core\Import-Module (Join-Path $env:QA_REPO_ROOT 'scripts\qa\AndroidTestBackendPolicy.psm1') -Force
 
 $mockState = @{
     Calls = [System.Collections.Generic.List[string]]::new()
@@ -127,7 +128,7 @@ function mvn {
 
 function Get-ExpectedFlywayRows {
     $versions = [System.Collections.Generic.List[string]]::new()
-    foreach ($location in @('common', 'test')) {
+    foreach ($location in @('common', 'test', 'history-release')) {
         $directory = Join-Path $env:QA_REPO_ROOT "bingo-backend\src\main\resources\db\migration\$location"
         foreach ($file in Get-ChildItem -LiteralPath $directory -File -Recurse -Filter '*.sql') {
             if ($file.Name -match '^V(?<version>\d+(?:[._]\d+)*)__.+\.sql$') {
@@ -135,6 +136,10 @@ function Get-ExpectedFlywayRows {
             }
         }
     }
+    $versions.Sort([System.Comparison[string]] {
+        param($left, $right)
+        Compare-LocalQaFlywayVersions -Left $left -Right $right
+    })
     $rows = [System.Collections.Generic.List[string]]::new()
     for ($index = 0; $index -lt $versions.Count; $index++) {
         $rows.Add("$($versions[$index])`t1`t$($index + 100)`t$($index + 1)`tSQL")
@@ -337,7 +342,7 @@ try {
             foreach ($kind in $required) {
                 Assert-Child ($mockState.Calls -contains $kind) "Bootstrap production callback did not reach its mocked dependency: $kind"
             }
-            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'
+            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'
             $stdout = Microsoft.PowerShell.Management\Get-Content -LiteralPath $stdoutPath -Raw
             Assert-Child ($stdout -match 'QA_MIGRATION_STDOUT') 'Migration stdout was not collected.'
             Assert-Child ($stdout -match '\[REDACTED\]') 'Migration output did not redact the synthetic application password.'
@@ -362,7 +367,7 @@ try {
             }
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-admin-grants')) 'Resume unnecessarily required global CREATE privilege.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Resume attempted to create the existing schema.'
-            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'
+            $stdoutPath = Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'
             $stdout = Microsoft.PowerShell.Management\Get-Content -LiteralPath $stdoutPath -Raw
             Assert-Child ($stdout -match 'QA_MIGRATION_STDOUT') 'Resume migration stdout was not collected.'
             Assert-Child ($stdout -match '\[REDACTED\]') 'Resume migration output did not redact the synthetic application password.'
@@ -378,7 +383,7 @@ try {
             Assert-Child ($mockState.Calls -contains 'bootstrap-object-inventory') 'Resume did not inspect schema objects before refusal.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-create-database')) 'Refused resume attempted to create a schema.'
             Assert-Child (-not ($mockState.Calls -contains 'bootstrap-application-runtime-identity')) 'Refused resume reached application migration validation.'
-            Assert-Child (-not (Test-Path -LiteralPath (Join-Path $env:QA_RUN_DIRECTORY 'database-bootstrap\flyway-startup.stdout.log'))) 'Refused resume started Flyway.'
+            Assert-Child (-not (Test-Path -LiteralPath (Join-Path $env:QA_RUN_DIRECTORY 'backend\database-bootstrap\flyway-startup.stdout.log'))) 'Refused resume started Flyway.'
             Write-Output 'PASS unexpected-object resume refusal clean-process production entry point'
         }
         'account-create' {
@@ -599,7 +604,8 @@ public final class QaMigrationProbe {
             throw 'Migration helper did not safely collect and redact both output streams.'
         }
         foreach ($requiredArgument in @(
-            '--spring.profiles.active=android-test',
+            '--spring.profiles.active=qa',
+            '--app.qa.lane=local-functional',
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:3306/bingo_qa_test',
             '--spring.datasource.username=synthetic',
             '--spring.flyway.schemas=bingo_qa_test',

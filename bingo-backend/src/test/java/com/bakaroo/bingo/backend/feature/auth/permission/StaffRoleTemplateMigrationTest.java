@@ -23,10 +23,10 @@ class StaffRoleTemplateMigrationTest {
 
     @Test
     void historicalClaimAndStaffMigrationsKeepDistinctVersions() throws IOException {
-        String claimRetry = readMigration("V152__allow_retries_for_failed_player_claim_validation.sql");
-        String staffRoles = readMigration("V152.1__introduce_staff_permission_roles.sql");
-        String claimWindow = readMigration("V153__configure_final_bingo_claim_window.sql");
-        String staffIdentity = readMigration("V153.1__separate_staff_and_player_identities.sql");
+        String claimRetry = readHistoryMigration("history-release", "V152__allow_retries_for_failed_player_claim_validation.sql");
+        String staffRoles = readHistoryMigration("history-release", "V152.1__introduce_staff_permission_roles.sql");
+        String claimWindow = readHistoryMigration("history-release", "V153__configure_final_bingo_claim_window.sql");
+        String staffIdentity = readHistoryMigration("history-release", "V153.1__separate_staff_and_player_identities.sql");
 
         assertThat(claimRetry)
                 .contains("ix_bingo_win_claims_ticket_pattern_sequence")
@@ -34,11 +34,19 @@ class StaffRoleTemplateMigrationTest {
         assertThat(staffRoles).contains("create table staff_roles");
         assertThat(claimWindow).contains("claim_window_seconds");
         assertThat(staffIdentity).contains("legacy_staff_role_migration_snapshot");
+        assertThat(readHistoryMigration("history-local", "V163__allow_retries_for_failed_player_claim_validation.sql"))
+                .isEqualTo(claimRetry);
+        assertThat(readHistoryMigration("history-local", "V152__introduce_staff_permission_roles.sql"))
+                .isEqualTo(staffRoles);
+        assertThat(readHistoryMigration("history-local", "V171__configure_final_bingo_claim_window.sql"))
+                .isEqualTo(claimWindow);
+        assertThat(readHistoryMigration("history-local", "V153__separate_staff_and_player_identities.sql"))
+                .isEqualTo(staffIdentity);
     }
 
     @Test
     void migrationPermissionCatalogAndRoleMappingsMatchJavaTemplates() throws IOException {
-        String catalogMigrations = readMigration("V152.1__introduce_staff_permission_roles.sql")
+        String catalogMigrations = readHistoryMigration("history-release", "V152.1__introduce_staff_permission_roles.sql")
                 + readMigration("V154__add_dashboard_system_health_permission.sql")
                 + readMigration("V155__grant_report_view_to_operational_roles.sql")
                 + readMigration("V156__migrate_legacy_staff_roles.sql")
@@ -309,8 +317,12 @@ class StaffRoleTemplateMigrationTest {
     }
 
     private String readMigration(String name) throws IOException {
+        return readHistoryMigration("common", name);
+    }
+
+    private String readHistoryMigration(String location, String name) throws IOException {
         try (var stream = getClass().getClassLoader()
-                .getResourceAsStream("db/migration/common/" + name)) {
+                .getResourceAsStream("db/migration/" + location + "/" + name)) {
             assertThat(stream).as("RBAC migration resource " + name).isNotNull();
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }

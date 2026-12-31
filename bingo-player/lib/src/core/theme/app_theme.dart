@@ -5,27 +5,28 @@ import 'player_design_tokens.dart';
 ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
-    seedColor: BingoGamePalette.orange,
+    seedColor: BingoGamePalette.primary,
     brightness: brightness,
-    primary: const Color(0xFFBA4900),
+    primary: BingoGamePalette.primary,
     onPrimary: Colors.white,
-    secondary: const Color(0xFF1264C8),
+    secondary: const Color(0xFF176C5C),
     onSecondary: Colors.white,
-    surface: isDark ? const Color(0xFF172033) : Colors.white,
-    onSurface: isDark ? const Color(0xFFE5EAF3) : const Color(0xFF081D46),
-    outlineVariant: isDark ? const Color(0xFF38445B) : const Color(0xFFE2E7F0),
+    surface: isDark ? const Color(0xFF211B35) : Colors.white,
+    onSurface: isDark ? const Color(0xFFF2EFFA) : BingoGamePalette.ink,
+    onSurfaceVariant: isDark ? const Color(0xFFC3BBD8) : BingoGamePalette.muted,
+    outlineVariant: isDark ? const Color(0xFF453B5D) : BingoGamePalette.line,
   );
   final outline = OutlineInputBorder(
     borderRadius: BorderRadius.circular(PlayerRadii.control),
   );
-  final inputHighlightColor = isDark ? Colors.white : scheme.secondary;
+  final inputHighlightColor = isDark ? Colors.white : scheme.primary;
   final inputErrorColor = scheme.error;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: isDark
-        ? const Color(0xFF101725)
-        : const Color(0xFFF4F6FA),
+        ? const Color(0xFF171326)
+        : BingoGamePalette.canvas,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     textTheme: ThemeData(brightness: brightness).textTheme.copyWith(
       headlineMedium: const TextStyle(
@@ -42,7 +43,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       ),
       titleLarge: const TextStyle(
         fontFamily: 'Roboto',
-        fontSize: 21,
+        fontSize: 23,
         fontWeight: FontWeight.w800,
         letterSpacing: -.3,
       ),
@@ -116,8 +117,10 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
     ),
     tabBarTheme: TabBarThemeData(
-      labelColor: const Color(0xFFFFB46A),
-      unselectedLabelColor: Colors.white70,
+      labelColor: isDark ? const Color(0xFFC8B8FF) : BingoGamePalette.primary,
+      unselectedLabelColor: isDark
+          ? const Color(0xFFB8B1CB)
+          : BingoGamePalette.muted,
       labelStyle: const TextStyle(
         fontFamily: 'Roboto',
         fontSize: 14,
@@ -129,43 +132,43 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
         fontWeight: FontWeight.w600,
       ),
       indicatorSize: TabBarIndicatorSize.label,
-      dividerColor: Colors.white24,
-      indicatorColor: const Color(0xFFFFB46A),
+      dividerColor: isDark ? const Color(0xFF453B5D) : BingoGamePalette.line,
+      indicatorColor: isDark
+          ? const Color(0xFFC8B8FF)
+          : BingoGamePalette.primary,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: isDark
-          ? const Color(0xFF2B3850)
-          : const Color(0xFF081D46),
+      backgroundColor: isDark ? const Color(0xFF302645) : BingoGamePalette.plum,
       contentTextStyle: TextStyle(
         fontFamily: 'Roboto',
         color: isDark ? const Color(0xFFF4F6FA) : Colors.white,
         fontSize: 14,
         fontWeight: FontWeight.w600,
       ),
-      actionTextColor: isDark
-          ? const Color(0xFFFFC078)
-          : const Color(0xFFFFB46A),
+      actionTextColor: isDark ? BingoGamePalette.gold : BingoGamePalette.gold,
       closeIconColor: isDark ? const Color(0xFFF4F6FA) : Colors.white,
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(PlayerRadii.control),
         side: BorderSide(
-          color: isDark ? const Color(0xFF53627A) : const Color(0xFF081D46),
+          color: isDark ? const Color(0xFF584D70) : BingoGamePalette.plum,
         ),
       ),
     ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xFF081D46),
-      foregroundColor: Colors.white,
+    appBarTheme: AppBarTheme(
+      backgroundColor: isDark
+          ? const Color(0xFF171326)
+          : BingoGamePalette.canvas,
+      foregroundColor: isDark ? Colors.white : BingoGamePalette.ink,
       surfaceTintColor: Colors.transparent,
       centerTitle: true,
       titleSpacing: 20,
       titleTextStyle: TextStyle(
         fontFamily: 'Roboto',
-        fontSize: 20,
+        fontSize: 23,
         fontWeight: FontWeight.w800,
-        color: Colors.white,
+        color: isDark ? Colors.white : BingoGamePalette.ink,
         letterSpacing: -.5,
       ),
       scrolledUnderElevation: 0,
@@ -196,7 +199,7 @@ ThemeData buildAppTheme({Brightness brightness = Brightness.light}) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: const Color(0xFFBA4900),
+        backgroundColor: BingoGamePalette.primary,
         foregroundColor: Colors.white,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),

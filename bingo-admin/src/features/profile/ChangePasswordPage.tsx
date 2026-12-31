@@ -61,8 +61,9 @@ export function ChangePasswordPage() {
   });
   const parsedPasswordError = parseApiError(passwordMutation.error);
   const currentPasswordError =
-    (!currentPasswordChangedAfterFailure &&
-      getFieldError(passwordMutation.error, "currentPassword")) ??
+    (!currentPasswordChangedAfterFailure
+      ? getFieldError(passwordMutation.error, "currentPassword")
+      : undefined) ??
     (!currentPasswordChangedAfterFailure &&
       passwordMutation.isError && parsedPasswordError.status === 401
       ? parsedPasswordError.message
@@ -70,8 +71,9 @@ export function ChangePasswordPage() {
         ? t("This field is required.")
         : undefined);
   const newPasswordError =
-    (!newPasswordChangedAfterFailure &&
-      getFieldError(passwordMutation.error, "newPassword")) ??
+    (!newPasswordChangedAfterFailure
+      ? getFieldError(passwordMutation.error, "newPassword")
+      : undefined) ??
     (newPasswordTouched && !newPasswordValid
       ? t("Password must contain 8 to 72 characters.")
       : undefined);
@@ -190,6 +192,7 @@ export function ChangePasswordPage() {
                 <TextField
                   label={t("New password")}
                   type={showNewPassword ? "text" : "password"}
+                  id="new-admin-password"
                   inputRef={newPasswordInput}
                   onChange={() => updatePasswordValidity("newPassword")}
                   fullWidth
@@ -197,6 +200,10 @@ export function ChangePasswordPage() {
                   disabled={passwordMutation.isPending}
                   autoComplete="new-password"
                   error={Boolean(newPasswordError)}
+                  inputProps={{
+                    "aria-invalid": Boolean(newPasswordError),
+                    "aria-describedby": "new-admin-password-helper-text",
+                  }}
                   helperText={
                     newPasswordError
                       ? t(newPasswordError)

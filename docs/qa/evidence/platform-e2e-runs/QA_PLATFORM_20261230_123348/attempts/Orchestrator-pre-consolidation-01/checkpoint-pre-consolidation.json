@@ -1,0 +1,352 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+    "github-actions-run:52803249069",
+    "github-actions-run:52803248568",
+    "github-actions-run:52803249212",
+    "github-pull-request:291"
+  ],
+  "scenarios": [
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-HEALTH-01",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-REACH-01",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-001",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-002",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-003",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-004",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-005",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-006",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-API-UNAUTH-007",
+      "status": "PASS",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-AUTH-POS-001",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "AUTHZ-01",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "OPS-02",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "BE-NOTIFY-001",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "GAME-05",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "Backend-readonly-api-01",
+      "module": "backend-qa",
+      "scenario_id": "CONC-01",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "backend-qa\\BACKEND_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "PASS",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "security-unauthenticated-01",
+      "module": "security-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "security-qa\\SECURITY_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "performance-qa\\PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "performance-qa\\PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "performance-qa\\PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "performance-qa\\PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "performance-readiness-20261230-01",
+      "module": "performance-qa",
+      "scenario_id": null,
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "performance-qa\\PERFORMANCE_TEST_CASES.csv"
+      ]
+    },
+    {
+      "attempt": "read-only-review-01",
+      "module": "release-operations-qa",
+      "scenario_id": "RELEASE-OPS-01",
+      "status": "BLOCKED",
+      "evidence_paths": [
+        "release-ops-qa/RELEASE_OPERATIONS_QA_REPORT.md"
+      ]
+    }
+  ],
+  "module": "orchestrator",
+  "evidence_paths": [
+    "run-manifest.json",
+    "backend-identity.json",
+    "attempts/Backend-poststart-01/readiness.json",
+    "api-qa/openapi-live.json",
+    "api-qa/openapi-drift-openapi-20261230_123811_187.json",
+    "backend-qa/BACKEND_QA_REPORT.md",
+    "security-qa/SECURITY_QA_REPORT.md",
+    "performance-qa/PERFORMANCE_QA_REPORT.md",
+    "release-ops-qa/RELEASE_OPERATIONS_QA_REPORT.md",
+    "attempts/Maven-isolation-review-01/readiness.json"
+  ],
+  "blockers": [
+    "MAVEN-DB-VERSION-001: bingo_qa_maven_test V18 versus source V172; no mutation or Maven execution",
+    "FIN-POSTING-001: no approved financial posting/settlement environment; posting remains disabled",
+    "PERF-LOCAL-001: no separate approved disposable local load environment, invariant guard or workload approvals",
+    "SEC-AUTHZ-001: authenticated RBAC/token lifecycle requires safe role-identity execution after active UI agents complete",
+    "RELEASE-OPS-001: exact signed release provenance, protections, device, restore/RTO/RPO/SLO and approvals unresolved"
+  ],
+  "last_completed_test": "Backend and security read-only API slices, OpenAPI comparison, and independent release/performance gates",
+  "next_action": "Finish Admin, Player, Website and Gateway modules; then execute any safe authenticated Backend/Security follow-up and consolidate all 125 scenarios.",
+  "updated_at": "2026-12-30T12:48:42.6618370-05:00"
+}

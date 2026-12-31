@@ -2,6 +2,7 @@ import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/config/app_config.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
 import 'package:bingo_player/src/core/platform/referral_invite.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/core/widgets/section_card.dart';
 import 'package:bingo_player/src/features/auth/data/auth_models.dart';
 import 'package:bingo_player/src/features/auth/data/auth_repository.dart';
@@ -267,9 +268,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final authLabelStyle = TextStyle(
       color: Theme.of(context).brightness == Brightness.dark
           ? Theme.of(context).colorScheme.onSurface
-          : Colors.black,
+          : Theme.of(context).colorScheme.primary,
     );
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : const Color(0xFFF5F1FF),
       body: SafeArea(
         child: Column(
           children: [
@@ -278,7 +282,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 child: SingleChildScrollView(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: Column(
@@ -288,10 +292,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           Container(
                             key: const ValueKey('auth-testing-banner'),
                             alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFFFE000),
-                              borderRadius: BorderRadius.circular(12),
+                              color: const Color(0xFFFFE078),
+                              borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
                               'TESTING',
@@ -299,34 +306,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   ?.copyWith(
                                     color: const Color(0xFF1E293B),
                                     fontWeight: FontWeight.w900,
-                                    letterSpacing: 1.2,
+                                    fontSize: 11,
+                                    letterSpacing: 2.1,
                                   ),
                             ),
                           ),
                           const SizedBox(height: 12),
                         ],
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(24),
-                          child: AspectRatio(
-                            key: const ValueKey('auth-hero-header'),
-                            aspectRatio: 16 / 9,
-                            child: LayoutBuilder(
-                              builder: (context, constraints) => Image.asset(
-                                'assets/images/bingo-ethiopia-hero.png',
-                                key: const ValueKey('auth-hero-image'),
-                                cacheWidth:
-                                    (constraints.maxWidth *
-                                            MediaQuery.devicePixelRatioOf(
-                                              context,
-                                            ))
-                                        .round()
-                                        .clamp(1, 1448),
-                                fit: BoxFit.cover,
-                                excludeFromSemantics: true,
-                              ),
-                            ),
-                          ),
-                        ),
+                        _AuthBrandHero(key: const ValueKey('auth-hero-header')),
                         const SizedBox(height: 16),
                         Padding(
                           key: const ValueKey('auth-hero-copy'),
@@ -641,6 +628,155 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       });
     }
   }
+}
+
+class _AuthBrandHero extends StatelessWidget {
+  const _AuthBrandHero({super.key});
+
+  static const _ballColors = [
+    Color(0xFF42C87B),
+    Color(0xFF52C4E8),
+    Color(0xFF9A82E8),
+    Color(0xFFEF6474),
+    Color(0xFFFFA144),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 179,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: BingoGamePalette.plum,
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: Stack(
+      children: [
+        const Positioned(
+          left: -88,
+          top: -70,
+          child: _AuthHeroRing(size: 160, color: Color(0x20B6A9FF)),
+        ),
+        const Positioned(
+          right: -72,
+          bottom: -68,
+          child: _AuthHeroRing(size: 150, color: Color(0x42FFDD84)),
+        ),
+        Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'BINGO',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: BingoGamePalette.gold,
+                    fontSize: 43,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -2,
+                    shadows: const [
+                      Shadow(color: Color(0x66201844), offset: Offset(0, 3)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const _EthiopianFlagMark(),
+                    const SizedBox(width: 7),
+                    Text(
+                      'ETHIOPIA',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var index = 0; index < 5; index++) ...[
+                      if (index > 0) const SizedBox(width: 6),
+                      Container(
+                        width: 35,
+                        height: 35,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _ballColors[index],
+                            width: 3,
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000000),
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          'BINGO'[index],
+                          style: const TextStyle(
+                            color: BingoGamePalette.plum,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AuthHeroRing extends StatelessWidget {
+  const _AuthHeroRing({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 22),
+      ),
+    ),
+  );
+}
+
+class _EthiopianFlagMark extends StatelessWidget {
+  const _EthiopianFlagMark();
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(2),
+    child: const SizedBox(
+      width: 22,
+      height: 10,
+      child: Column(
+        children: [
+          Expanded(child: ColoredBox(color: Color(0xFF42C87B))),
+          Expanded(child: ColoredBox(color: Color(0xFFFFE26B))),
+          Expanded(child: ColoredBox(color: Color(0xFFEF645C))),
+        ],
+      ),
+    ),
+  );
 }
 
 bool _isValidEthiopianPhone(String value) {

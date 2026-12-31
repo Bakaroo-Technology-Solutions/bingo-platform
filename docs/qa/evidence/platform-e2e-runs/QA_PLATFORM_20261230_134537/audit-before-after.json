@@ -1,0 +1,710 @@
+{
+  "runId": "QA_PLATFORM_20261230_134537",
+  "sourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+  "sourceFingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7",
+  "snapshotConsistency": "Single read-only SELECT; aggregate subqueries share one statement snapshot",
+  "snapshots": [
+    {
+      "stage": "before-owned-backend-stop",
+      "capturedAt": "2026-12-30T13:50:12.5333925-05:00",
+      "backendRunId": "QA_PLATFORM_20261230_123348",
+      "backendProcessId": 41432,
+      "backendSourceCommit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+      "backendArtifactSha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+      "audit": {
+        "maxId": 90258,
+        "rowCount": 90249,
+        "countsByAction": [
+          {
+            "count": 27981,
+            "action": "ACTIVATE_DUE_POLICIES"
+          },
+          {
+            "count": 1,
+            "action": "CREATE_WALLET_IF_MISSING"
+          },
+          {
+            "count": 1,
+            "action": "GRANT_FOR_NEW_PLAYER"
+          },
+          {
+            "count": 42,
+            "action": "LOGIN"
+          },
+          {
+            "count": 6,
+            "action": "LOGOUT"
+          },
+          {
+            "count": 22,
+            "action": "RECORD_ATTEMPT"
+          },
+          {
+            "count": 28304,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP"
+          },
+          {
+            "count": 13,
+            "action": "RECORD_NETWORK_FAILURE"
+          },
+          {
+            "count": 100,
+            "action": "RECORD_OVERDUE_WINS"
+          },
+          {
+            "count": 111,
+            "action": "REGISTER"
+          },
+          {
+            "count": 1,
+            "action": "REGISTER_DEVICE"
+          },
+          {
+            "count": 1,
+            "action": "SEND"
+          },
+          {
+            "count": 5685,
+            "action": "START"
+          },
+          {
+            "count": 27981,
+            "action": "START_DUE_SCHEDULED_SESSIONS"
+          }
+        ],
+        "latestCreatedAt": "2026-12-30 18:50:09.407275",
+        "scheduledActionTimeRanges": [
+          {
+            "count": 27981,
+            "maxId": 90257,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "lastAt": "2026-12-30 18:50:09.397144",
+            "firstAt": "2026-12-30 02:51:49.372740"
+          },
+          {
+            "count": 28304,
+            "maxId": 90255,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "lastAt": "2026-12-30 18:50:09.174159",
+            "firstAt": "2026-12-30 10:42:41.920326"
+          },
+          {
+            "count": 27981,
+            "maxId": 90258,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "lastAt": "2026-12-30 18:50:09.407275",
+            "firstAt": "2026-12-30 02:51:49.569549"
+          }
+        ],
+        "scheduledActionSourceAttribution": [
+          {
+            "count": 27981,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "method": "activateDuePolicies",
+            "service": "GameDrawPolicyService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 27981,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "method": "startDueScheduledSessions",
+            "service": "BingoGameService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28304,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "method": "recordAutomaticClaimSweep",
+            "service": "ScheduledProcessHealthRegistry",
+            "trigger": "<missing>"
+          }
+        ]
+      },
+      "game": {
+        "drawEventCount": 0,
+        "maxDrawEventId": 0,
+        "claimCountsByStatus": [],
+        "sessionCountsByState": []
+      },
+      "financialInvariants": {
+        "maxWalletId": 1,
+        "walletCount": 1,
+        "ledgerLineCount": 0,
+        "ledgerJournalCount": 0,
+        "maxLedgerJournalId": 0,
+        "walletCurrencyCount": 1,
+        "unbalancedLedgerJournalCount": 0,
+        "walletsWithNegativeAvailableBalance": 0,
+        "walletsWithNegativePromotionalBalance": 0
+      }
+    },
+    {
+      "stage": "after-owned-backend-stopped-300s",
+      "capturedAt": "2026-12-30T13:55:39.9620683-05:00",
+      "stoppedAt": "2026-12-30T13:50:31-05:00",
+      "stoppedForSeconds": 309.0,
+      "port8080ListenerCount": 0,
+      "backendRunId": "QA_PLATFORM_20261230_123348",
+      "backendProcessId": 41432,
+      "audit": {
+        "maxId": 90320,
+        "rowCount": 90311,
+        "countsByAction": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES"
+          },
+          {
+            "count": 1,
+            "action": "CREATE_WALLET_IF_MISSING"
+          },
+          {
+            "count": 1,
+            "action": "GRANT_FOR_NEW_PLAYER"
+          },
+          {
+            "count": 42,
+            "action": "LOGIN"
+          },
+          {
+            "count": 6,
+            "action": "LOGOUT"
+          },
+          {
+            "count": 22,
+            "action": "RECORD_ATTEMPT"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP"
+          },
+          {
+            "count": 13,
+            "action": "RECORD_NETWORK_FAILURE"
+          },
+          {
+            "count": 100,
+            "action": "RECORD_OVERDUE_WINS"
+          },
+          {
+            "count": 111,
+            "action": "REGISTER"
+          },
+          {
+            "count": 1,
+            "action": "REGISTER_DEVICE"
+          },
+          {
+            "count": 1,
+            "action": "SEND"
+          },
+          {
+            "count": 5689,
+            "action": "START"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS"
+          }
+        ],
+        "latestCreatedAt": "2026-12-30 18:50:29.457816",
+        "scheduledActionTimeRanges": [
+          {
+            "count": 28000,
+            "maxId": 90317,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "lastAt": "2026-12-30 18:50:28.752926",
+            "firstAt": "2026-12-30 02:51:49.372740"
+          },
+          {
+            "count": 28324,
+            "maxId": 90319,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "lastAt": "2026-12-30 18:50:29.336143",
+            "firstAt": "2026-12-30 10:42:41.920326"
+          },
+          {
+            "count": 28000,
+            "maxId": 90318,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "lastAt": "2026-12-30 18:50:28.762469",
+            "firstAt": "2026-12-30 02:51:49.569549"
+          }
+        ],
+        "scheduledActionSourceAttribution": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "method": "activateDuePolicies",
+            "service": "GameDrawPolicyService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "method": "startDueScheduledSessions",
+            "service": "BingoGameService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "method": "recordAutomaticClaimSweep",
+            "service": "ScheduledProcessHealthRegistry",
+            "trigger": "<missing>"
+          }
+        ]
+      },
+      "game": {
+        "drawEventCount": 0,
+        "maxDrawEventId": 0,
+        "claimCountsByStatus": [],
+        "sessionCountsByState": []
+      },
+      "financialInvariants": {
+        "maxWalletId": 1,
+        "walletCount": 1,
+        "ledgerLineCount": 0,
+        "ledgerJournalCount": 0,
+        "maxLedgerJournalId": 0,
+        "walletCurrencyCount": 1,
+        "unbalancedLedgerJournalCount": 0,
+        "walletsWithNegativeAvailableBalance": 0,
+        "walletsWithNegativePromotionalBalance": 0
+      }
+    },
+    {
+      "stage": "after-fresh-backend-start",
+      "capturedAt": "2026-12-30T13:59:54.1064113-05:00",
+      "backendProcessStartedAt": "2026-12-30T18:57:37.6331584Z",
+      "backendRunId": "QA_PLATFORM_20261230_134537",
+      "backendProcessId": 32628,
+      "sourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+      "sourceFingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7",
+      "artifactSha256": "F6C79905A1DB6050949104D448DEE6DAE9FBE98B504D932FB48C4097DFB6E5FF",
+      "backendReadinessAttempt": "scheduler-live-backend",
+      "audit": {
+        "maxId": 90320,
+        "rowCount": 90311,
+        "countsByAction": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES"
+          },
+          {
+            "count": 1,
+            "action": "CREATE_WALLET_IF_MISSING"
+          },
+          {
+            "count": 1,
+            "action": "GRANT_FOR_NEW_PLAYER"
+          },
+          {
+            "count": 42,
+            "action": "LOGIN"
+          },
+          {
+            "count": 6,
+            "action": "LOGOUT"
+          },
+          {
+            "count": 22,
+            "action": "RECORD_ATTEMPT"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP"
+          },
+          {
+            "count": 13,
+            "action": "RECORD_NETWORK_FAILURE"
+          },
+          {
+            "count": 100,
+            "action": "RECORD_OVERDUE_WINS"
+          },
+          {
+            "count": 111,
+            "action": "REGISTER"
+          },
+          {
+            "count": 1,
+            "action": "REGISTER_DEVICE"
+          },
+          {
+            "count": 1,
+            "action": "SEND"
+          },
+          {
+            "count": 5689,
+            "action": "START"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS"
+          }
+        ],
+        "latestCreatedAt": "2026-12-30 18:50:29.457816",
+        "rowsAtOrAfterBackendStart": 0,
+        "scheduledActionTimeRanges": [
+          {
+            "count": 28000,
+            "maxId": 90317,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "lastAt": "2026-12-30 18:50:28.752926",
+            "firstAt": "2026-12-30 02:51:49.372740"
+          },
+          {
+            "count": 28324,
+            "maxId": 90319,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "lastAt": "2026-12-30 18:50:29.336143",
+            "firstAt": "2026-12-30 10:42:41.920326"
+          },
+          {
+            "count": 28000,
+            "maxId": 90318,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "lastAt": "2026-12-30 18:50:28.762469",
+            "firstAt": "2026-12-30 02:51:49.569549"
+          }
+        ],
+        "scheduledActionSourceAttribution": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "method": "activateDuePolicies",
+            "service": "GameDrawPolicyService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "method": "startDueScheduledSessions",
+            "service": "BingoGameService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "method": "recordAutomaticClaimSweep",
+            "service": "ScheduledProcessHealthRegistry",
+            "trigger": "<missing>"
+          }
+        ]
+      },
+      "game": {
+        "drawEventCount": 0,
+        "maxDrawEventId": 0,
+        "claimCountsByStatus": [],
+        "sessionCountsByState": []
+      },
+      "financialInvariants": {
+        "maxWalletId": 1,
+        "walletCount": 1,
+        "ledgerLineCount": 0,
+        "ledgerJournalCount": 0,
+        "maxLedgerJournalId": 0,
+        "walletCurrencyCount": 1,
+        "unbalancedLedgerJournalCount": 0,
+        "walletsWithNegativeAvailableBalance": 0,
+        "walletsWithNegativePromotionalBalance": 0
+      }
+    },
+    {
+      "stage": "after-fresh-backend-idle-300s",
+      "capturedAt": "2026-12-30T14:02:46.8826656-05:00",
+      "observedSecondsSinceProcessStart": 309.2,
+      "backendProcessStartedAt": "2026-12-30T18:57:37.6331584Z",
+      "backendRunId": "QA_PLATFORM_20261230_134537",
+      "backendProcessId": 32628,
+      "listenerOwningProcessIds": [
+        32628
+      ],
+      "sourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+      "sourceFingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7",
+      "artifactSha256": "F6C79905A1DB6050949104D448DEE6DAE9FBE98B504D932FB48C4097DFB6E5FF",
+      "audit": {
+        "maxId": 90320,
+        "rowCount": 90311,
+        "countsByAction": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES"
+          },
+          {
+            "count": 1,
+            "action": "CREATE_WALLET_IF_MISSING"
+          },
+          {
+            "count": 1,
+            "action": "GRANT_FOR_NEW_PLAYER"
+          },
+          {
+            "count": 42,
+            "action": "LOGIN"
+          },
+          {
+            "count": 6,
+            "action": "LOGOUT"
+          },
+          {
+            "count": 22,
+            "action": "RECORD_ATTEMPT"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP"
+          },
+          {
+            "count": 13,
+            "action": "RECORD_NETWORK_FAILURE"
+          },
+          {
+            "count": 100,
+            "action": "RECORD_OVERDUE_WINS"
+          },
+          {
+            "count": 111,
+            "action": "REGISTER"
+          },
+          {
+            "count": 1,
+            "action": "REGISTER_DEVICE"
+          },
+          {
+            "count": 1,
+            "action": "SEND"
+          },
+          {
+            "count": 5689,
+            "action": "START"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS"
+          }
+        ],
+        "latestCreatedAt": "2026-12-30 18:50:29.457816",
+        "rowsAtOrAfterBackendStart": 0,
+        "scheduledActionTimeRanges": [
+          {
+            "count": 28000,
+            "maxId": 90317,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "lastAt": "2026-12-30 18:50:28.752926",
+            "firstAt": "2026-12-30 02:51:49.372740"
+          },
+          {
+            "count": 28324,
+            "maxId": 90319,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "lastAt": "2026-12-30 18:50:29.336143",
+            "firstAt": "2026-12-30 10:42:41.920326"
+          },
+          {
+            "count": 28000,
+            "maxId": 90318,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "lastAt": "2026-12-30 18:50:28.762469",
+            "firstAt": "2026-12-30 02:51:49.569549"
+          }
+        ],
+        "scheduledActionSourceAttribution": [
+          {
+            "count": 28000,
+            "action": "ACTIVATE_DUE_POLICIES",
+            "method": "activateDuePolicies",
+            "service": "GameDrawPolicyService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28000,
+            "action": "START_DUE_SCHEDULED_SESSIONS",
+            "method": "startDueScheduledSessions",
+            "service": "BingoGameService",
+            "trigger": "<missing>"
+          },
+          {
+            "count": 28324,
+            "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+            "method": "recordAutomaticClaimSweep",
+            "service": "ScheduledProcessHealthRegistry",
+            "trigger": "<missing>"
+          }
+        ]
+      },
+      "game": {
+        "drawEventCount": 0,
+        "maxDrawEventId": 0,
+        "claimCountsByStatus": [],
+        "sessionCountsByState": []
+      },
+      "financialInvariants": {
+        "maxWalletId": 1,
+        "walletCount": 1,
+        "ledgerLineCount": 0,
+        "ledgerJournalCount": 0,
+        "maxLedgerJournalId": 0,
+        "walletCurrencyCount": 1,
+        "unbalancedLedgerJournalCount": 0,
+        "walletsWithNegativeAvailableBalance": 0,
+        "walletsWithNegativePromotionalBalance": 0
+      }
+    }
+  ],
+  "postStopConfirmation": {
+    "capturedAt": "2026-12-30T13:56:18.5778348-05:00",
+    "stoppedAt": "2026-12-30T13:50:31.304471-05:00",
+    "stoppedForSeconds": 376.4,
+    "auditRowCount": 90311,
+    "auditMaxId": 90320,
+    "latestAuditCreatedAt": "2026-12-30 18:50:29.457816",
+    "auditRowsCreatedAfterStoppedAt": 0,
+    "scheduledActionsAfterStop": [],
+    "gameStateStableSinceFiveMinuteSnapshot": true,
+    "financialInvariantsStableSinceFiveMinuteSnapshot": true,
+    "financialInvariants": {
+      "maxWalletId": 1,
+      "walletCount": 1,
+      "ledgerLineCount": 0,
+      "ledgerJournalCount": 0,
+      "maxLedgerJournalId": 0,
+      "walletCurrencyCount": 1,
+      "unbalancedLedgerJournalCount": 0,
+      "walletsWithNegativeAvailableBalance": 0,
+      "walletsWithNegativePromotionalBalance": 0
+    },
+    "auditRowsCreatedAtOrAfterStoppedAt": 0
+  },
+  "historicalAnomalyRange": {
+    "sourceRunId": "QA_PLATFORM_20261230_123348",
+    "sourceEvidence": "QA_PLATFORM_20261230_123348/admin-qa/redacted-evidence/admin-audit-action-delta.json",
+    "reportedGeneratedAt": "2026-12-30T12:52:54.6859187-05:00",
+    "reportedAuditCountBefore": 77333,
+    "reportedAuditCountAfter": 78691,
+    "reportedAuditCountDelta": 1358,
+    "reportedMaxIdBefore": 77341,
+    "reportedMaxIdAfter": 78700,
+    "reportedMaxIdDelta": 1359,
+    "queriedRowRange": {
+      "minId": 77342,
+      "maxId": 78700,
+      "rowCount": 1358,
+      "firstCreatedAt": "2026-12-30 17:41:56.904851",
+      "lastCreatedAt": "2026-12-30 17:49:05.213949"
+    },
+    "sourceRows": [
+      {
+        "count": 424,
+        "maxId": 78697,
+        "minId": 77342,
+        "action": "RECORD_AUTOMATIC_CLAIM_SWEEP",
+        "lastAt": "2026-12-30 17:49:04.281319",
+        "method": "recordAutomaticClaimSweep",
+        "firstAt": "2026-12-30 17:41:56.904851",
+        "service": "ScheduledProcessHealthRegistry"
+      },
+      {
+        "count": 419,
+        "maxId": 78699,
+        "minId": 77343,
+        "action": "ACTIVATE_DUE_POLICIES",
+        "lastAt": "2026-12-30 17:49:05.203749",
+        "method": "activateDuePolicies",
+        "firstAt": "2026-12-30 17:41:56.950745",
+        "service": "GameDrawPolicyService"
+      },
+      {
+        "count": 419,
+        "maxId": 78700,
+        "minId": 77344,
+        "action": "START_DUE_SCHEDULED_SESSIONS",
+        "lastAt": "2026-12-30 17:49:05.213949",
+        "method": "startDueScheduledSessions",
+        "firstAt": "2026-12-30 17:41:56.964095",
+        "service": "BingoGameService"
+      },
+      {
+        "count": 86,
+        "maxId": 78698,
+        "minId": 77345,
+        "action": "START",
+        "lastAt": "2026-12-30 17:49:04.693775",
+        "method": "start",
+        "firstAt": "2026-12-30 17:41:57.086386",
+        "service": "PaymentGatewayProcessingRunStore"
+      },
+      {
+        "count": 2,
+        "maxId": 77713,
+        "minId": 77710,
+        "action": "RECORD_ATTEMPT",
+        "lastAt": "2026-12-30 17:43:53.295847",
+        "method": "recordAttempt",
+        "firstAt": "2026-12-30 17:43:53.246447",
+        "service": "AuthenticationAttemptBucketStore"
+      },
+      {
+        "count": 5,
+        "maxId": 78568,
+        "minId": 77712,
+        "action": "LOGIN",
+        "lastAt": "2026-12-30 17:48:23.885820",
+        "method": "login",
+        "firstAt": "2026-12-30 17:43:53.268245",
+        "service": "AdminAuthService"
+      },
+      {
+        "count": 1,
+        "maxId": 77714,
+        "minId": 77714,
+        "action": "RECORD_NETWORK_FAILURE",
+        "lastAt": "2026-12-30 17:43:53.302370",
+        "method": "recordNetworkFailure",
+        "firstAt": "2026-12-30 17:43:53.302370",
+        "service": "AuthenticationAttemptThrottleService"
+      },
+      {
+        "count": 1,
+        "maxId": 78100,
+        "minId": 78100,
+        "action": "LOGOUT",
+        "lastAt": "2026-12-30 17:45:55.846680",
+        "method": "logout",
+        "firstAt": "2026-12-30 17:45:55.846680",
+        "service": "AuthService"
+      },
+      {
+        "count": 1,
+        "maxId": 78162,
+        "minId": 78162,
+        "action": "RECORD_OVERDUE_WINS",
+        "lastAt": "2026-12-30 17:46:15.092733",
+        "method": "recordOverdueWins",
+        "firstAt": "2026-12-30 17:46:15.092733",
+        "service": "ScheduledProcessHealthRegistry"
+      }
+    ],
+    "scheduledGatewayMatchingRuns": {
+      "count": 86,
+      "lastStartedAt": "2026-12-30 17:49:04.692973",
+      "firstStartedAt": "2026-12-30 17:41:57.085449",
+      "scheduledCount": 86,
+      "processedEvents": 0,
+      "successfulCount": 86,
+      "retryableFailures": 0,
+      "unrecoveredFailures": 0,
+      "recoveredOutboxEntries": 0
+    },
+    "oldBackend": {
+      "runId": "QA_PLATFORM_20261230_123348",
+      "processId": 41432,
+      "startedAt": "2026-12-30T17:35:49.1413386Z",
+      "sourceCommit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+      "artifactSha256": "C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69",
+      "stoppedAt": "2026-12-30T18:50:31.3044710Z"
+    },
+    "processAttributionLimit": "Audit records retain source service/method and timestamps but no OS PID or DB connection ID; method/trigger attribution is direct and old-run process correlation is supported by overlapping uptime, run identity/logs, and cessation after guarded stop, not per-row PID proof."
+  }
+}

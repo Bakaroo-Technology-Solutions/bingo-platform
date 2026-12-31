@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir } from './support/qaHelpers';
 
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 const rewardsPath = '/api/v1/admin/wallet/signup-rewards';
 
 test('Module 03D admin can review signup reward settings and history without changing policy', async ({ page, request }) => {

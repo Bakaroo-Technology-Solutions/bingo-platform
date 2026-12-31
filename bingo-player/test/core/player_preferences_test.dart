@@ -6,6 +6,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'balances start hidden even when an older session stored them visible',
+    () async {
+      SharedPreferences.setMockInitialValues({'player.hideBalances': false});
+      final preferences = PlayerPreferences();
+
+      await preferences.load();
+      expect(preferences.hideBalances, isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).getBool('player.hideBalances'),
+        isTrue,
+      );
+
+      await preferences.setHideBalances(false);
+      expect(preferences.hideBalances, isFalse);
+      final nextSession = PlayerPreferences();
+      await nextSession.load();
+      expect(nextSession.hideBalances, isTrue);
+    },
+  );
+
+  test(
     'manual marks and ticket selection are isolated by account and game',
     () async {
       SharedPreferences.setMockInitialValues({});

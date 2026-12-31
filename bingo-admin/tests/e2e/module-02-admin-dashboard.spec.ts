@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { loginAdmin, qaBaseUrls, requiredQaEnv } from './support/qaHelpers';
+import { loginAdmin, qaBaseUrls, qaEvidenceDir, requiredQaEnv } from './support/qaHelpers';
 
 test.use({ trace: 'on' });
 
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 
 async function tokenFromBrowser(page: Page) {
   return page.evaluate(() => {

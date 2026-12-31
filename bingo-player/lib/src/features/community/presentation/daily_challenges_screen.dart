@@ -3,6 +3,7 @@ import 'package:bingo_player/src/core/widgets/responsive_content.dart';
 import 'package:bingo_player/src/core/localization/ethiopian_date_time.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 import 'package:bingo_player/src/core/network/api_error.dart';
+import 'package:bingo_player/src/core/theme/player_design_tokens.dart';
 import 'package:bingo_player/src/features/community/data/community_repository.dart';
 import 'package:bingo_player/src/features/community/domain/community_models.dart';
 import 'package:flutter/material.dart';
@@ -114,19 +115,28 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF302645)
+                          : BingoGamePalette.plum,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           '${data.totalPoints} ${l.communityPoints}',
-                          style: Theme.of(context).textTheme.titleSmall,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(color: Colors.white),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                         Text(
                           '${l.challengeResets}: ${EthiopianDateTime.dateTime(data.resetsAt, languageCode: Localizations.localeOf(context).languageCode)} (${data.timezone}, UTC+3)',
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: Colors.white70),
                         ),
                       ],
                     ),
@@ -138,7 +148,7 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                         key: ValueKey('challenge-${challenge.code}'),
                         margin: EdgeInsets.zero,
                         child: Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.all(15),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -157,8 +167,24 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                       context,
                                     ).textTheme.titleSmall,
                                   ),
-                                  Text(
-                                    '+${challenge.points} ${l.communityPoints}',
+                                  DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: BingoGamePalette.mint,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      child: Text(
+                                        '+${challenge.points} ${l.communityPoints}',
+                                        style: const TextStyle(
+                                          color: Color(0xFF176C5C),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),

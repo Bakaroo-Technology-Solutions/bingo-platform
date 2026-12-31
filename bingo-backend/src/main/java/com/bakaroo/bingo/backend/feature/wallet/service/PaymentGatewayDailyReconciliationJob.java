@@ -5,8 +5,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
-@ConditionalOnProperty(prefix = "app.payment-gateway", name = "financial-reconciliation-enabled",
-        havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(
+        name = { "app.jobs.enabled", "spring.task.scheduling.enabled",
+                "app.payment-gateway.financial-reconciliation-enabled" },
+        havingValue = "true",
+        matchIfMissing = true)
 public class PaymentGatewayDailyReconciliationJob {
     private final PaymentGatewayReconciliationService reconciliation;
 

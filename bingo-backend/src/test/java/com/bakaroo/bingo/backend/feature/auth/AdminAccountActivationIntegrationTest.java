@@ -37,7 +37,6 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -59,7 +58,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.admin-account-email.activation-url=http://localhost:5174/activate-account"
 })
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
 class AdminAccountActivationIntegrationTest extends MySqlIntegrationTest {
 
     private static final String RUN_ID = java.util.UUID.randomUUID().toString().replace("-", "");

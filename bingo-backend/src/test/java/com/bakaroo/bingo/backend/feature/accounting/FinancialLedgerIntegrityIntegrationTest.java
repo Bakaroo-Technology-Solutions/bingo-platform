@@ -28,10 +28,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
-import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest
-@ActiveProfiles("test")
 class FinancialLedgerIntegrityIntegrationTest extends MySqlIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired FinancialLedgerQueryService queryService;

@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.Ordered;
@@ -34,7 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Opt-in, create-only Android-test fixtures. Never resets credentials or mutates existing accounts. */
 @Component
-@Profile("android-test & !prod & !qa")
+@Profile("qa")
+@ConditionalOnProperty(prefix = "app.qa", name = "lane", havingValue = "local-functional")
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(AndroidTestFixtureBootstrapRunner.class);
@@ -110,8 +112,9 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     }
 
     private void verifyRuntimeTarget() throws Exception {
-        if (!environment.acceptsProfiles(org.springframework.core.env.Profiles.of("android-test"))) {
-            throw new IllegalStateException("Fixture bootstrap requires the android-test profile.");
+        if (!java.util.Arrays.equals(environment.getActiveProfiles(), new String[] {"qa"})
+                || !"local-functional".equals(environment.getProperty("app.qa.lane"))) {
+            throw new IllegalStateException("Fixture bootstrap requires the local-functional QA lane.");
         }
         require("bingo_qa_test".equals(confirmation),
                 "Fixture bootstrap confirmation must identify bingo_qa_test.");

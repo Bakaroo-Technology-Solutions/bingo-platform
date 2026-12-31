@@ -92,9 +92,11 @@ class AppContainer(context: Context) {
         JSONObject(String(crypto.decrypt(Base64.getDecoder().decode(stored)), Charsets.UTF_8)).let {
             val storedEnvironmentId = it.optString("environmentId").takeIf(String::isNotBlank)
             val legacyBackendUrl = it.optString("url").takeIf(String::isNotBlank)
+            val storedBackendOrigin = it.optString("backendOrigin").takeIf(String::isNotBlank)
             val environmentConflict = !GatewayEnvironment.persistedConfigurationMatches(
                 storedEnvironmentId,
                 legacyBackendUrl,
+                storedBackendOrigin,
             )
             val keyAlias = it.optString("signingKeyAlias")
             val credentialRevoked = it.optBoolean("credentialRevoked", false)
@@ -111,8 +113,8 @@ class AppContainer(context: Context) {
                 credentialKeyId = it.optString("credentialKeyId"),
                 signingKeyAlias = keyAlias,
                 allowedSenderIds = senders,
-                environmentId = storedEnvironmentId
-                    ?: if (environmentConflict) "legacy" else BuildConfig.ENVIRONMENT_ID,
+                environmentId = if (environmentConflict) storedEnvironmentId ?: "legacy"
+                    else BuildConfig.ENVIRONMENT_ID,
                 environmentConflict = environmentConflict,
                 credentialRevoked = credentialRevoked,
                 paymentProvider = it.optString("paymentProvider").takeIf(String::isNotBlank),
@@ -145,7 +147,8 @@ class AppContainer(context: Context) {
                 recordDiagnostic("SIGNING_KEY_UNAVAILABLE")
                 loadedConfig.copy(signingKeyAlias = "")
             } else {
-                if (storedEnvironmentId == null || legacyBackendUrl != null) {
+                if (storedEnvironmentId != BuildConfig.ENVIRONMENT_ID
+                    || legacyBackendUrl != null || storedBackendOrigin == null) {
                     persistConfig(loadedConfig)
                     recordDiagnostic("BACKEND_PROFILE_MIGRATED")
                 }
@@ -469,6 +472,7 @@ class AppContainer(context: Context) {
         val senders = JSONArray().apply { config.allowedSenderIds.sorted().forEach { put(it) } }
         val json = JSONObject()
             .put("environmentId", config.environmentId)
+            .put("backendOrigin", GatewayEnvironment.backendBaseUrl)
             .put("deviceId", config.deviceId)
             .put("credentialKeyId", config.credentialKeyId)
             .put("signingKeyAlias", config.signingKeyAlias)

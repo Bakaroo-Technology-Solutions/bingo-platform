@@ -18,15 +18,15 @@ spring:
           writetimeout: ${DEV_SMTP_WRITE_TIMEOUT:5000}
   datasource:
     url: jdbc:mysql://localhost:3306/bingo?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: ${SPRING_DATASOURCE_USERNAME:root}
-    password: ${SPRING_DATASOURCE_PASSWORD:root}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: ${SPRING_DATASOURCE_DRIVER_CLASS_NAME:com.mysql.cj.jdbc.Driver}
   jpa:
     hibernate:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
   flyway:
     enabled: true
-    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/production}
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-local}
     # Local databases may already have V152/V153 before shared V143–V151 arrive.
     out-of-order: ${SPRING_FLYWAY_OUT_OF_ORDER:true}
   devtools:
@@ -40,6 +40,9 @@ logging:
     # Keep successful audit records in the database without flooding local console/file logs.
     # Set LOG_LEVEL_AUDIT=INFO when temporarily diagnosing audit operations.
     com.bakaroo.bingo.backend.feature.audit.aspect.AuditLogAspect: ${LOG_LEVEL_AUDIT:WARN}
+
+server:
+  address: 127.0.0.1
 
 app:
   admin-account-email:

@@ -328,7 +328,8 @@ function Start-AndroidTestMigrationValidation {
             '-jar',
             $JarPath,
             "--spring.config.additional-location=$TestResourcesUri",
-            '--spring.profiles.active=android-test',
+            '--spring.profiles.active=qa',
+            '--app.qa.lane=local-functional',
             '--spring.main.web-application-type=none',
             '--spring.main.keep-alive=false',
             "--spring.datasource.url=$JdbcUrl",
@@ -336,7 +337,7 @@ function Start-AndroidTestMigrationValidation {
             "--spring.flyway.schemas=$($script:TargetSchema)",
             "--spring.flyway.default-schema=$($script:TargetSchema)",
             '--spring.flyway.enabled=true',
-            '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
+            '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release',
             '--spring.flyway.create-schemas=false',
             '--spring.flyway.clean-disabled=true',
             '--spring.flyway.validate-on-migrate=true',
@@ -355,7 +356,7 @@ function Start-AndroidTestMigrationValidation {
         $startInfo.Environment['BINGO_TEST_MYSQL_URL'] = $JdbcUrl
         $startInfo.Environment['BINGO_TEST_MYSQL_USERNAME'] = $DatabaseUsername
         $startInfo.Environment['BINGO_TEST_MYSQL_PASSWORD'] = $plainPassword
-        $startInfo.Environment['SPRING_PROFILES_ACTIVE'] = 'android-test'
+        $startInfo.Environment['SPRING_PROFILES_ACTIVE'] = 'qa'
         $startInfo.Environment['LOG_FILE'] = Join-Path $OutputDirectory 'flyway-startup.log'
 
         $process = [System.Diagnostics.Process]::new()

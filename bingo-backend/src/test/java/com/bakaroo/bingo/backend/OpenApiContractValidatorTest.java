@@ -54,6 +54,32 @@ class OpenApiContractValidatorTest {
     }
 
     @Test
+    void snapshotComparisonAcceptsEquivalentNumericRepresentations() throws Exception {
+        var snapshot = mapper.readTree("""
+                {"schema":{"maximum":100,"minimum":0},"values":[1,2.50]}
+                """);
+        var generated = mapper.readTree("""
+                {"schema":{"maximum":100.0,"minimum":0.0},"values":[1.0,2.5]}
+                """);
+        assertTrue(OpenApiContractValidator.matchesSnapshot(snapshot, generated));
+    }
+
+    @Test
+    void snapshotComparisonRejectsRealContractChanges() throws Exception {
+        var snapshot = mapper.readTree("""
+                {"schema":{"maximum":100},"values":[1,2]}
+                """);
+        assertFalse(OpenApiContractValidator.matchesSnapshot(snapshot,
+                mapper.readTree("{\"schema\":{\"maximum\":101},\"values\":[1,2]}")));
+        assertFalse(OpenApiContractValidator.matchesSnapshot(snapshot,
+                mapper.readTree("{\"schema\":{\"maximum\":\"100\"},\"values\":[1,2]}")));
+        assertFalse(OpenApiContractValidator.matchesSnapshot(snapshot,
+                mapper.readTree("{\"schema\":{\"maximum\":100},\"values\":[2,1]}")));
+        assertFalse(OpenApiContractValidator.matchesSnapshot(snapshot,
+                mapper.readTree("{\"schema\":{\"maximum\":100}}")));
+    }
+
+    @Test
     void validatesExistingDocumentationSnapshot() throws Exception {
         var problems = OpenApiContractValidator.problems(mapper.readTree(Path.of("openapi.json").toFile()));
         assertTrue(problems.isEmpty(), () -> String.join("\n", problems));

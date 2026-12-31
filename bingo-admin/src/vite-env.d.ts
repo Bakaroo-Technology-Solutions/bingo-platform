@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_DEPLOY_ENVIRONMENT?: "test" | "prod";
+  readonly VITE_DEPLOY_ENVIRONMENT?: "dev" | "qa" | "prod";
 }

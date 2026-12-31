@@ -5,6 +5,7 @@ import json
 import plistlib
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,7 +22,7 @@ class InstallerTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.args = argparse.Namespace(platform='android', app='bingo-player', list=False,
-                                      no_launch=False, api_url='https://example.invalid')
+                                      no_launch=False, api_url='https://example.invalid', environment='dev')
         self.commands = []
         self.install_fails = False
         tool = self.root / 'sdk/build-tools/36.0.0/aapt'
@@ -35,7 +36,7 @@ class InstallerTest(unittest.TestCase):
     def fake_run(self, args, **kwargs):
         command = list(map(str, args))
         self.commands.append(command)
-        if command[0].endswith('/aapt'):
+        if Path(command[0]).name == 'aapt':
             return subprocess.CompletedProcess(command, 0, "package: name='com.example.actualApk' versionCode='3'\nlaunchable-activity: name='com.example.namespace.MainActivity'\n", '')
         if 'install' in command and self.install_fails:
             return subprocess.CompletedProcess(command, 1, '', 'INSTALL_FAILED_UPDATE_INCOMPATIBLE')
@@ -57,6 +58,7 @@ class InstallerTest(unittest.TestCase):
         build = next(c for c in self.commands if 'build' in c)
         self.assertIn('--target-platform=android-arm64', build)
         self.assertIn('--dart-define=API_BASE_URL=https://example.invalid', build)
+        self.assertIn('--dart-define=BINGO_ENVIRONMENT=dev', build)
 
     def test_failed_install_never_uninstalls_existing_app_or_launches(self):
         self.install_fails = True
@@ -76,6 +78,23 @@ class InstallerTest(unittest.TestCase):
         self.args.no_launch = True
         self.invoke()
         self.assertFalse(any('start' in c or 'launch' in c for c in self.commands))
+
+    def test_cli_defaults_to_local_development_and_requires_explicit_production(self):
+        with patch.object(sys, 'argv', ['installer', 'android']), patch.object(installer, 'install') as install:
+            self.assertEqual(installer.main(), 0)
+            self.assertEqual(install.call_args.args[0].environment, 'dev')
+            self.assertEqual(install.call_args.args[0].api_url, 'http://10.0.2.2:8080')
+        with patch.object(sys, 'argv', ['installer', 'android', '--environment', 'prod']), \
+             patch.object(installer, 'install') as install, \
+             self.assertRaises(SystemExit):
+            installer.main()
+        install.assert_not_called()
+        with patch.object(sys, 'argv', ['installer', 'android', '--environment', 'qa',
+                                        '--api-url', 'https://api.bingo.bakaroo.com.']), \
+             patch.object(installer, 'install') as install, \
+             self.assertRaises(SystemExit):
+            installer.main()
+        install.assert_not_called()
 
     def test_ios_uses_devicehub_when_legacy_simulator_app_is_missing(self):
         developer = self.root / 'Xcode.app/Contents/Developer'

@@ -8,8 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bingo_player/src/features/auth/data/auth_session_controller.dart';
 import 'package:bingo_player/src/features/player_content/presentation/notification_providers.dart';
 
-const bingoNavy = Color(0xFF081D46);
-const bingoBlue = Color(0xFF1688FF);
+const bingoNavy = Color(0xFF292340);
+const bingoBlue = Color(0xFF285B9C);
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({
@@ -30,7 +30,9 @@ class HomeScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final playerId = ref.watch(authSessionControllerProvider).session?.user.id;
-    final unread = playerId == null ? null : ref.watch(notificationUnreadCountProvider(playerId)).valueOrNull;
+    final unread = playerId == null
+        ? null
+        : ref.watch(notificationUnreadCountProvider(playerId)).valueOrNull;
     final unreadLabel = switch (Localizations.localeOf(context).languageCode) {
       'am' => 'ያልተነበቡ',
       'ti' => 'ዘይተነበቡ',
@@ -51,7 +53,7 @@ class HomeScreen extends ConsumerWidget {
         final header = Container(
           key: const ValueKey('home-header-background'),
           width: double.infinity,
-          color: bingoNavy,
+          color: Theme.of(context).scaffoldBackgroundColor,
           child: SafeArea(
             bottom: false,
             child: Padding(
@@ -63,25 +65,35 @@ class HomeScreen extends ConsumerWidget {
                     key: const ValueKey('home-menu'),
                     tooltip: l.homeMenu,
                     onPressed: onOpenMenu,
-                    color: Colors.white,
+                    color: colors.onSurface,
                     icon: const Icon(Icons.menu_rounded, size: 28),
                   ),
                   const Spacer(),
                   Semantics(
-                    label: '${l.notificationsTitle}${unread != null && unread > 0 ? ', $unread $unreadLabel' : ''}',
+                    label:
+                        '${l.notificationsTitle}${unread != null && unread > 0 ? ', $unread $unreadLabel' : ''}',
                     button: true,
                     child: IconButton(
                       key: const ValueKey('home-notifications'),
                       tooltip: l.notificationsTitle,
                       onPressed: onNotifications,
-                      color: Colors.white,
-                      icon: Badge(isLabelVisible: (unread ?? 0) > 0, label: Text((unread ?? 0) > 99 ? '99+' : '${unread ?? 0}'), child: const Icon(Icons.notifications_outlined, size: 27)),
+                      color: colors.onSurface,
+                      icon: Badge(
+                        isLabelVisible: (unread ?? 0) > 0,
+                        label: Text(
+                          (unread ?? 0) > 99 ? '99+' : '${unread ?? 0}',
+                        ),
+                        child: const Icon(
+                          Icons.notifications_outlined,
+                          size: 27,
+                        ),
+                      ),
                     ),
                   ),
                   IconButton(
                     tooltip: l.homeSupport,
                     onPressed: onSupport,
-                    color: Colors.white,
+                    color: colors.onSurface,
                     icon: const Icon(Icons.help_outline_rounded, size: 27),
                   ),
                 ],
@@ -91,61 +103,95 @@ class HomeScreen extends ConsumerWidget {
         );
         final playButton = Semantics(
           button: true,
-          child: Material(
-            color: colors.primary,
-            borderRadius: BorderRadius.circular(PlayerRadii.control),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const ValueKey('home-play-bingo'),
-              onTap: onGames,
-              borderRadius: BorderRadius.circular(PlayerRadii.control),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? colors.primary
+                  : BingoGamePalette.plum,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: BingoGamePalette.plum.withValues(alpha: .12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 6),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.play_arrow_rounded,
-                      color: Colors.white,
-                      size: 32,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        l.homePlayBingo,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -.5,
-                        ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                Positioned(
+                  right: -20,
+                  top: -48,
+                  child: _HomeRing(size: 120, color: const Color(0x49B6A9FF)),
+                ),
+                Positioned(
+                  right: 34,
+                  bottom: -45,
+                  child: _HomeRing(size: 80, color: const Color(0x80FFDD84)),
+                ),
+                InkWell(
+                  key: const ValueKey('home-play-bingo'),
+                  onTap: onGames,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 118),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: .13),
+                              borderRadius: BorderRadius.circular(15),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: .24),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 30,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              l.homePlayBingo,
+                              textAlign: TextAlign.start,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -.6,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         );
         final featureGrid = _HomeFeatureGrid(
-          fillSpace: fillsViewport,
+          fillSpace: false,
           children: [
             _FeatureCard(
               title: l.homeLiveGames,
               icon: Icons.emoji_events_rounded,
               color: bingoBlue,
-              background: const Color(0xFFEBF4FF),
+              background: const Color(0xFFE2F0FF),
               onTap: onGames,
             ),
             _FeatureCard(
               title: l.homePrivateGame,
               icon: Icons.groups_rounded,
-              color: const Color(0xFFFF8A12),
-              background: const Color(0xFFFFF5E7),
+              color: const Color(0xFFAC501F),
+              background: const Color(0xFFFFE8DB),
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(builder: (_) => const PrivateGamesScreen()),
               ),
@@ -153,8 +199,8 @@ class HomeScreen extends ConsumerWidget {
             _FeatureCard(
               title: l.homeDailyChallenge,
               icon: Icons.calendar_month_rounded,
-              color: const Color(0xFF12892B),
-              background: const Color(0xFFEAF8EE),
+              color: const Color(0xFF176C5C),
+              background: const Color(0xFFDDF5EC),
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
                   builder: (_) => const DailyChallengesScreen(),
@@ -164,8 +210,8 @@ class HomeScreen extends ConsumerWidget {
             _FeatureCard(
               title: l.homeLeaderboard,
               icon: Icons.bar_chart_rounded,
-              color: const Color(0xFF8739EF),
-              background: const Color(0xFFF2ECFF),
+              color: const Color(0xFF5438BA),
+              background: const Color(0xFFE9E4FF),
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(builder: (_) => const LeaderboardScreen()),
               ),
@@ -175,7 +221,7 @@ class HomeScreen extends ConsumerWidget {
         final playAndWin = Material(
           color: Theme.of(context).brightness == Brightness.dark
               ? colors.tertiaryContainer
-              : const Color(0xFFFFF0B0),
+              : const Color(0xFFFFF0C7),
           borderRadius: BorderRadius.circular(PlayerRadii.card),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -216,11 +262,11 @@ class HomeScreen extends ConsumerWidget {
         final mainContent = Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
-            mainAxisSize: fillsViewport ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisSize: MainAxisSize.min,
             children: [
               playButton,
               const SizedBox(height: 20),
-              if (fillsViewport) Expanded(child: featureGrid) else featureGrid,
+              featureGrid,
               const SizedBox(height: 14),
               playAndWin,
             ],
@@ -231,13 +277,7 @@ class HomeScreen extends ConsumerWidget {
             constraints: const BoxConstraints(maxWidth: 600),
             child: Column(
               mainAxisSize: fillsViewport ? MainAxisSize.max : MainAxisSize.min,
-              children: [
-                header,
-                if (fillsViewport)
-                  Expanded(child: mainContent)
-                else
-                  mainContent,
-              ],
+              children: [header, mainContent],
             ),
           ),
         );
@@ -267,21 +307,21 @@ class _HomeFeatureGrid extends StatelessWidget {
     builder: (context, constraints) {
       final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
       final columns = constraints.maxWidth < 300 || largeText ? 1 : 2;
-      final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
       final rows = (children.length + columns - 1) ~/ columns;
-      final rowSpacing = (rows - 1) * 10;
+      final rowSpacing = (rows - 1) * 12;
       final availableCardHeight = (constraints.maxHeight - rowSpacing) / rows;
-      final minimumGridHeight = rows * 124 + rowSpacing;
+      final minimumGridHeight = rows * 131 + rowSpacing;
       final needsScroll =
           fillSpace &&
           constraints.hasBoundedHeight &&
           constraints.maxHeight < minimumGridHeight;
-      final cardHeight = availableCardHeight < 124
-          ? 124.0
+      final cardHeight = availableCardHeight < 131
+          ? 131.0
           : availableCardHeight;
       final grid = Wrap(
-        spacing: 10,
-        runSpacing: 10,
+        spacing: 12,
+        runSpacing: 12,
         children: [
           for (final child in children)
             SizedBox(
@@ -289,7 +329,7 @@ class _HomeFeatureGrid extends StatelessWidget {
               child: fillSpace && constraints.hasBoundedHeight && !needsScroll
                   ? SizedBox(height: cardHeight, child: child)
                   : ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 124),
+                      constraints: const BoxConstraints(minHeight: 131),
                       child: child,
                     ),
             ),
@@ -327,7 +367,7 @@ class _FeatureCard extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact =
-            constraints.maxWidth < 180 || constraints.maxHeight < 148;
+            constraints.maxWidth < 156 || constraints.maxHeight < 120;
         return Material(
           color: isDark ? colors.surfaceContainerHigh : background,
           shape: RoundedRectangleBorder(
@@ -342,15 +382,15 @@ class _FeatureCard extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: EdgeInsets.all(compact ? 10 : 12),
+              padding: EdgeInsets.all(compact ? 10 : 14),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Container(
-                        padding: EdgeInsets.all(compact ? 8 : 9),
+                        padding: EdgeInsets.all(compact ? 8 : 7.5),
                         decoration: BoxDecoration(
                           color: isDark
                               ? colors.surface
@@ -373,7 +413,6 @@ class _FeatureCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  SizedBox(height: compact ? 8 : 12),
                   Text(
                     title,
                     style: TextStyle(
@@ -392,6 +431,25 @@ class _FeatureCard extends StatelessWidget {
       },
     );
   }
+}
+
+class _HomeRing extends StatelessWidget {
+  const _HomeRing({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 14),
+      ),
+    ),
+  );
 }
 
 class _GiftArtwork extends StatelessWidget {

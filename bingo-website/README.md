@@ -18,10 +18,14 @@ npm install
 npm run dev
 ```
 
+The DEV site listens on `http://localhost:5174`; it has no backend API
+dependency. The port is strict. Guarded QA explicitly uses
+`http://127.0.0.1:4321` and must not share DEV Admin or Website processes.
+
 ## Production build
 
 ```bash
-npm run build
+PUBLIC_DEPLOY_ENVIRONMENT=prod PUBLIC_SITE_URL=https://bingo.bakaroo.com npm run build
 ```
 
 The build output is written to `dist/`.
@@ -41,6 +45,7 @@ ensures missing links stay intentionally unavailable instead of becoming placeho
 
 Public configuration lives in `src/config/site.ts` and is driven by environment variables:
 
+- `PUBLIC_DEPLOY_ENVIRONMENT` - `dev`, `qa`, or `prod`; defaults to `dev`. Production must be explicitly selected.
 - `PUBLIC_SITE_URL` - canonical public site URL
 - `PUBLIC_SITE_INDEXABLE` - set to `true` only after an approved public release
 - `PUBLIC_ANDROID_AVAILABILITY` - set to `released` only after the Android destination is approved; otherwise the card stays unavailable
@@ -55,7 +60,7 @@ Platform links are shown only when the corresponding availability is `released` 
 
 ## Indexing
 
-Staging and test deployments are noindex by default. To enable indexing for an approved public release, set
+Dev and QA deployments cannot enable indexing. To enable indexing for an approved public release, set
 `PUBLIC_SITE_INDEXABLE=true` and provide the production `PUBLIC_SITE_URL` before building.
 
 ## Deployment fit

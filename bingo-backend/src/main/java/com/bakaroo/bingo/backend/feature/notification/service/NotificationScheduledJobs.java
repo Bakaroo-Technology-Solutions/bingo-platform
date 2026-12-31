@@ -19,7 +19,11 @@ import org.springframework.stereotype.Component;
 
 /** Durable notification pollers execute work on an isolated bounded pool, separate from game sweeps. */
 @Component
-@ConditionalOnProperty(prefix = "app.notifications", name = "scheduled-dispatch-enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(
+        name = { "app.jobs.enabled", "spring.task.scheduling.enabled",
+                "app.notifications.scheduled-dispatch-enabled" },
+        havingValue = "true",
+        matchIfMissing = true)
 public class NotificationScheduledJobs {
     private static final Logger log = LoggerFactory.getLogger(NotificationScheduledJobs.class);
     private final NotificationEventRepository events;

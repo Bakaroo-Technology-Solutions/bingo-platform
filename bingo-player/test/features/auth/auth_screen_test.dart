@@ -158,17 +158,22 @@ void main() {
     expect(preferences.getString('player.last_login_phone'), '0912345678');
   });
 
-  testWidgets('login and registration copy sits below the hero image', (
+  testWidgets('sign-in copy sits below the Bingo Ethiopia brand panel', (
     t,
   ) async {
     await mount(t, TestAuthRepository());
 
-    expect(
-      t.getSize(find.byKey(const ValueKey('auth-hero-image'))),
-      t.getSize(find.byKey(const ValueKey('auth-hero-header'))),
-    );
     final heroHeader = find.byKey(const ValueKey('auth-hero-header'));
     final heroCopy = find.byKey(const ValueKey('auth-hero-copy'));
+    expect(t.getSize(heroHeader).height, 179);
+    expect(
+      find.descendant(of: heroHeader, matching: find.text('BINGO')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: heroHeader, matching: find.text('ETHIOPIA')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(of: heroHeader, matching: find.text('Sign in')),
       findsNothing,
@@ -287,32 +292,40 @@ void main() {
     expect(find.text('PIN must be exactly 6 digits.'), findsOneWidget);
   });
 
-  testWidgets('login and registration field labels are black', (t) async {
+  testWidgets('login and registration field labels use the brand color', (
+    t,
+  ) async {
     await mount(t, TestAuthRepository());
 
-    void expectBlackLabel(String key) {
+    void expectBrandLabel(String key) {
       final field = find.byKey(ValueKey(key));
       final decoration = t
           .widget<InputDecorator>(
             find.descendant(of: field, matching: find.byType(InputDecorator)),
           )
           .decoration;
-      expect(decoration.labelStyle?.color, Colors.black);
-      expect(decoration.floatingLabelStyle?.color, Colors.black);
+      final brandColor = Theme.of(t.element(field)).colorScheme.primary;
+      expect(decoration.labelStyle?.color, brandColor);
+      expect(decoration.floatingLabelStyle?.color, brandColor);
     }
 
-    expectBlackLabel('auth-phone-field');
-    expectBlackLabel('auth-password-field');
+    expectBrandLabel('auth-phone-field');
+    expectBrandLabel('auth-password-field');
 
     await tapKey(t, 'auth-toggle-button');
-    expectBlackLabel('auth-display-name-field');
-    expectBlackLabel('auth-referral-code-field');
-    expectBlackLabel('auth-phone-field');
-    expectBlackLabel('auth-password-field');
+    expectBrandLabel('auth-display-name-field');
+    expectBrandLabel('auth-referral-code-field');
+    expectBrandLabel('auth-phone-field');
+    expectBrandLabel('auth-password-field');
   });
 
   testWidgets('auth labels use on-surface color in dark mode', (t) async {
     await mount(t, TestAuthRepository(), brightness: Brightness.dark);
+
+    expect(
+      t.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      Theme.of(t.element(find.byType(Scaffold))).scaffoldBackgroundColor,
+    );
 
     final phoneField = find.byKey(const ValueKey('auth-phone-field'));
     final expectedColor = Theme.of(t.element(phoneField)).colorScheme.onSurface;

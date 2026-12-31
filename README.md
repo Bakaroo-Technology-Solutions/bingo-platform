@@ -8,7 +8,7 @@ game events.
 ## Prerequisites
 
 - Java 25+ and Maven 3.9+
-- Node.js 22.22.0 and npm for Admin and website checks (version pinned in `.node-version`)
+- Node.js 22.23.4 and npm for Admin and website checks (version pinned in `.node-version`)
 - Flutter 3.41.0+ and Dart 3.11.0+ for Player
 - Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows 10/11 SDK for Windows desktop builds
 - Android Studio and an Android SDK for Android emulators
@@ -32,6 +32,8 @@ datasource environment overrides cannot redirect local startup. It does not
 start or alter MySQL itself. Before startup, follow the
 [backend guide](bingo-backend/README.md) to create the ignored `.env` file and
 configure `JWT_SECRET`.
+Set `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` in the
+ignored backend `.env`; there are no built-in database credentials.
 
 From `bingo-admin`:
 
@@ -41,6 +43,57 @@ npm run dev
 ```
 
 Set `VITE_API_BASE_URL` as described in the [Admin guide](bingo-admin/README.md).
+The DEV Admin uses `http://localhost:5173` and fails if that port is occupied.
+Start the public website with `npm run dev` in `bingo-website`; its DEV URL
+is `http://localhost:5174`. These ports are separate from the guarded QA
+Admin and Website ports (5174 and 4321 respectively); do not run both
+frontends on the conflicting port simultaneously.
+Run `.\scripts\Get-BingoDevStatus.ps1` for a read-only listener, tool, and
+Android-device inventory. It does not verify service identity or database
+credentials and does not start or stop application services or emulators;
+ADB may start its own server when enumerating devices.
+
+### Windows DEV supervisor
+
+The optional supervisor requires PowerShell 7.4+, the prerequisites above,
+installed frontend dependencies, `mysql.exe` on PATH, and a local MySQL 8
+instance listening only on `127.0.0.1:3306`. Configure the backend credentials
+separately in its ignored `.env`. For the supervisor's read-only database
+identity check, create an ignored file such as `.env.dev-mysql.local` in this
+checkout with exactly one `[client]` section and `user` and `password`
+entries. Keep actual credentials private; do not commit the file. The check
+does not pass those credentials to the backend or change database contents.
+
+Backend startup may apply Flyway migrations to the existing `bingo` schema.
+Review the pending migrations and obtain explicit authorization before using
+the `-AllowFlywayMigration` switch:
+
+```powershell
+.\scripts\Invoke-BingoDev.ps1 -Action Status
+.\scripts\Invoke-BingoDev.ps1 -Action Start -MySqlDefaultsFile .\.env.dev-mysql.local -AllowFlywayMigration
+.\scripts\Invoke-BingoDev.ps1 -Action Verify -MySqlDefaultsFile .\.env.dev-mysql.local
+.\scripts\Invoke-BingoDev.ps1 -Action Stop
+```
+
+`Start` checks ports and database identity, starts tracked backend, Admin and
+Website processes, then builds and installs DEV apps on `emulator-5554` and
+`emulator-5556`. If an emulator is absent, supply its configured AVD name
+using `-PlayerAvd` or `-GatewayAvd`. Existing emulators are reused and are not
+stopped. The apps use the separate `com.bakaroo.bingo_app.dev` and
+`com.bakaroo.bingogateway.dev` package IDs. Existing DEV packages are not
+replaced without `-ReplaceExistingDevApps`; review their state first.
+The Android build and synthetic SMS parser checks can also run independently
+with `.\scripts\Invoke-BingoDevAndroid.ps1 -Action Build`.
+
+The supervisor records process identities under the current user's local app
+data and refuses to reuse unknown listeners. If startup fails partway, inspect
+`Status` and run `Stop` before retrying. `Stop` only targets tracked process
+trees; it refuses to stop an emulator whose original process exited and whose
+port remains occupied. `Verify` checks the database identity, REST health,
+WebSocket handshake, frontend HTTP responses and emulator bridge health; it
+does not prove authenticated STOMP or end-to-end financial flows. DEV and
+local QA cannot run concurrently on their shared ports. QA must use its own
+guarded profile and isolated schemas, never the DEV database.
 
 Start Player on Android, Chrome, or Windows from the repository root:
 
@@ -146,14 +199,13 @@ For a one-app generated-state recovery, pass `-CleanRebuild`; normal launches
 keep build and Gradle caches.
 
 The launcher resolves paths from its own location, so it can be run from any
-working directory. It uses an ADB reverse tunnel to `127.0.0.1:8080` from
-an Android emulator and
+working directory. It uses the Android emulator host bridge `10.0.2.2:8080` and
 `localhost:8080` from Chrome and Windows. Player live draws connect to `/ws`;
 the API origin is the backend root at port 8080 and API routes use `/api/v1`.
-Player uses Chrome port 5180. Android uses the currently connected device when
-there is one, prompts
-when several are connected, and starts the only configured emulator when none
-is running. Pass `-DeviceId <id>` to select a particular Android device or
+Player uses Chrome port 5180. Android prefers `emulator-5554` when it is connected, uses the sole connected
+device otherwise, and starts the only configured emulator when none is running.
+Physical Android devices use ADB reverse instead of the emulator bridge.
+Pass `-DeviceId <id>` to select a particular Android device or
 configured emulator.
 
 You can launch the Player targets from **Run and Debug** in VS Code using the
@@ -176,10 +228,10 @@ configurations require HTTPS/WSS and reject loopback endpoints.
 
 The backend requires a private `JWT_SECRET` in the ignored
 `bingo-backend/.env`; development account seeding is disabled by default.
-Local MySQL defaults are for disposable development only. Never point tests or
-recovery operations at production, shared QA, or persistent test data. Follow
-migration-specific recovery guidance instead of dropping or cleaning a
-database.
+The `bingo` development schema may contain persistent data. Never point tests
+or recovery operations at production, shared QA, or persistent development
+data. Follow migration-specific recovery guidance instead of dropping or
+cleaning a database.
 
 ## Branch promotion policy
 

@@ -13,9 +13,14 @@ and never a secret. For local development, set it in ignored `.env.local`:
 VITE_API_BASE_URL=http://localhost:8080
 ```
 
-Set `VITE_DEPLOY_ENVIRONMENT=test` in `.env.local` when a local admin build
+Set `VITE_DEPLOY_ENVIRONMENT=qa` in `.env.local` when a local admin build
 should be visibly marked as the test environment (for example, when using a
 local API URL). The deployment workflow sets this automatically for each lane.
+
+The DEV server listens on `http://localhost:5173` with a strict port; it
+fails instead of moving to another port. Its `/api` and `/ws` proxies target
+the configured backend, normally `http://localhost:8080`. Guarded QA uses
+its separately specified `127.0.0.1:5174` endpoint.
 
 Run:
 
@@ -32,7 +37,7 @@ To build and serve the Admin locally against the test or production API, run
 from the repository root:
 
 ```bash
-./frontend-local.sh test
+./frontend-local.sh qa
 ./frontend-local.sh prod
 ```
 
@@ -101,6 +106,18 @@ Chromium; it does not create data or deploy the app.
 
 ## Navigation and interaction conventions
 
+Dashboard remains the standalone landing link. The other sidebar sections are
+Game Operations, Players & Support, Finance, Payment Gateways, Notifications,
+Reports & Analytics, and Administration. Visible destinations are filtered by
+the signed-in staff member's effective permissions; navigation visibility is
+not an authorization boundary, and backend route/service checks remain
+authoritative. Route metadata assigns contextual pages a single navigation
+owner and supplies its page title and breadcrumb parent. Search includes only
+visible destinations and their business keywords; allowlisted query context
+is preserved on the same route, while gateway filters are not copied between
+gateway sections. English, Amharic, and Tigrinya navigation labels are
+maintained.
+
 | Context | Convention |
 | --- | --- |
 | Navigation and page names | Use the route's staff-facing entity name consistently in the sidebar, page heading, breadcrumb, and browser title. Keep entity distinctions such as room, session, ticket, claim, deposit, and transfer. |
@@ -110,7 +127,7 @@ Chromium; it does not create data or deploy the app.
 | List state | Keep non-sensitive filters, page, and page size in the URL and carry them into detail/editor links when a record route exists. Keep free-text searches (which may contain names, email addresses, or phone numbers) and the controls for modal-based queues in tab session storage; clear both on sign-out. URL state is enabled for sessions, players, support tickets, rooms, and player verification. Audit logs, claims, deposits, prize entitlements, admin users, wallet transfers, and session tickets retain their controls in tab session storage. |
 | Dialogs | Use **Close** for read-only dialogs and **Cancel** for an unsubmitted decision. Name consequential actions and affected records in confirmation copy. |
 | Action wording | Use explicit business verbs such as approve, reject, suspend, activate, reconcile, and settle. Never show success until the API confirms the action. |
-| Access | Hide unavailable actions according to the existing role capabilities. Backend authorization remains authoritative; do not infer or introduce permissions from UI visibility. |
+| Access | Hide unavailable actions according to the existing effective permissions. Backend authorization remains authoritative; do not infer or introduce permissions from UI visibility. |
 | Language | Add shared labels and page-specific copy to `adminUiTranslations.ts` and `adminUiTigrinya.ts`; preserve equivalent meaning in English, Amharic, and Tigrinya. |
 
 Review and verification dialogs are intentional exceptions to page-based detail/edit flows where the existing workflow must keep queue context visible. Financial actions retain their precise business names and confirmation steps instead of generic save or submit labels. List filters should be represented in URL query parameters when a page already supports deep links; never put credentials, tokens, or other sensitive data in a URL.

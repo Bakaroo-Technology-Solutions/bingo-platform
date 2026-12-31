@@ -80,12 +80,14 @@ TicketResponse ticket({
   int id = 101,
   List<List<int>>? grid,
   List<String> eligibleClaimPatterns = const ['LINE'],
+  bool disqualified = false,
 }) => TicketResponse(
   id: id,
   sessionId: 42,
   ownerId: 7,
   publicTicketCode: '123456789${id.toString().padLeft(3, '0')}',
   eligibleClaimPatterns: eligibleClaimPatterns,
+  disqualified: disqualified,
   operationId: 'fixture',
   grid:
       grid ??
@@ -2318,7 +2320,10 @@ void main() {
     expect(find.text('Rejected'), findsOneWidget);
     expect(find.text('200 ETB'), findsOneWidget);
     expect(find.byKey(const ValueKey('claim-bingo-button')), findsNothing);
-    expect(find.byKey(const ValueKey('ticket-bingo-button-101')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('ticket-bingo-button-101')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -2331,6 +2336,10 @@ void main() {
     );
     expect(scroll.physics, isA<AlwaysScrollableScrollPhysics>());
     expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
+    final bingoButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('ticket-bingo-button-101')),
+    );
+    expect(bingoButton.onPressed, isNotNull);
     expect(find.text('Main Hall'), findsNothing);
     expect(find.text('Claim history'), findsNothing);
     expect(find.textContaining('Approved prizes are paid'), findsNothing);
@@ -2343,6 +2352,34 @@ void main() {
     expect(find.textContaining('Main Hall'), findsWidgets);
     expect(find.text('Claim history'), findsNothing);
     expect(find.textContaining('Approved prizes are paid'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('disqualified tickets keep BINGO visible but disabled', (
+    tester,
+  ) async {
+    final controller = await mount(tester, count: 21);
+    final disqualifiedTicket = ticket(disqualified: true);
+    controller.state = state(21).copyWith(
+      allTickets: [disqualifiedTicket],
+      ticketPage: PageResult(
+        content: [disqualifiedTicket],
+        page: 0,
+        size: 10,
+        totalElements: 1,
+        totalPages: 1,
+        first: true,
+        last: true,
+      ),
+    );
+    await tester.pump();
+
+    final bingoButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('ticket-bingo-button-101')),
+    );
+    expect(bingoButton.onPressed, isNull);
+    expect(find.byKey(const ValueKey('live-ticket-card-101')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

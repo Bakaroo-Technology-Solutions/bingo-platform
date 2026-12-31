@@ -67,6 +67,9 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
         if (initialBootstrapEnabled && recoveryEnabled) {
             throw new IllegalStateException("Initial administrator bootstrap and invitation recovery are separate operations.");
         }
+        if (recoveryEnabled && !"prod".equalsIgnoreCase(deploymentEnvironment.trim())) {
+            throw new IllegalStateException("Initial administrator invitation recovery requires DEPLOY_ENVIRONMENT=prod.");
+        }
         // Existing immutable bootstrap evidence is authoritative. Reconcile it before
         // examining one-time provisioning controls, which may have been removed after setup.
         if (service.isInitialBootstrapCompleted()) {
@@ -80,19 +83,10 @@ public class DeploymentAdminBootstrapRunner implements ApplicationRunner {
             }
             return;
         }
-        if (!List.of("test", "prod").contains(deploymentEnvironment.trim().toLowerCase())
+        if (!"prod".equalsIgnoreCase(deploymentEnvironment.trim())
                 && (initialBootstrapEnabled || recoveryEnabled || !emails.isBlank())) {
             throw new IllegalStateException(
-                    "Administrator bootstrap controls require DEPLOY_ENVIRONMENT=test or prod.");
-        }
-        if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && recoveryEnabled) {
-            throw new IllegalStateException(
-                    "Initial administrator invitation recovery is production-only.");
-        }
-        if ("test".equalsIgnoreCase(deploymentEnvironment.trim()) && !emails.isBlank()
-                && !initialBootstrapEnabled && !recoveryEnabled) {
-            throw new IllegalStateException(
-                    "Test ADMIN_BOOTSTRAP_EMAILS requires the one-time bootstrap or recovery control to be enabled.");
+                    "Administrator bootstrap controls require DEPLOY_ENVIRONMENT=prod.");
         }
         if (!initialBootstrapEnabled && !recoveryEnabled) {
             return;
