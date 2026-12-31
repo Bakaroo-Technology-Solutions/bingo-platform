@@ -21,7 +21,8 @@ class DevDatabaseSafetyGuardTest {
     void appliesToDefaultDevButNotQa() {
         new ApplicationContextRunner().withBean(DevDatabaseSafetyGuard.class)
                 .withInitializer(context -> context.getEnvironment().setDefaultProfiles("dev"))
-                .withPropertyValues("spring.datasource.url=jdbc:mysql://localhost:3306/other?createDatabaseIfNotExist=false")
+                .withPropertyValues("spring.profiles.active=",
+                        "spring.datasource.url=jdbc:mysql://localhost:3306/other?createDatabaseIfNotExist=false")
                 .run(context -> assertThat(context).hasFailed());
         new ApplicationContextRunner().withBean(DevDatabaseSafetyGuard.class)
                 .withInitializer(context -> context.getEnvironment().setActiveProfiles("qa"))

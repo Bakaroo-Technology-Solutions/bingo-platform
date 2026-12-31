@@ -1,43 +1,48 @@
 # Flyway migration locations
 
-The `common` location contains the shared migration history through V115 and
-the resumed shared sequence from V143 onward. The staff permission catalog
-and staff/player identity migrations are V152 and V153. The claim retry and
-claim-window migrations are V163 and V171. Keep each version and SQL file
-immutable after it has been applied. The local
-`dev` profile allows out-of-order migrations so databases that already applied
-later versions can catch up on earlier shared migrations; production keeps
-Flyway's default strict ordering.
+The `common` location contains shared migrations through V115 and from V143
+onward, except for four migrations with divergent existing histories:
 
-Do not rewrite migration history rows to disguise a version collision. The
-staff and claim migrations retain the versions already recorded by existing
-databases; new work must use new migration versions.
-The historical databases then diverged:
+- `history-release` preserves claim retry V152, staff permissions V152.1,
+  claim window V153, and staff identity V153.1. QA and production use it.
+- `history-local` preserves staff permissions V152, staff identity V153,
+  claim retry V163, and claim window V171 as recorded by the existing local
+  `bingo` database. DEV uses it by default.
+
+The corresponding SQL files have identical content. Select exactly one
+history location; never mix them, rewrite history rows, repair checksums to
+hide a collision, or rerun already applied migrations. For a DEV database
+with the release history, explicitly set `SPRING_FLYWAY_LOCATIONS` to
+`classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-release`
+after verifying its history. Flyway validation must fail closed for an
+unrecognized or mismatched history. The `dev` profile permits out-of-order
+migrations; production keeps Flyway's default strict ordering.
+
+The earlier migration sequences also diverged:
 
 - `test` preserves the payment gateway migrations V116–V140 and the bingo
   claim migrations V141–V142 used by the integration test sequence.
 - `production` preserves the release branch's bingo claim migrations at
   V116–V117, then applies the payment gateway migrations at V118–V142.
 
-Both hosted AWS databases and the local `dev` profile use the release branch's
-V116–V117 history, so they use the `production` location. Integration tests use
-the `test` location. Both sequences reach the same schema at V142. Do not
-combine these directories or renumber an applied migration. New migrations
-from V143 onward belong in `common` so all environments share one sequence
-again.
+Both hosted AWS databases and local DEV use the release branch's V116–V117
+history, so they use the `production` location. Integration tests use the
+`test` location. Both sequences reach the same schema at V142. Do not combine
+these directories or renumber an applied migration. New migrations from V143
+onward belong in `common`.
 
 Applied migrations remain immutable. Changes to staff-role permission grants
 belong in a new migration; do not edit an applied migration.
 
 V161 restricts `user_roles` to the PLAYER identity role. Staff authorization
 uses only active `user_staff_roles` assignments and the permissions mapped to
-those roles. The V153 migration snapshot and V156 review table remain the
+those roles. The staff-identity migration snapshot and V156 review table remain the
 historical record of removed ADMIN, SUPPORT, and LEDGER_APPLY assignments.
 V161 fails rather than deleting unexpected non-PLAYER rows; reconcile them
 against those preserved records before retrying the migration.
 
 V156 migrates only the explicitly designated legacy ADMIN identity and
-unambiguous legacy SUPPORT identities from the V153 snapshot. Other legacy
+unambiguous legacy SUPPORT identities from the staff-identity snapshot. Other legacy
 ADMIN, conflicting staff-role, and LEDGER_APPLY assignments are retained in
 `legacy_staff_role_migration_review` for explicit review; they are not granted
 replacement privileges automatically. On an existing database, preserve the
@@ -63,7 +68,7 @@ The evidence table has update/delete guards. Its forward migration can resume
 after compatible partial DDL; malformed partial objects require investigation
 before Flyway repair.
 
-After V162, Flyway validates the evidence against the V153 snapshot and review
+After V162, Flyway validates the evidence against the staff-identity snapshot and review
 records, checks the protected role mappings against the current application
 catalog, and verifies current authorization invariants. Review resolution fields
 are mutable operational state; the immutable evidence retains the state captured

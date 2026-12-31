@@ -1042,7 +1042,8 @@ if (-not (Test-Path -LiteralPath $testEnv -PathType Leaf)) {
 $sourceMigrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $sourceMigrations = @(
     (Join-Path $sourceMigrationRoot 'common'),
-    (Join-Path $sourceMigrationRoot 'test')
+    (Join-Path $sourceMigrationRoot 'test'),
+    (Join-Path $sourceMigrationRoot 'history-release')
 )
 $sourceFlywayVersions = @(
     foreach ($migrationDirectory in $sourceMigrations) {

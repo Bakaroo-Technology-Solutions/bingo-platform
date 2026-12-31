@@ -344,7 +344,8 @@ try {
 $migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $migrationDirectories = @(
     (Join-Path $migrationRoot 'common'),
-    (Join-Path $migrationRoot 'test')
+    (Join-Path $migrationRoot 'test'),
+    (Join-Path $migrationRoot 'history-release')
 )
 foreach ($migrationDirectory in $migrationDirectories) {
     if (-not (Test-Path -LiteralPath $migrationDirectory -PathType Container)) {
@@ -470,7 +471,7 @@ $args = @(
     '--app.notifications.external-delivery-enabled=false',
     '--app.notifications.fcm.enabled=false',
     '--app.email.provider=smtp',
-    '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
+    '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release',
     '--CORS_ALLOWED_ORIGINS=http://127.0.0.1:5174',
     "--app.qa.android-test-fixtures-bootstrap-enabled=$($ProvisionAndroidTestFixtures.IsPresent.ToString().ToLowerInvariant())",
     '--spring.jpa.hibernate.ddl-auto=validate',

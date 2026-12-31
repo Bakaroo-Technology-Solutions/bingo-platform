@@ -55,7 +55,7 @@ public class FunctionalQaLaneSafetyGuard implements BeanFactoryPostProcessor, En
                 || !user.equals(environment.getProperty("spring.flyway.user", user))
                 || !database.equals(environment.getProperty("spring.flyway.schemas"))
                 || !database.equals(environment.getProperty("spring.flyway.default-schema"))
-                || !"classpath:db/migration/common,classpath:db/migration/test"
+                || !"classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release"
                         .equals(environment.getProperty("spring.flyway.locations"))) {
             throw new IllegalStateException("The functional QA datasource and Flyway must target the same approved "
                     + "local schema with database creation disabled.");

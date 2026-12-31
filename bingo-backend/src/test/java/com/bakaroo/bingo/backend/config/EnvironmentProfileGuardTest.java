@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class EnvironmentProfileGuardTest {
     private final AtomicBoolean initialized = new AtomicBoolean();
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withPropertyValues("spring.profiles.active=")
             .withBean(EnvironmentProfileGuard.class)
             .withBean("ordinaryBean", Object.class, () -> {
                 initialized.set(true);

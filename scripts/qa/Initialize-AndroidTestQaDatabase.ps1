@@ -107,7 +107,8 @@ if ($applicationUsername -cne 'bingo_qa_test_runner') {
 
 $migrationDirectories = @(
     (Join-Path $migrationRoot 'common'),
-    (Join-Path $migrationRoot 'test')
+    (Join-Path $migrationRoot 'test'),
+    (Join-Path $migrationRoot 'history-release')
 )
 $expectedVersions = @(Get-AndroidTestMigrationVersions -Directories $migrationDirectories)
 

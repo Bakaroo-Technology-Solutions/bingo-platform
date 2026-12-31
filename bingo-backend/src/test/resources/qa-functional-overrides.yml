@@ -15,7 +15,7 @@ spring:
     url: ${BINGO_TEST_MYSQL_URL}
     user: ${BINGO_TEST_MYSQL_USERNAME}
     password: ${BINGO_TEST_MYSQL_PASSWORD}
-    locations: classpath:db/migration/common,classpath:db/migration/test
+    locations: classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release
     schemas: bingo_qa_test
     default-schema: bingo_qa_test
     create-schemas: false

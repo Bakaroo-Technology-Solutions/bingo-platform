@@ -52,6 +52,11 @@ or connecting to MySQL, run
 `.\scripts\Start-BingoBackendLocal.ps1 -ShowEffectiveConfig` from the
 repository root.
 
+DEV defaults to the migration history recorded by the existing local `bingo`
+schema. Databases with the release migration history require the explicitly
+verified location override documented in the
+[Flyway migration guide](src/main/resources/db/migration/README.md).
+
 The backend defaults to `dev`, rejects unsupported or combined profiles, and
 requires explicit `prod` selection. Maven integration tests use `qa` with
 test-only `maven-integration` overrides and the guarded disposable schema.

@@ -18,6 +18,7 @@ $childSource = @'
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'The integration child must run under PowerShell 7.' }
+Microsoft.PowerShell.Core\Import-Module (Join-Path $env:QA_REPO_ROOT 'scripts\qa\AndroidTestBackendPolicy.psm1') -Force
 
 $mockState = @{
     Calls = [System.Collections.Generic.List[string]]::new()
@@ -127,7 +128,7 @@ function mvn {
 
 function Get-ExpectedFlywayRows {
     $versions = [System.Collections.Generic.List[string]]::new()
-    foreach ($location in @('common', 'test')) {
+    foreach ($location in @('common', 'test', 'history-release')) {
         $directory = Join-Path $env:QA_REPO_ROOT "bingo-backend\src\main\resources\db\migration\$location"
         foreach ($file in Get-ChildItem -LiteralPath $directory -File -Recurse -Filter '*.sql') {
             if ($file.Name -match '^V(?<version>\d+(?:[._]\d+)*)__.+\.sql$') {
@@ -135,6 +136,10 @@ function Get-ExpectedFlywayRows {
             }
         }
     }
+    $versions.Sort([System.Comparison[string]] {
+        param($left, $right)
+        Compare-LocalQaFlywayVersions -Left $left -Right $right
+    })
     $rows = [System.Collections.Generic.List[string]]::new()
     for ($index = 0; $index -lt $versions.Count; $index++) {
         $rows.Add("$($versions[$index])`t1`t$($index + 100)`t$($index + 1)`tSQL")

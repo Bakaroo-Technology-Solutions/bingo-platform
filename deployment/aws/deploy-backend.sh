@@ -92,7 +92,7 @@ defaults={
     'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],
     'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'qa' else '-Xms512m -Xmx1g'),
     'SPRING_PROFILES_ACTIVE':'prod',
-    'SPRING_FLYWAY_LOCATIONS':'classpath:db/migration/common,classpath:db/migration/production',
+    'SPRING_FLYWAY_LOCATIONS':'classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-release',
     'BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1',
     'SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600',
     'SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587',
@@ -186,7 +186,7 @@ deployment_environment = sys.argv[2]
 overrides = {
     'SPRING_PROFILES_ACTIVE': 'prod',
     'DEPLOY_ENVIRONMENT': 'prod',
-    'SPRING_FLYWAY_LOCATIONS': 'classpath:db/migration/common,classpath:db/migration/production',
+    'SPRING_FLYWAY_LOCATIONS': 'classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-release',
     'BINGO_DEPLOYMENT_ENVIRONMENT': 'prod' if deployment_environment == 'prod' else 'qa',
     'APP_PLAYER_APK_ENABLED': 'true' if deployment_environment == 'prod' else 'false',
     'APP_PLAYER_APK_STORAGE_DIRECTORY': '/opt/bingo-apk' if deployment_environment == 'prod' else '/opt/bingotest-apk',
@@ -544,7 +544,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     versions = [
         int(match.group(1))
         for name in archive.namelist()
-        if (match := re.fullmatch(r'BOOT-INF/classes/db/migration/(?:common|test|production)/V([0-9]+)__[^/]+\.sql', name))
+        if (match := re.fullmatch(r'BOOT-INF/classes/db/migration/(?:common|test|production|history-release)/V([0-9]+)__[^/]+\.sql', name))
     ]
 
 if not versions:

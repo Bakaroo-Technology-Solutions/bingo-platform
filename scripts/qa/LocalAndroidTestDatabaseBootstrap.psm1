@@ -337,7 +337,7 @@ function Start-AndroidTestMigrationValidation {
             "--spring.flyway.schemas=$($script:TargetSchema)",
             "--spring.flyway.default-schema=$($script:TargetSchema)",
             '--spring.flyway.enabled=true',
-            '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
+            '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release',
             '--spring.flyway.create-schemas=false',
             '--spring.flyway.clean-disabled=true',
             '--spring.flyway.validate-on-migrate=true',

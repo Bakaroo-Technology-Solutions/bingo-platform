@@ -918,7 +918,7 @@ class StaffRbacMigrationIntegrationTest extends MySqlIntegrationTest {
         TestDatabase database = requireIsolatedTestDatabase();
         var configuration = Flyway.configure()
                 .dataSource(database.url(), database.username(), database.password())
-                .locations("classpath:db/migration/common", "classpath:db/migration/test")
+                .locations("classpath:db/migration/common", "classpath:db/migration/test", "classpath:db/migration/history-release")
                 .schemas(DATABASE)
                 .defaultSchema(DATABASE)
                 .cleanDisabled(false)
