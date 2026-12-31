@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "artifact_ids": [],
+  "module": "mobile-qa",
+  "generated_at": "2026-12-30T09:26:49-05:00",
+  "scenario_counts": {
+    "unique_cases": 28,
+    "PASS": 4,
+    "FAIL": 0,
+    "BLOCKED": 24,
+    "NOT_EXECUTED": 0
+  },
+  "scenarios": [
+    {
+      "scenario_id": "MOB-PREFLIGHT-01",
+      "status": "PASS",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-DEVICE-01",
+      "status": "PASS",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-SESSION-01",
+      "status": "PASS",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-LOG-01",
+      "status": "PASS",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-DEST-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "AUTH-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "AUTH-02",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "AUTH-05",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-03",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-04",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-05",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-06",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "GAME-07",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "FIN-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "FIN-03",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "FIN-05",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "L10N-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "RES-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "CONC-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "XAPP-02",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "XAPP-03",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-PROFILE-READ-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-WALLET-READ-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-WITHDRAW-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-CAMPAIGN-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-NOTIFY-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    },
+    {
+      "scenario_id": "MOB-RESILIENCE-01",
+      "status": "BLOCKED",
+      "attempt": "player-qa-preflight-20261230-0919"
+    }
+  ],
+  "evidence_paths": [
+    "mobile-qa/MOBILE_QA_REPORT.md",
+    "mobile-qa/MOBILE_TEST_CASES.csv",
+    "mobile-qa/MOBILE_DEFECTS.md",
+    "mobile-qa/redacted-evidence/player-session-gate-redacted.png",
+    "mobile-qa/redacted-evidence/player-ui-hierarchy.txt",
+    "attempts/player-qa-preflight-20261230-0919/readiness.json",
+    "test-results/qa-runs/QA_PLATFORM_20261230_085314/mobile-qa/raw/player-session-gate.png (protected/ignored; sensitive)",
+    "test-results/qa-runs/QA_PLATFORM_20261230_085314/mobile-qa/raw/player-logcat-after-observation.jsonl (protected/ignored)"
+  ],
+  "blockers": [
+    {
+      "id": "PLAYER-SESSION-001",
+      "status": "BLOCKED",
+      "detail": "The one existing verified local login attempt returned HTTP 409 PLAYER_ALREADY_LOGGED_IN; this specialist did not retry, sign out, invalidate/replace the session, or provision another Player. Current Player UI is unauthenticated and shows session expired."
+    },
+    {
+      "id": "PLAYER-RUNTIME-DEST-001",
+      "status": "BLOCKED",
+      "detail": "Selected emulator reverse list was empty and no app-level API/WebSocket request was observed; actual Player REST/WS destinations remain unverified."
+    },
+    {
+      "id": "FINANCIAL-APPROVAL",
+      "status": "BLOCKED",
+      "detail": "No financial posting, purchase, deposit, adjustment, transfer, reward, settlement, withdrawal, or provider action is authorized in this run."
+    },
+    {
+      "id": "PLAYER-FIXTURE-001",
+      "status": "BLOCKED",
+      "detail": "No approved nonfinancial owned-ticket/live-game fixture; Player purchase UI absent in maintained inventory; withdrawal workflow not identified."
+    },
+    {
+      "id": "PLAYER-NOTIFICATION-001",
+      "status": "BLOCKED",
+      "detail": "External delivery is disabled and no local push/SMS/payment simulator was available."
+    },
+    {
+      "id": "PLAYER-TOOLING-001",
+      "status": "BLOCKED",
+      "detail": "Appium not found on PATH; no standalone UiAutomator2 or Flutter integration_test run was performed."
+    },
+    {
+      "id": "MAVEN-LANE-001",
+      "status": "BLOCKED",
+      "detail": "Separate Maven schema source-version check mismatched; no Maven tests were run and this lane was not used by Player checks."
+    }
+  ],
+  "last_completed_test": "MOB-LOG-01",
+  "next_action": "Resolve PLAYER-SESSION-001 through the session owner without invalidating/replacing the existing server session; obtain a fresh guarded Player runtime route/serial and start a new uniquely identified attempt. Do not retry login in this attempt.",
+  "backend_identity": {
+    "process_id": 27048,
+    "profile": "android-test",
+    "database": "bingo_qa_test",
+    "flyway_version": 172,
+    "modified_by_this_specialist": false
+  },
+  "actual_player_app_requests_observed": 0,
+  "worktree_dirty_at_start": true,
+  "worktree_dirty_summary": "Pre-existing Website files, QA docs/runner changes, and untracked run evidence; no application source or existing QA policy changed by this specialist."
+}

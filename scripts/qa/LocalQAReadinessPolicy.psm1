@@ -15,6 +15,18 @@ function Get-LocalQaLoginGateComponents {
     )
 }
 
+function Get-LocalQaRequestedLoginRoles {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RequestedScope)
+
+    switch ($RequestedScope) {
+        'Admin' { return @('ADMIN') }
+        'Player' { return @('PLAYER') }
+        'FullPlatformAcceptance' { return @('ADMIN', 'PLAYER') }
+        default { return @() }
+    }
+}
+
 function Test-LocalQaComponentsPass {
     [CmdletBinding()]
     param(
@@ -78,6 +90,14 @@ function Get-LocalQaReadiness {
         'Gateway runtime configuration', 'Gateway API connectivity'
     )
     $requirements = [ordered]@{
+        FunctionalInfrastructure = @(
+            'Backend JDK 25', 'Android-test datasource and Flyway scope',
+            'Database listener binding', 'MySQL service identity', $functionalDatabase,
+            'Notification routing', 'QA health and bind policy'
+        )
+        MavenIntegrationTests = @(
+            'Backend JDK 25', 'Maven DB configuration', 'Maven DB isolation'
+        )
         Infrastructure = @(
             'Node.js runtime', 'Backend JDK 25', 'Gateway Java runtime',
             'Flutter Android toolchain', 'Android SDK components',
@@ -315,6 +335,7 @@ function Get-LocalQaPlayerRuntimeSourceFingerprint {
 Export-ModuleMember -Function @(
     'Get-LocalQaFunctionalDatabaseComponent',
     'Get-LocalQaLoginGateComponents',
+    'Get-LocalQaRequestedLoginRoles',
     'Test-LocalQaComponentsPass',
     'Get-LocalQaRequiredStatus',
     'Get-LocalQaReadiness',

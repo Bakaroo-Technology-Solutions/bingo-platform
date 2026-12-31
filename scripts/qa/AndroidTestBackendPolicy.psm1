@@ -79,7 +79,9 @@ function Get-VerifiedAndroidTestBackendIdentity {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$RepositoryRoot,
-        [AllowNull()][string]$EvidencePath
+        [AllowNull()][string]$EvidencePath,
+        [AllowNull()][string]$ExpectedRunId,
+        [switch]$AllowPriorSourceForShutdown
     )
 
     $listeners = @(
@@ -97,6 +99,12 @@ function Get-VerifiedAndroidTestBackendIdentity {
         [System.IO.Path]::GetFileName($process.Path) -cne 'java.exe') {
         throw 'Loopback backend listener is not owned by the expected Java process.'
     }
+    $liveProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerPid" -ErrorAction Stop
+    $ownerResult = Invoke-CimMethod -InputObject $liveProcess -MethodName GetOwnerSid -ErrorAction Stop
+    $currentOwnerSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($ownerResult.ReturnValue -ne 0 -or [string]$ownerResult.Sid -cne $currentOwnerSid) {
+        throw 'Loopback backend process is not owned by the current QA orchestrator Windows account.'
+    }
     $processStartedAt = $process.StartTime.ToUniversalTime()
 
     $evidenceRoot = Join-Path $RepositoryRoot 'docs\qa\evidence\platform-e2e-runs'
@@ -113,7 +121,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
                 $candidate = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
                 if ([int]$candidate.processId -eq $listenerPid -and
                     -not [string]::IsNullOrWhiteSpace([string]$candidate.processStartedAt)) {
-                    $candidateStartedAt = [DateTimeOffset]::Parse([string]$candidate.processStartedAt)
+                    $candidateStartedAt = ConvertTo-AndroidTestEvidenceTimestamp $candidate.processStartedAt
                     if ([Math]::Abs(($candidateStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -le 2) {
                         [pscustomobject]@{ File = $file; Identity = $candidate }
                     }
@@ -133,7 +141,7 @@ function Get-VerifiedAndroidTestBackendIdentity {
         'runId', 'profile', 'database', 'jdbcHost', 'jdbcPort', 'flyway', 'drawScheduler',
         'financialPostingAndSimulation', 'processId', 'processStartedAt', 'backendUrl',
         'emulatorBackendUrl', 'adminOrigin', 'bindAddress', 'sourceCommit', 'artifactPath',
-        'artifactSha256', 'sourceSha256', 'stdoutLogPath', 'stderrLogPath'
+        'artifactSha256', 'sourceSha256', 'stdoutLogPath', 'stderrLogPath', 'javaExecutable'
     )) {
         if ($null -eq $identity.PSObject.Properties[$property]) {
             throw "Run-specific backend identity evidence is missing required field: $property."
@@ -143,6 +151,9 @@ function Get-VerifiedAndroidTestBackendIdentity {
     $expectedRunDirectory = [System.IO.Path]::GetFullPath((Split-Path -Parent $identityFile.FullName))
     $expectedRunRoot = [System.IO.Path]::GetFullPath((Join-Path $evidenceRoot ([string]$identity.runId)))
     if ($identity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        (-not [string]::IsNullOrWhiteSpace($ExpectedRunId) -and $identity.runId -cne $ExpectedRunId) -or
+        ($null -ne $identity.PSObject.Properties['parentRunId'] -and
+            [string]$identity.parentRunId -cne [string]$identity.runId) -or
         -not $expectedRunDirectory.Equals($expectedRunRoot, [StringComparison]::OrdinalIgnoreCase) -or
         $identity.profile -cne 'android-test' -or $identity.database -cne 'bingo_qa_test' -or
         $identity.jdbcHost -cne '127.0.0.1' -or [int]$identity.jdbcPort -ne 3306 -or
@@ -155,21 +166,48 @@ function Get-VerifiedAndroidTestBackendIdentity {
         [int]$identity.processId -ne $listenerPid) {
         throw 'Current backend identity is outside the approved local android-test target.'
     }
+    if ([string]$identity.javaExecutable -cne [string]$process.Path) {
+        throw 'Live backend executable does not match the saved run identity.'
+    }
+    $identityOwner = (Get-Acl -LiteralPath $identityFile.FullName -ErrorAction Stop).Owner
+    $identityOwnerAccount = [System.Security.Principal.NTAccount]::new($identityOwner)
+    $identityOwnerSid = $identityOwnerAccount.Translate(
+        [System.Security.Principal.SecurityIdentifier]
+    ).Value
+    if ($identityOwnerSid -cne $currentOwnerSid -or
+        ($null -ne $identity.PSObject.Properties['ownerSid'] -and
+            [string]$identity.ownerSid -cne $currentOwnerSid)) {
+        throw 'Backend identity evidence is not owned by the current QA orchestrator Windows account.'
+    }
+    if ($null -ne $identity.PSObject.Properties['sourceFingerprint']) {
+        $manifestPath = Join-Path $expectedRunRoot 'run-manifest.json'
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw 'Parent QA run manifest is missing from backend identity evidence.'
+        }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ([string]$manifest.runId -cne [string]$identity.runId -or
+            [string]$manifest.sourceCommit -cne [string]$identity.sourceCommit -or
+            [string]$manifest.sourceFingerprint -cne [string]$identity.sourceFingerprint) {
+            throw 'Backend identity does not match the immutable parent QA source baseline.'
+        }
+    }
 
-    $evidenceStartedAt = [DateTimeOffset]::Parse([string]$identity.processStartedAt)
+    $evidenceStartedAt = ConvertTo-AndroidTestEvidenceTimestamp $identity.processStartedAt
     if ([Math]::Abs(($evidenceStartedAt.UtcDateTime - $processStartedAt).TotalSeconds) -gt 2) {
         throw 'Saved process start time does not match the live backend process.'
     }
 
-    $git = Get-Command git.exe -ErrorAction Stop
-    $currentCommit = & $git.Source -C $RepositoryRoot rev-parse HEAD
-    if ($LASTEXITCODE -ne 0 -or ([string]($currentCommit | Select-Object -First 1)).Trim() -cne [string]$identity.sourceCommit) {
-        throw 'Backend source commit does not match the current checkout.'
-    }
     if ([string]$identity.sourceCommit -notmatch '^[0-9a-fA-F]{40}$' -or
         [string]$identity.artifactSha256 -notmatch '^[0-9a-fA-F]{64}$' -or
         [string]$identity.sourceSha256 -notmatch '^[0-9a-fA-F]{64}$') {
         throw 'Backend source or artifact identity evidence is malformed.'
+    }
+    $git = Get-Command git.exe -ErrorAction Stop
+    $currentCommit = & $git.Source -C $RepositoryRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not identify the checked-out source revision.' }
+    $currentCommit = ([string]($currentCommit | Select-Object -First 1)).Trim()
+    if (-not $AllowPriorSourceForShutdown -and $currentCommit -cne [string]$identity.sourceCommit) {
+        throw 'Backend source commit does not match the current checkout.'
     }
 
     $artifactPath = [System.IO.Path]::GetFullPath([string]$identity.artifactPath)
@@ -184,8 +222,12 @@ function Get-VerifiedAndroidTestBackendIdentity {
     }
 
     $sourceFingerprint = Get-AndroidTestBackendSourceFingerprint -RepositoryRoot $RepositoryRoot
-    if ($sourceFingerprint -cne [string]$identity.sourceSha256) {
+    if (-not $AllowPriorSourceForShutdown -and $sourceFingerprint -cne [string]$identity.sourceSha256) {
         throw 'Backend source fingerprint differs from the current source and QA runtime configuration.'
+    }
+    if ($AllowPriorSourceForShutdown -and
+        ($identity.sourceCommit -ceq $currentCommit -and $sourceFingerprint -cne [string]$identity.sourceSha256)) {
+        throw 'A same-commit backend with a different source fingerprint cannot be stopped as a prior run.'
     }
 
     $resourcesPath = Join-Path $RepositoryRoot 'bingo-backend\src\test\resources'
@@ -245,17 +287,25 @@ function Get-VerifiedAndroidTestBackendIdentity {
     if ($health.status -cne 'UP' -or $health.components.db.status -cne 'UP') {
         throw 'Verified local backend or its database health component is not UP.'
     }
-    $null = Assert-AndroidTestBackendIdentityFreshness `
-        -BackendIdentity $identity `
-        -ListenerProcessId $listenerPid `
-        -ListenerProcessStartedAt ([DateTimeOffset]$processStartedAt) `
-        -CurrentSourceCommit ([string]($currentCommit | Select-Object -First 1)).Trim() `
-        -CurrentSourceFingerprint $sourceFingerprint `
-        -ActualArtifactSha256 $artifactHash `
-        -RuntimeIdentityLine $runtimeLine `
-        -RuntimeGuardsLine $guardsLine `
-        -BackendHealth ([string]$health.status) `
-        -DatabaseHealth ([string]$health.components.db.status)
+    if ($AllowPriorSourceForShutdown) {
+        if ($runtimeLine -notmatch $runtimePattern -or
+            $guardsLine -notmatch 'QA_TEST_RUNTIME_GUARDS backendDrawScheduler=removed signupRewardPosting=disabled depositSimulation=disabled adjustmentSimulation=disabled adminCorsOrigin=http://127\.0\.0\.1:5174' -or
+            $health.status -cne 'UP' -or $health.components.db.status -cne 'UP') {
+            throw 'Prior-run shutdown verification did not match its saved identity, controls, and database health.'
+        }
+    } else {
+        $null = Assert-AndroidTestBackendIdentityFreshness `
+            -BackendIdentity $identity `
+            -ListenerProcessId $listenerPid `
+            -ListenerProcessStartedAt ([DateTimeOffset]$processStartedAt) `
+            -CurrentSourceCommit $currentCommit `
+            -CurrentSourceFingerprint $sourceFingerprint `
+            -ActualArtifactSha256 $artifactHash `
+            -RuntimeIdentityLine $runtimeLine `
+            -RuntimeGuardsLine $guardsLine `
+            -BackendHealth ([string]$health.status) `
+            -DatabaseHealth ([string]$health.components.db.status)
+    }
 
     return [pscustomobject]@{
         Identity = $identity
@@ -268,6 +318,168 @@ function Get-VerifiedAndroidTestBackendIdentity {
         ArtifactSha256 = $artifactHash
         ProcessStartedAt = $processStartedAt.ToString('o')
         ListenerProcessId = $listenerPid
+    }
+}
+
+function Get-AndroidTestBackendLifecycleDecision {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ParentRunId,
+        [Parameter(Mandatory)][bool]$ListenerPresent,
+        [AllowNull()][string]$ExistingRunId,
+        [Parameter(Mandatory)][bool]$ExistingIdentityVerified,
+        [AllowNull()][string]$RestartOwnedRunId
+    )
+
+    if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$') {
+        throw 'A valid parent QA run ID is required for backend lifecycle decisions.'
+    }
+    if (-not $ListenerPresent) {
+        if (-not [string]::IsNullOrWhiteSpace($RestartOwnedRunId)) {
+            throw 'A prior backend cannot be selected for restart when no listener exists.'
+        }
+        return 'START'
+    }
+    if (-not $ExistingIdentityVerified -or
+        [string]::IsNullOrWhiteSpace($ExistingRunId) -or
+        $ExistingRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$') {
+        throw 'An occupied backend port without a verified run identity must not be reused or stopped.'
+    }
+    if ($ExistingRunId -ceq $ParentRunId) {
+        if (-not [string]::IsNullOrWhiteSpace($RestartOwnedRunId)) {
+            throw 'The active parent-run backend must be reused, not restarted as a prior run.'
+        }
+        return 'REUSE'
+    }
+    if ($RestartOwnedRunId -cne $ExistingRunId) {
+        throw 'The verified backend belongs to another run; an exact authorized prior run ID is required to restart it.'
+    }
+    return 'RESTART'
+}
+
+function Assert-AndroidTestBackendParentRunId {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][pscustomobject]$BackendIdentity,
+        [Parameter(Mandatory)][string]$ParentRunId
+    )
+
+    if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        [string]$BackendIdentity.runId -cne $ParentRunId -or
+        ($null -ne $BackendIdentity.PSObject.Properties['parentRunId'] -and
+            [string]$BackendIdentity.parentRunId -cne $ParentRunId)) {
+        throw 'Backend identity does not belong to the requested parent QA run.'
+    }
+    return $true
+}
+
+function Assert-AndroidTestFunctionalParentRunReadiness {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ParentRunId,
+        [Parameter(Mandatory)][pscustomobject]$RunManifest,
+        [Parameter(Mandatory)][pscustomobject]$ReadinessReport,
+        [Parameter(Mandatory)][string]$CurrentSourceCommit,
+        [Parameter(Mandatory)][string]$CurrentSourceFingerprint,
+        [int]$MaximumAgeMinutes = 30
+    )
+
+    if ($MaximumAgeMinutes -lt 1 -or $MaximumAgeMinutes -gt 120) {
+        throw 'Parent QA readiness freshness window is outside the permitted range.'
+    }
+    if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        [string]$RunManifest.runId -cne $ParentRunId -or
+        [string]$RunManifest.sourceCommit -cne $CurrentSourceCommit -or
+        [string]$RunManifest.sourceFingerprint -cne $CurrentSourceFingerprint -or
+        [string]$ReadinessReport.runId -cne $ParentRunId -or
+        [string]$ReadinessReport.parentRunId -cne $ParentRunId -or
+        [string]$ReadinessReport.sourceCommit -cne $CurrentSourceCommit -or
+        [string]$ReadinessReport.sourceFingerprint -cne $CurrentSourceFingerprint) {
+        throw 'Functional readiness evidence does not match the current parent QA run and source baseline.'
+    }
+
+    $functional = $ReadinessReport.componentReadiness.FunctionalInfrastructure
+    if ($null -eq $functional -or [string]$functional.Status -cne 'READY' -or
+        @($functional.Unresolved).Count -ne 0) {
+        throw 'Parent QA FunctionalInfrastructure readiness is not READY.'
+    }
+    $generatedAt = ConvertTo-AndroidTestEvidenceTimestamp $ReadinessReport.generatedAt
+    $age = [DateTimeOffset]::UtcNow - $generatedAt.ToUniversalTime()
+    if ($age -lt [TimeSpan]::Zero -or $age -gt [TimeSpan]::FromMinutes($MaximumAgeMinutes)) {
+        throw 'Parent QA FunctionalInfrastructure readiness evidence is stale.'
+    }
+    return $true
+}
+
+function Get-AndroidTestQaSourceFingerprint {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepositoryRoot)
+
+    $git = Get-Command git.exe -ErrorAction Stop
+    $commitOutput = & $git.Source -C $RepositoryRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not identify the checked-out source revision.' }
+    $commit = ([string]($commitOutput | Select-Object -First 1)).Trim()
+    if ($commit -notmatch '^[0-9a-fA-F]{40}$') { throw 'The checked-out source revision is malformed.' }
+
+    $changed = @(
+        & $git.Source -C $RepositoryRoot diff --name-only --no-renames HEAD -- . `
+            ':(exclude)docs/qa/evidence/**' ':(exclude)test-results/**'
+    )
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect tracked source changes for the QA baseline.' }
+    $untracked = @(
+        & $git.Source -C $RepositoryRoot ls-files --others --exclude-standard
+    )
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect untracked source files for the QA baseline.' }
+
+    $paths = @(
+        @($changed) + @($untracked) |
+            Where-Object {
+                -not [string]::IsNullOrWhiteSpace([string]$_) -and
+                [string]$_ -notmatch '^(?:docs/qa/evidence|test-results)/'
+            } |
+            Sort-Object -Unique
+    )
+    $entries = [System.Collections.Generic.List[string]]::new()
+    $entries.Add($commit.ToLowerInvariant())
+    foreach ($relativePath in $paths) {
+        $localPath = Join-Path $RepositoryRoot ([string]$relativePath -replace '/', '\')
+        if (Test-Path -LiteralPath $localPath -PathType Leaf) {
+            $hash = (Get-FileHash -LiteralPath $localPath -Algorithm SHA256).Hash
+            $entries.Add("$relativePath`n$hash")
+        } elseif (-not (Test-Path -LiteralPath $localPath)) {
+            $entries.Add("$relativePath`nDELETED")
+        } else {
+            throw "A changed source path is not a file: $relativePath"
+        }
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fingerprint = ConvertTo-UpperHexString -Bytes $sha.ComputeHash(
+            [Text.Encoding]::UTF8.GetBytes([string]::Join("`n", $entries))
+        )
+    } finally {
+        $sha.Dispose()
+    }
+    return [pscustomobject]@{
+        SourceCommit = $commit
+        Fingerprint = $fingerprint
+    }
+}
+
+function Open-AndroidTestBackendLifecycleLock {
+    [CmdletBinding()]
+    param()
+
+    $lockPath = Join-Path $env:TEMP 'bingo-platform-android-test-backend.lock'
+    try {
+        return [System.IO.File]::Open(
+            $lockPath,
+            [System.IO.FileMode]::OpenOrCreate,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+    } catch {
+        throw 'Another QA orchestrator owns the Android-test backend lifecycle lock.'
     }
 }
 
@@ -375,6 +587,137 @@ function Assert-AndroidTestDatasource {
     return [pscustomobject]@{ Host = '127.0.0.1'; Port = 3306; Schema = 'bingo_qa_test' }
 }
 
+function Get-LocalQaFlywayHistorySql {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][ValidateSet('Functional', 'Maven')][string]$Lane)
+
+    $columns = "COALESCE(version,''), success, COALESCE(checksum,''), installed_rank, type"
+    if ($Lane -eq 'Maven') { $columns += ', script' }
+    return "SELECT $columns FROM flyway_schema_history ORDER BY installed_rank"
+}
+
+function Compare-LocalQaFlywayVersions {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Left,
+        [Parameter(Mandatory)][string]$Right
+    )
+
+    foreach ($version in @($Left, $Right)) {
+        if ($version -notmatch '^\d+(?:\.\d+)*$') {
+            throw "Invalid Flyway version: $version"
+        }
+    }
+    $leftParts = @($Left.Split('.') | ForEach-Object { [long]$_ })
+    $rightParts = @($Right.Split('.') | ForEach-Object { [long]$_ })
+    $partCount = [Math]::Max($leftParts.Count, $rightParts.Count)
+    for ($index = 0; $index -lt $partCount; $index++) {
+        $leftPart = if ($index -lt $leftParts.Count) { $leftParts[$index] } else { 0 }
+        $rightPart = if ($index -lt $rightParts.Count) { $rightParts[$index] } else { 0 }
+        if ($leftPart -lt $rightPart) { return -1 }
+        if ($leftPart -gt $rightPart) { return 1 }
+    }
+    return 0
+}
+
+function Get-LocalQaFlywayVersionMaximum {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string[]]$Versions)
+
+    if ($Versions.Count -eq 0) { throw 'No Flyway versions were provided.' }
+    $maximum = $null
+    foreach ($version in $Versions) {
+        if ($null -eq $maximum -or
+            (Compare-LocalQaFlywayVersions -Left $version -Right $maximum) -gt 0) {
+            $maximum = $version
+        }
+    }
+    return $maximum
+}
+
+function Assert-LocalQaFlywayHistory {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+        [Parameter(Mandatory)][ValidateSet('Functional', 'Maven')][string]$Lane,
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$SourceVersions,
+        [Parameter(Mandatory)][string]$ExpectedVersion
+    )
+
+    $fieldCount = if ($Lane -eq 'Maven') { 6 } else { 5 }
+    if ($Rows.Count -eq 0 -or $SourceVersions.Count -eq 0) {
+        throw 'Flyway history or repository migration versions are empty.'
+    }
+    foreach ($sourceVersion in $SourceVersions) {
+        if ($sourceVersion -notmatch '^\d+(?:\.\d+)*$') {
+            throw 'Repository migration source contains a malformed version.'
+        }
+    }
+    if ($ExpectedVersion -notmatch '^\d+(?:\.\d+)*$') {
+        throw 'Expected Flyway version is malformed.'
+    }
+
+    $records = [System.Collections.Generic.List[object]]::new()
+    $lastRank = 0
+    foreach ($row in $Rows) {
+        if ($null -eq $row) { throw 'Flyway history contains a null migration record.' }
+        $fields = ([string]$row).Split([char]9, [StringSplitOptions]::None)
+        $rank = 0
+        if ($fields.Count -ne $fieldCount -or $fields[1] -cne '1' -or
+            $fields[3] -notmatch '^\d+$' -or
+            -not [int]::TryParse($fields[3], [ref]$rank) -or $rank -le $lastRank -or
+            [string]::IsNullOrWhiteSpace($fields[4])) {
+            throw 'Flyway history contains a failed, malformed, or unordered migration record.'
+        }
+        if ($fields[4] -ceq 'SQL' -and [string]::IsNullOrWhiteSpace($fields[2])) {
+            throw 'Flyway SQL migration history is missing its checksum.'
+        }
+        $lastRank = $rank
+        $records.Add([pscustomobject]@{ Fields = $fields })
+    }
+
+    $source = @($SourceVersions | Sort-Object -Unique)
+    $appliedVersions = [System.Collections.Generic.List[string]]::new()
+    $baselineVersion = '0'
+    foreach ($record in $records) {
+        $fields = $record.Fields
+        if ([string]::IsNullOrWhiteSpace($fields[0])) { continue }
+        if ($fields[0] -notmatch '^\d+(?:\.\d+)*$') {
+            throw 'Flyway history contains a malformed migration version.'
+        }
+        $appliedVersions.Add($fields[0])
+        if ($fields[4] -ceq 'BASELINE') {
+            if ((Compare-LocalQaFlywayVersions -Left $fields[0] -Right $baselineVersion) -gt 0) {
+                $baselineVersion = $fields[0]
+            }
+        } elseif ($fields[0] -notin $source) {
+            throw 'Flyway history contains a migration version absent from source.'
+        }
+    }
+
+    if ($appliedVersions.Count -eq 0 -or
+        (Compare-LocalQaFlywayVersions `
+            -Left $appliedVersions[$appliedVersions.Count - 1] -Right $ExpectedVersion) -ne 0) {
+        throw 'Flyway history schema version does not match the expected source version.'
+    }
+    $pendingVersions = @(
+        $source | Where-Object {
+            (Compare-LocalQaFlywayVersions -Left $_ -Right $baselineVersion) -gt 0 -and
+            [string]$_ -notin $appliedVersions
+        }
+    )
+    if ($pendingVersions.Count -gt 0) {
+        throw 'Flyway source migrations are pending.'
+    }
+
+    return [pscustomobject]@{
+        AppliedVersions = $appliedVersions.ToArray()
+        BaselineVersion = $baselineVersion
+        CurrentVersion = $appliedVersions[$appliedVersions.Count - 1]
+        RecordCount = $records.Count
+    }
+}
+
 function Assert-AndroidTestLocalMysqlServiceIdentity {
     [CmdletBinding()]
     param(
@@ -470,6 +813,34 @@ function Assert-AndroidTestMysqlIdentity {
     }
 }
 
+function ConvertTo-AndroidTestGrantSchemaIdentifier {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Schema)
+
+    if ($Schema -notmatch '^(?:bingo_qa_test|bingo_qa_maven_test|bingo_qa_v22_v40_[0-9a-f]{32}|bingo_qa_maven_v26_v40_[0-9a-f]{32})$') {
+        throw 'Database grant target is not an approved local QA schema.'
+    }
+    # With partial_revokes=OFF, underscores are grant-pattern wildcards.
+    return '`' + $Schema.Replace('_', '\_') + '`'
+}
+
+function Get-AndroidTestGrantAccountPattern {
+    param(
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)][string]$HostName
+    )
+
+    if ($Username -notmatch '^[A-Za-z0-9_]+$' -or
+        $HostName -notmatch '^(?:localhost|127\.0\.0\.1)$') {
+        throw 'Database grant identity is not an approved local QA account.'
+    }
+    $user = [regex]::Escape($Username)
+    $host = [regex]::Escape($HostName)
+    $quotedUser = "(?:'$user'|``$user``)"
+    $quotedHost = "(?:'$host'|``$host``)"
+    return $quotedUser + '@' + $quotedHost
+}
+
 function Assert-AndroidTestReadonlyGrants {
     [CmdletBinding()]
     param(
@@ -488,23 +859,29 @@ function Assert-AndroidTestReadonlyGrants {
         throw 'Read-only database account has an active role; role-based privileges are not accepted.'
     }
 
-    $quotedUser = "(?:'$([regex]::Escape($Username))'|$([regex]::Escape($Username)))"
-    $quotedHost = "(?:'$([regex]::Escape($AuthenticatedHost))'|$([regex]::Escape($AuthenticatedHost)))"
-    $usagePattern = '^GRANT USAGE ON \*\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
-    $selectPattern = '^GRANT SELECT ON ' + [regex]::Escape($Schema) + '\.\* TO ' + $quotedUser + '@' + $quotedHost + '$'
+    $accountPattern = Get-AndroidTestGrantAccountPattern -Username $Username -HostName $AuthenticatedHost
+    $schemaIdentifier = [regex]::Escape((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $Schema))
+    $usagePattern = '(?i)^GRANT USAGE ON \*\.\* TO ' + $accountPattern + '$'
+    $selectPattern = '(?i)^GRANT SELECT ON ' + $schemaIdentifier + '\.\* TO ' + $accountPattern + '$'
     $hasScopedSelect = $false
+    $hasUsage = $false
 
     foreach ($grant in $Grants) {
-        $normalized = ([string]$grant).Replace('`', '').Trim().ToUpperInvariant()
-        if ($normalized -match $usagePattern) { continue }
+        $normalized = ([string]$grant).Trim()
+        if ($normalized -match $usagePattern) {
+            if ($hasUsage) { throw 'Read-only database account has duplicate global USAGE grants.' }
+            $hasUsage = $true
+            continue
+        }
         if ($normalized -match $selectPattern) {
+            if ($hasScopedSelect) { throw 'Read-only database account has duplicate schema SELECT grants.' }
             $hasScopedSelect = $true
             continue
         }
-        throw 'Read-only database account has a global, cross-schema, writable, grant-option, or role privilege.'
+        throw 'Read-only database account has an unescaped wildcard, global, cross-schema, writable, grant-option, or role privilege.'
     }
-    if (-not $hasScopedSelect) {
-        throw 'Read-only database account lacks a schema-scoped SELECT grant.'
+    if (-not $hasUsage -or -not $hasScopedSelect) {
+        throw 'Read-only database account lacks its exact USAGE and escaped schema-scoped SELECT grants.'
     }
 
     return [pscustomobject]@{
@@ -513,6 +890,23 @@ function Assert-AndroidTestReadonlyGrants {
         CurrentRole = 'NONE'
         HasSchemaSelect = $true
     }
+}
+
+function ConvertTo-AndroidTestEvidenceTimestamp {
+    param([Parameter(Mandatory)][object]$Value)
+
+    if ($Value -is [DateTimeOffset]) { return $Value }
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            throw 'Backend identity timestamp has no timezone information.'
+        }
+        return [DateTimeOffset]::new($Value)
+    }
+    return [DateTimeOffset]::Parse(
+        [string]$Value,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    )
 }
 
 function Assert-AndroidTestBackendIdentityFreshness {
@@ -531,7 +925,7 @@ function Assert-AndroidTestBackendIdentityFreshness {
     )
 
     foreach ($property in @(
-        'runId', 'processId', 'processStartedAt', 'sourceCommit', 'sourceSha256',
+        'runId', 'parentRunId', 'processId', 'processStartedAt', 'sourceCommit', 'sourceSha256',
         'artifactSha256', 'stdoutLogPath', 'stderrLogPath', 'flyway'
     )) {
         if ($null -eq $BackendIdentity.PSObject.Properties[$property]) {
@@ -539,13 +933,14 @@ function Assert-AndroidTestBackendIdentityFreshness {
         }
     }
     if ($BackendIdentity.runId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+        [string]$BackendIdentity.parentRunId -cne [string]$BackendIdentity.runId -or
         [int]$BackendIdentity.processId -ne $ListenerProcessId -or
         [string]::IsNullOrWhiteSpace([string]$BackendIdentity.stdoutLogPath) -or
         [string]::IsNullOrWhiteSpace([string]$BackendIdentity.stderrLogPath) -or
         [string]$BackendIdentity.stdoutLogPath -ceq [string]$BackendIdentity.stderrLogPath) {
         throw 'Backend identity evidence does not belong to the current run and listener.'
     }
-    $evidenceStart = [DateTimeOffset]::Parse([string]$BackendIdentity.processStartedAt)
+    $evidenceStart = ConvertTo-AndroidTestEvidenceTimestamp $BackendIdentity.processStartedAt
     if ([Math]::Abs(($evidenceStart.UtcDateTime - $ListenerProcessStartedAt.UtcDateTime).TotalSeconds) -gt 2) {
         throw 'Saved process start time does not match the live backend listener.'
     }
@@ -682,4 +1077,4 @@ function Assert-AndroidTestBackendRuntimeIdentity {
     }
 }
 
-Export-ModuleMember -Function ConvertTo-UpperHexString, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity
+Export-ModuleMember -Function ConvertTo-UpperHexString, ConvertTo-AndroidTestEvidenceTimestamp, ConvertTo-AndroidTestGrantSchemaIdentifier, Get-AndroidTestGrantAccountPattern, Get-QAScenarioStatusesFromOutput, Get-AndroidTestBackendSourceFingerprint, Get-AndroidTestQaSourceFingerprint, Get-AndroidTestBackendLifecycleDecision, Assert-AndroidTestBackendParentRunId, Assert-AndroidTestFunctionalParentRunReadiness, Open-AndroidTestBackendLifecycleLock, Get-AndroidTestTcpListenerPids, Test-AndroidTestProcessCommandLine, Get-VerifiedAndroidTestBackendIdentity, Assert-AndroidTestDatasource, Get-LocalQaFlywayHistorySql, Compare-LocalQaFlywayVersions, Get-LocalQaFlywayVersionMaximum, Assert-LocalQaFlywayHistory, Assert-AndroidTestLocalMysqlServiceIdentity, Assert-AndroidTestMysqlIdentity, Assert-AndroidTestReadonlyGrants, Assert-AndroidTestBackendIdentityFreshness, Assert-AndroidTestE2EEnvironment, Assert-AndroidTestBackendRuntimeIdentity

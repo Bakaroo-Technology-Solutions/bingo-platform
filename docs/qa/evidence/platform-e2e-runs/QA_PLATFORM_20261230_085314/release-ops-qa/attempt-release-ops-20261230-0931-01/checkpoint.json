@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "attempt_id": "release-ops-20261230-0931-01",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "artifact_ids": [],
+  "module": "release-operations-qa",
+  "generated_at": "2026-12-30T09:31:24.592-05:00",
+  "phase": "bounded-read-only-review-complete",
+  "scenarios": [
+    {
+      "scenario_id": "ROP-CANDIDATE-IDENTITY",
+      "status": "PASS",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-CLEAN-IMMUTABLE-CANDIDATE",
+      "status": "FAIL",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-EXACT-COMMIT-CI",
+      "status": "PASS",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-SIGNED-ARTIFACT-PROVENANCE",
+      "status": "BLOCKED",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-PROMOTION-RULESET",
+      "status": "FAIL",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-PROD-ENVIRONMENT-PROTECTION",
+      "status": "FAIL",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-EFFECTIVE-PRODUCTION-CONFIG",
+      "status": "BLOCKED",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-PHYSICAL-DEVICE-ACCEPTANCE",
+      "status": "BLOCKED",
+      "attempt": "release-ops-20261230-0931-01"
+    },
+    {
+      "scenario_id": "ROP-RECOVERY-RTO-RPO",
+      "status": "BLOCKED",
+      "attempt": "release-ops-20261230-0931-01"
+    }
+  ],
+  "evidence_paths": [
+    "release-ops-qa/attempt-release-ops-20261230-0931-01/RELEASE_OPERATIONS_QA_REPORT.md",
+    "release-ops-qa/attempt-release-ops-20261230-0931-01/checkpoint.json",
+    "run-manifest.json",
+    "checkpoint.json",
+    "mobile-qa/MOBILE_QA_REPORT.md",
+    "mobile-qa/checkpoint.json",
+    "attempts/gateway-local-preflight-20261230-0929/readiness.json",
+    "docs/qa/platform-release-readiness-2026-12-26.md",
+    "docs/qa/payment-gateway-physical-device-checklist-2026-12-26.md",
+    "deployment/README.md",
+    "GitHub Actions runs 52760020439, 52760020562, 52760019993, 52760019969",
+    "GitHub repository ruleset 27194852 and prod/test Environment metadata"
+  ],
+  "blockers": [
+    {
+      "id": "ROP-CANDIDATE-DIRTY",
+      "status": "FAIL",
+      "detail": "Requested commit is checked out on functional-review, but the current worktree has modified and untracked paths; no immutable candidate is established."
+    },
+    {
+      "id": "ROP-PROMOTION-CONTROLS",
+      "status": "FAIL",
+      "detail": "Active ruleset lacks required independent approvals, stale-review dismissal, latest-push approval, and component status checks."
+    },
+    {
+      "id": "ROP-PROD-ENVIRONMENT",
+      "status": "FAIL",
+      "detail": "prod Environment has no protection rules or deployment branch restriction."
+    },
+    {
+      "id": "ROP-ARTIFACT-PROVENANCE",
+      "status": "BLOCKED",
+      "detail": "No exact signed production artifact and binary hash tied to this source commit was evidenced."
+    },
+    {
+      "id": "ROP-DEVICE-ACCEPTANCE",
+      "status": "BLOCKED",
+      "detail": "Current evidence is emulator-only; authorized company-device checklist remains NOT RUN."
+    },
+    {
+      "id": "ROP-RECOVERY-EVIDENCE",
+      "status": "BLOCKED",
+      "detail": "Representative data-bearing restore, approved/measured RTO/RPO, and incident recovery drill are not evidenced."
+    },
+    {
+      "id": "ROP-PRODUCTION-CONFIG",
+      "status": "BLOCKED",
+      "detail": "Live values were not accessed; database-policy variable names are absent from visible repository and Environment metadata, and organization variable metadata was inaccessible."
+    }
+  ],
+  "last_completed_test": "ROP-EXACT-COMMIT-CI-AND-SETTINGS-REVIEW",
+  "next_action": "Carry forward NO-GO. Require owner-approved candidate, branch/Environment controls, exact signed artifact provenance, effective configuration verification, physical-device acceptance, recovery evidence, and resolution of prior release blockers before promotion."
+}

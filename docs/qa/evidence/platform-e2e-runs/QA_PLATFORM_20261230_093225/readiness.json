@@ -1,0 +1,723 @@
+{
+  "generatedAt": "2026-12-30T14:34:05.1940521+00:00",
+  "runId": "QA_PLATFORM_20261230_093225",
+  "parentRunId": "QA_PLATFORM_20261230_093225",
+  "attemptId": "initial",
+  "requestedScope": "FullPlatformAcceptance",
+  "requestedScopeStatus": "FAIL",
+  "sourceCommit": "5aff9836d25baf86acba3db2dd2f2dfa7f50aec5",
+  "sourceFingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "backendSourceFingerprint": "2E509856E4E03B8864D435C871D9A045B7B91BE073FC69846B457EB63F5A933C",
+  "gatewaySourceFingerprint": "E36B56174CB7B3529FCD77F699FA0D3C21880F32CCF24387CF77FE8525A0E4E5",
+  "remediationReportPath": "D:\\GitHub\\bingo-platform\\docs\\qa\\evidence\\platform-e2e-runs\\QA_PLATFORM_20261230_093225\\remediation-report.md",
+  "deviceAllocation": {
+    "playerSerial": "emulator-5554",
+    "gatewaySerial": "emulator-5556"
+  },
+  "componentReadiness": {
+    "FunctionalInfrastructure": {
+      "Status": "READY",
+      "RequiredComponents": [
+        "Backend JDK 25",
+        "Android-test datasource and Flyway scope",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Notification routing",
+        "QA health and bind policy"
+      ],
+      "Unresolved": []
+    },
+    "MavenIntegrationTests": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Backend JDK 25",
+        "Maven DB configuration",
+        "Maven DB isolation"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Maven DB isolation",
+          "Status": "FAIL",
+          "Detail": "Flyway history schema version does not match the expected source version."
+        }
+      ]
+    },
+    "Infrastructure": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Node.js runtime",
+        "Backend JDK 25",
+        "Gateway Java runtime",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Maven DB isolation",
+        "QA health and bind policy"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Maven DB isolation",
+          "Status": "FAIL",
+          "Detail": "Flyway history schema version does not match the expected source version."
+        }
+      ]
+    },
+    "Backend": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Notification routing",
+        "QA health and bind policy"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        }
+      ]
+    },
+    "Admin": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Admin",
+        "Admin local login"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Admin",
+          "Status": "BLOCKED",
+          "Detail": "No local listener on port 5174."
+        },
+        {
+          "Component": "Admin local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        }
+      ]
+    },
+    "Website": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Website"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Website",
+          "Status": "BLOCKED",
+          "Detail": "No local listener on port 4321."
+        }
+      ]
+    },
+    "Player": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Player emulator readiness",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Local client configuration",
+        "Player ADB reverse policy",
+        "Player local build",
+        "Player runtime destination",
+        "Player local login"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Player runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+        },
+        {
+          "Component": "Player local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        }
+      ]
+    },
+    "Gateway": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Gateway emulator readiness",
+        "Gateway Java runtime",
+        "Local client configuration",
+        "Gateway localDebug build",
+        "Gateway runtime configuration",
+        "Gateway API connectivity"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Gateway runtime configuration",
+          "Status": "BLOCKED",
+          "Detail": "No run-specific Mobile MCP or instrumentation evidence was supplied."
+        },
+        {
+          "Component": "Gateway API connectivity",
+          "Status": "BLOCKED",
+          "Detail": "A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent."
+        }
+      ]
+    },
+    "FinancialScenarios": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        }
+      ]
+    },
+    "FinancialPostingScenarios": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Financial posting approval"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Financial posting approval",
+          "Status": "BLOCKED",
+          "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+        }
+      ]
+    },
+    "ExternalProviderScenarios": {
+      "Status": "BLOCKED",
+      "RequiredComponents": [
+        "Backend runtime",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Local candidate SMS simulation",
+        "External provider simulator"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Local candidate SMS simulation",
+          "Status": "BLOCKED",
+          "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+        },
+        {
+          "Component": "External provider simulator",
+          "Status": "BLOCKED",
+          "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+        }
+      ]
+    },
+    "FullPlatformAcceptance": {
+      "Status": "FAIL",
+      "RequiredComponents": [
+        "Node.js runtime",
+        "Backend JDK 25",
+        "Gateway Java runtime",
+        "Flutter Android toolchain",
+        "Android SDK components",
+        "Database listener binding",
+        "MySQL service identity",
+        "Functional QA DB isolation",
+        "Maven DB isolation",
+        "Backend runtime",
+        "Notification routing",
+        "QA health and bind policy",
+        "Admin",
+        "Admin local login",
+        "Website",
+        "Android emulator allocation",
+        "Player emulator readiness",
+        "Gateway emulator readiness",
+        "Player ADB reverse policy",
+        "Player local build",
+        "Player runtime destination",
+        "Player local login",
+        "Gateway localDebug build",
+        "Gateway runtime configuration",
+        "Gateway API connectivity",
+        "Financial posting approval",
+        "Local candidate SMS simulation",
+        "External provider simulator"
+      ],
+      "Unresolved": [
+        {
+          "Component": "Maven DB isolation",
+          "Status": "FAIL",
+          "Detail": "Flyway history schema version does not match the expected source version."
+        },
+        {
+          "Component": "Backend runtime",
+          "Status": "BLOCKED",
+          "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+        },
+        {
+          "Component": "Admin",
+          "Status": "BLOCKED",
+          "Detail": "No local listener on port 5174."
+        },
+        {
+          "Component": "Admin local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        },
+        {
+          "Component": "Website",
+          "Status": "BLOCKED",
+          "Detail": "No local listener on port 4321."
+        },
+        {
+          "Component": "Player runtime destination",
+          "Status": "BLOCKED",
+          "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+        },
+        {
+          "Component": "Player local login",
+          "Status": "BLOCKED",
+          "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+        },
+        {
+          "Component": "Gateway runtime configuration",
+          "Status": "BLOCKED",
+          "Detail": "No run-specific Mobile MCP or instrumentation evidence was supplied."
+        },
+        {
+          "Component": "Gateway API connectivity",
+          "Status": "BLOCKED",
+          "Detail": "A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent."
+        },
+        {
+          "Component": "Financial posting approval",
+          "Status": "BLOCKED",
+          "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+        },
+        {
+          "Component": "Local candidate SMS simulation",
+          "Status": "BLOCKED",
+          "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+        },
+        {
+          "Component": "External provider simulator",
+          "Status": "BLOCKED",
+          "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+        }
+      ]
+    }
+  },
+  "results": [
+    {
+      "Component": "Protected QA credential loading",
+      "Status": "PASS",
+      "Detail": "DPAPI-protected verifier credentials were loaded into this preflight process under the current Windows user."
+    },
+    {
+      "Component": "Local client configuration",
+      "Status": "PASS",
+      "Detail": "Admin, Player API/WebSocket, approved tunnel, and Gateway localDebug origins match the local-only policy."
+    },
+    {
+      "Component": "Player ADB reverse policy",
+      "Status": "PASS",
+      "Detail": "Player uses explicit-device tcp:8080 reverse mapping to host loopback and removes only a tunnel created by the runner."
+    },
+    {
+      "Component": "QA health and bind policy",
+      "Status": "PASS",
+      "Detail": "Health component status is exposed only in the QA profile with details hidden; the guarded launcher binds to IPv4 loopback."
+    },
+    {
+      "Component": "Node.js runtime",
+      "Status": "PASS",
+      "Detail": "Node.js 22.23.4 matches .node-version via the selected local toolchain; executable path verified and omitted from evidence."
+    },
+    {
+      "Component": "Backend JDK 25",
+      "Status": "PASS",
+      "Detail": "JDK 25 is installed; the guarded launcher selects it for Maven and the backend process without changing global Java settings."
+    },
+    {
+      "Component": "Gateway Java runtime",
+      "Status": "PASS",
+      "Detail": "Payment Gateway Gradle runtime is JDK 25; JDK 17 and validated JDK 25 are supported, with Java/Kotlin bytecode targets remaining 17."
+    },
+    {
+      "Component": "Flutter Android toolchain",
+      "Status": "PASS",
+      "Detail": "Flutter doctor verifies Android SDK 36.0.0 and a compatible process-selected JDK 25."
+    },
+    {
+      "Component": "Android SDK components",
+      "Status": "PASS",
+      "Detail": "ADB, emulator, Android API 36 platform, and Build Tools 36.0.0 are installed."
+    },
+    {
+      "Component": "Notification routing",
+      "Status": "PASS",
+      "Detail": "Android-test mail is loopback-only and external/push delivery is disabled by test profile and guarded launcher."
+    },
+    {
+      "Component": "Android-test datasource and Flyway scope",
+      "Status": "PASS",
+      "Detail": "The android-test profile requires explicit QA datasource credentials and pins Flyway to bingo_qa_test without schema creation or cleanup."
+    },
+    {
+      "Component": "Database listener binding",
+      "Status": "PASS",
+      "Detail": "MySQL port 3306 is bound only to loopback."
+    },
+    {
+      "Component": "MySQL service identity",
+      "Status": "PASS",
+      "Detail": "Port 3306 is owned by or a direct child of the running MySQL80 mysqld service; its active defaults file is present."
+    },
+    {
+      "Component": "Functional QA DB configuration",
+      "Status": "PASS",
+      "Detail": "Configured target matches local 127.0.0.1:3306/bingo_qa_test; credentials were not displayed."
+    },
+    {
+      "Component": "Functional QA DB isolation",
+      "Status": "PASS",
+      "Detail": "Authenticated local read-only identity, exact-schema SELECT-only grants, no active roles, full successful Flyway history, applied source migrations, and schema version verified. Flyway read-only validate() matched source checksums and schema V172."
+    },
+    {
+      "Component": "Maven DB configuration",
+      "Status": "PASS",
+      "Detail": "Configured target matches the guarded local bingo_qa_maven_test lane; no integration tests were run."
+    },
+    {
+      "Component": "Maven DB isolation",
+      "Status": "FAIL",
+      "Detail": "Flyway history schema version does not match the expected source version."
+    },
+    {
+      "Component": "Test account configuration",
+      "Status": "PASS",
+      "Detail": "Ignored local Admin and Player credential files contain the required keys; values were not displayed."
+    },
+    {
+      "Component": "Admin",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 5174."
+    },
+    {
+      "Component": "Website",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 4321."
+    },
+    {
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Test account availability",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend, database, notification, and bind safeguards were not all established."
+    },
+    {
+      "Component": "Player emulator readiness",
+      "Status": "PASS",
+      "Detail": "Player emulator emulator-5554 is independently responsive."
+    },
+    {
+      "Component": "Gateway emulator readiness",
+      "Status": "PASS",
+      "Detail": "Gateway emulator emulator-5556 is independently responsive and not showing the development application."
+    },
+    {
+      "Component": "Android emulator allocation",
+      "Status": "PASS",
+      "Detail": "Independent responsive emulators selected (Player=emulator-5554; Gateway=emulator-5556); installation state was checked separately."
+    },
+    {
+      "Component": "Player local build",
+      "Status": "PASS",
+      "Detail": "Expected debuggable Player package is present on a responsive explicit emulator; package identity does not prove its backend destination."
+    },
+    {
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Component": "Gateway localDebug build",
+      "Status": "PASS",
+      "Detail": "Expected local-debug package is installed on the selected responsive emulator."
+    },
+    {
+      "Component": "Gateway runtime configuration",
+      "Status": "BLOCKED",
+      "Detail": "No run-specific Mobile MCP or instrumentation evidence was supplied."
+    },
+    {
+      "Component": "Gateway API connectivity",
+      "Status": "BLOCKED",
+      "Detail": "A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent."
+    },
+    {
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    }
+  ],
+  "unresolvedPrerequisites": [
+    {
+      "Scope": "MavenIntegrationTests",
+      "Component": "Maven DB isolation",
+      "Status": "FAIL",
+      "Detail": "Flyway history schema version does not match the expected source version."
+    },
+    {
+      "Scope": "Infrastructure",
+      "Component": "Maven DB isolation",
+      "Status": "FAIL",
+      "Detail": "Flyway history schema version does not match the expected source version."
+    },
+    {
+      "Scope": "Backend",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Admin",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 5174."
+    },
+    {
+      "Scope": "Admin",
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "Website",
+      "Component": "Website",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 4321."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Scope": "Player",
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Gateway runtime configuration",
+      "Status": "BLOCKED",
+      "Detail": "No run-specific Mobile MCP or instrumentation evidence was supplied."
+    },
+    {
+      "Scope": "Gateway",
+      "Component": "Gateway API connectivity",
+      "Status": "BLOCKED",
+      "Detail": "A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent."
+    },
+    {
+      "Scope": "FinancialScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "FinancialPostingScenarios",
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Scope": "ExternalProviderScenarios",
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Maven DB isolation",
+      "Status": "FAIL",
+      "Detail": "Flyway history schema version does not match the expected source version."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Backend runtime",
+      "Status": "BLOCKED",
+      "Detail": "Current listener lacks a complete run-specific local identity, process, artifact, source, log, or database-health proof."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Admin",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 5174."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Admin local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Website",
+      "Status": "BLOCKED",
+      "Detail": "No local listener on port 4321."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Player runtime destination",
+      "Status": "BLOCKED",
+      "Detail": "Current guarded backend identity is unavailable; no prior Player evidence can prove the destination."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Player local login",
+      "Status": "BLOCKED",
+      "Detail": "Login was not attempted because backend runtime, loopback database isolation, notification, and bind safeguards were not all established."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Gateway runtime configuration",
+      "Status": "BLOCKED",
+      "Detail": "No run-specific Mobile MCP or instrumentation evidence was supplied."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Gateway API connectivity",
+      "Status": "BLOCKED",
+      "Detail": "A current guarded backend identity and a separate responsive localDebug Gateway emulator are required before the API probe is sent."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Financial posting approval",
+      "Status": "BLOCKED",
+      "Detail": "Persistent QA has no separate financial posting approval; financial posting, settlement, and wallet credit remain disabled."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "Local candidate SMS simulation",
+      "Status": "BLOCKED",
+      "Detail": "No approved run-specific emulator SMS injection or local candidate-ingestion simulator is configured."
+    },
+    {
+      "Scope": "FullPlatformAcceptance",
+      "Component": "External provider simulator",
+      "Status": "BLOCKED",
+      "Detail": "No authorized local provider settlement simulator is configured; do not contact an external payment provider."
+    }
+  ],
+  "approvalsRequired": [
+    "Explicit financial approval is required before settlement proof, financial posting, or wallet credit."
+  ]
+}

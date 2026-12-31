@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [Parameter(Mandatory)][Alias('RunId')][string]$ParentRunId,
+    [string]$AttemptId = ('admin-scheduling-' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -11,15 +14,20 @@ if ($identity.Name -match 'CodexSandboxOffline') {
 if ([string]::IsNullOrWhiteSpace($env:BINGO_E2E_ADMIN_EMAIL) -or [string]::IsNullOrWhiteSpace($env:BINGO_E2E_ADMIN_PASSWORD)) {
     throw 'Set the approved local Admin E2E credentials in this PowerShell process. Values will not be printed or written to files.'
 }
+if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
+    $AttemptId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') {
+    throw 'The Admin attempt requires a valid parent run ID and attempt ID.'
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Import-Module (Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1') -Force
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $adminRoot = Join-Path $repoRoot 'bingo-admin'
 $envFile = Join-Path $backendRoot '.env.test'
-$evidenceDir = Join-Path $repoRoot 'docs\qa\evidence\module-06a5'
-$tempLogDir = Join-Path $env:TEMP 'bingo-platform-module-06a5'
-$backendVerification = Get-VerifiedAndroidTestBackendIdentity -RepositoryRoot $repoRoot
+$evidenceDir = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\admin-qa"
+$tempLogDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\admin-qa\$AttemptId"
+$backendVerification = Get-VerifiedAndroidTestBackendIdentity `
+    -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
 $backendStatus = $backendVerification.Identity
 if ($backendStatus.profile -ne 'android-test' -or $backendStatus.database -ne 'bingo_qa_test' -or
     $backendStatus.backendUrl -ne 'http://127.0.0.1:8080' -or $backendStatus.drawScheduler -ne 'disabled' -or
@@ -50,18 +58,26 @@ $mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
 $mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
 if ([string]::IsNullOrWhiteSpace($mysqlUrl) -or [string]::IsNullOrWhiteSpace($mysqlUser) -or
     [string]::IsNullOrWhiteSpace($mysqlPassword)) {
-    throw 'Set the dedicated process-scoped read-only QA database identity before running this scenario.'
+    Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $null = Import-LocalQaReadOnlyCredentials
+    $mysqlUrl = [string]$env:BINGO_QA_READONLY_MYSQL_URL
+    $mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
+    $mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
 }
 $null = Assert-AndroidTestDatasource -JdbcUrl $mysqlUrl
 if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'Read-only QA database username has an unsupported format.' }
 $mysql = (Get-Command mysql.exe -ErrorAction Stop).Source
 $runId = 'QA_M06A5_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
-$manifestPath = Join-Path $evidenceDir "$runId.json"
-$beforePath = Join-Path $evidenceDir "$runId-database-before.json"
-$afterPath = Join-Path $evidenceDir "$runId-database-after.json"
-$playwrightLog = Join-Path $evidenceDir "$runId-playwright.log"
-$viteLogDir = Join-Path $tempLogDir $runId
+$manifestPath = Join-Path $evidenceDir "$AttemptId.json"
+$beforePath = Join-Path $tempLogDir "$runId-database-before.json"
+$afterPath = Join-Path $tempLogDir "$runId-database-after.json"
+$playwrightLog = Join-Path $tempLogDir "$runId-playwright.log"
+$viteLogDir = $tempLogDir
 $null = New-Item -ItemType Directory -Path $evidenceDir -Force
+$null = New-Item -ItemType Directory -Path $tempLogDir -Force
+if (Test-Path -LiteralPath $manifestPath) {
+    throw 'Refusing to overwrite an existing Admin attempt manifest.'
+}
 $null = New-Item -ItemType Directory -Path $viteLogDir -Force
 
 function Invoke-QaMysql([string]$Sql) {
@@ -143,6 +159,7 @@ $env:VITE_API_BASE_URL = $backendStatus.backendUrl
 $env:BINGO_E2E_BACKEND_URL = $backendStatus.backendUrl
 $env:BINGO_E2E_ADMIN_URL = 'http://127.0.0.1:5174'
 $env:BINGO_E2E_RUN_ID = $runId
+$env:BINGO_E2E_PARENT_RUN_ID = $ParentRunId
 $env:BINGO_E2E_MANIFEST_PATH = $manifestPath
 
 # Do not pass Admin credentials to the Vite server process.
@@ -178,6 +195,7 @@ try {
     } finally { Pop-Location }
 } finally {
     Remove-Item Env:\BINGO_E2E_ADMIN_EMAIL, Env:\BINGO_E2E_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:\BINGO_E2E_PARENT_RUN_ID -ErrorAction SilentlyContinue
     if ($viteProcess -and -not $viteProcess.HasExited) { Stop-Process -Id $viteProcess.Id -Force }
 }
 
@@ -185,6 +203,8 @@ $after = Get-QaSnapshot
 $after | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $afterPath -Encoding utf8
 $reconciliation = [ordered]@{
     runId = $runId
+    parentRunId = $ParentRunId
+    attemptId = $AttemptId
     playwrightExitCode = $playwrightExit
     databaseBefore = $beforePath
     databaseAfter = $afterPath

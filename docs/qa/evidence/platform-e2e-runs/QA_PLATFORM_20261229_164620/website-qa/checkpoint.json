@@ -1,0 +1,30 @@
+{
+  "run_id": "QA_PLATFORM_20261229_164620",
+  "source_commit": "d9fc5318642002ed0878201092d74da6d8e30621",
+  "source_fingerprint": "9142FF8F7CB034A9285B721E7777C5669658042DEAFBE409F7903CEA0D9C78E0",
+  "artifact_ids": [],
+  "scenario_id": "WEBSITE-SMOKE-LOCAL",
+  "status": "BLOCKED",
+  "attempt": 1,
+  "module": "Website",
+  "evidence_paths": [
+    "test-results/qa-runs/QA_PLATFORM_20261229_164620/website-home-desktop-1280.png",
+    "test-results/qa-runs/QA_PLATFORM_20261229_164620/website-home-desktop-verified.png",
+    "test-results/qa-runs/QA_PLATFORM_20261229_164620/website-home-mobile.png",
+    "test-results/qa-runs/QA_PLATFORM_20261229_164620/website-network-routes.txt",
+    "test-results/qa-runs/QA_PLATFORM_20261229_164620/website-console-routes.txt",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261229_164620/readiness.json",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261229_164620/website-qa/WEBSITE_QA_REPORT.md",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261229_164620/website-qa/WEBSITE_TEST_CASES.csv",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261229_164620/website-qa/WEBSITE_CONTENT_AND_LINK_REVIEW.md",
+    "docs/qa/evidence/platform-e2e-runs/QA_PLATFORM_20261229_164620/website-qa/WEBSITE_DEFECTS.md"
+  ],
+  "blockers": [
+    "Account deletion instructions refer to email support while verified support details are unavailable.",
+    "Home/download invitation copy conflicts with Android and iOS Coming soon states.",
+    "Privacy/terms and public/store metadata lack verified owner approval; production release remains NO-GO.",
+    "External links, downloads, and store destinations were not verified under the local-only authorization."
+  ],
+  "last_completed_test": "WEB-LOCAL-005",
+  "next_action": "Obtain Product/Legal/Operations approval and verified support/store metadata; resolve content defects, then retest before public release."
+}

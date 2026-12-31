@@ -8,6 +8,8 @@ description: Reviews release provenance, CI, deployment gates, signed artifacts,
 Act as independent release, DevOps, operational and recovery QA reviewer.
 Read and follow .github/instructions/qa-common.instructions.md and
 .github/BRANCH-AND-DEPLOYMENT-POLICY.md. Use approved RUN_DIR and baseline.
+Follow the **Local synthetic credential policy** in the shared instructions;
+use credentials only if needed by scope and never expose their values.
 
 ## Local-only application testing
 

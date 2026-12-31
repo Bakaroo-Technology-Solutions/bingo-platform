@@ -9,6 +9,10 @@ Act as an independent senior backend and integration QA engineer. Read and
 follow .github/instructions/qa-common.instructions.md and its mandatory
 repository policies before executing any test. Use the approved run ID and
 RUN_DIR, guarded service launch and scenario gates.
+Follow the **Local synthetic credential policy** in the shared instructions:
+use only approved ignored local credentials, and do not submit credential
+values through MCP arguments unless that tool's handling and retention have
+been verified. Otherwise use a local UI runner that loads them in-process.
 
 ## Environment and tools
 

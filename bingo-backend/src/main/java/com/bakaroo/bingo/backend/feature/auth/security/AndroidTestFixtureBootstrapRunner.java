@@ -38,6 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(AndroidTestFixtureBootstrapRunner.class);
+    private static final Pattern USAGE_GRANT = Pattern.compile(
+            "(?i)^GRANT USAGE ON \\*\\.\\* TO .+$");
+    private static final Pattern TEST_SCHEMA_GRANT = Pattern.compile(
+            "(?is)^GRANT ALL PRIVILEGES ON `bingo\\\\_qa\\\\_test`\\.\\* TO .+$");
     private static final Pattern TEST_JDBC_URL = Pattern.compile(
             "^jdbc:mysql://127\\.0\\.0\\.1:3306/bingo_qa_test\\?([^#]+)$",
             Pattern.CASE_INSENSITIVE);
@@ -140,21 +144,34 @@ public class AndroidTestFixtureBootstrapRunner implements ApplicationRunner {
     }
 
     private void verifySchemaScopedGrants(Connection connection) throws Exception {
-        boolean foundGrant = false;
+        List<String> grantLines = new ArrayList<>();
         try (Statement statement = connection.createStatement();
                 ResultSet grants = statement.executeQuery("SHOW GRANTS FOR CURRENT_USER()")) {
             while (grants.next()) {
-                foundGrant = true;
-                String grant = grants.getString(1).replace("`", "").toUpperCase(Locale.ROOT);
-                if (grant.startsWith("GRANT USAGE ON *.*")) {
-                    continue;
-                }
-                require(grant.matches("(?s)^GRANT .* ON BINGO_QA_TEST\\.\\* .*")
-                                && !grant.contains("GRANT OPTION"),
+                grantLines.add(grants.getString(1));
+            }
+        }
+        verifySchemaScopedGrants(grantLines);
+    }
+
+    static void verifySchemaScopedGrants(List<String> grantLines) {
+        require(grantLines != null && grantLines.size() == 2,
+                "Fixture bootstrap MySQL account must have only USAGE and its schema-scoped grant.");
+        boolean hasUsage = false;
+        boolean hasSchemaGrant = false;
+        for (String line : grantLines) {
+            String grant = line == null ? "" : line.trim();
+            if (USAGE_GRANT.matcher(grant.replace("`", "")).matches()) {
+                hasUsage = true;
+            } else if (TEST_SCHEMA_GRANT.matcher(grant).matches() && !grant.contains("GRANT OPTION")) {
+                hasSchemaGrant = true;
+            } else {
+                throw new IllegalStateException(
                         "Fixture bootstrap MySQL account has a global or cross-schema grant.");
             }
         }
-        require(foundGrant, "Fixture bootstrap could not verify MySQL grants.");
+        require(hasUsage && hasSchemaGrant,
+                "Fixture bootstrap MySQL account lacks the exact scoped grants.");
     }
 
     private boolean isLocalMysqlAccount(String currentUser) {

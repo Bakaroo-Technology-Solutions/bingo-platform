@@ -20,6 +20,16 @@ SHARED = ".github/instructions/qa-common.instructions.md"
 GUIDE = "docs/qa/QA_AGENTS_README.md"
 LOCAL_PREFLIGHT = "scripts/qa/Test-LocalQAEnvironment.ps1"
 LOCAL_AGENT_MARKER = "Local-only application testing"
+CREDENTIAL_POLICY_MARKER = "Local synthetic credential policy"
+CREDENTIAL_POLICY_REQUIREMENTS = (
+    "ongoing use of dedicated synthetic local QA application credentials",
+    "Git-ignored local files",
+    "tool/server's handling and retention",
+    "Tool arguments are visible in interaction records",
+    "do not pass credentials through MCP",
+    "reads the ignored file in-process",
+    "database verification credentials remain protected using DPAPI",
+)
 BLOCKED_APPLICATION_HOSTS = (
     "admin.test.bingo.bakaroo.com",
     "test.bingo.bakaroo.com",
@@ -111,6 +121,8 @@ def main():
             check(len(body.splitlines()) >= 35, f"{path}: incomplete agent body")
             check(LOCAL_AGENT_MARKER in body,
                   f"{path}: missing local-only application policy")
+            check(CREDENTIAL_POLICY_MARKER in body,
+                  f"{path}: missing shared synthetic credential policy")
             check("Test-LocalQAEnvironment.ps1" in body,
                   f"{path}: missing local QA preflight reference")
             check(re.search(r"fall\s+back", body, re.IGNORECASE) is not None,
@@ -129,9 +141,13 @@ def main():
                                   "untrusted evidence", "separately provisioned",
                                   "Local-only application policy",
                                   "http://127.0.0.1:5174", "http://127.0.0.1:8080",
-                                  "http://localhost:4321", "http://10.0.2.2:8080",
+                                  "http://127.0.0.1:4321", "http://10.0.2.2:8080",
                                   "android-test", "localDebug", "fall back"]:
             check(marker in shared, f"shared instructions: missing {marker}")
+        normalized_shared = " ".join(shared.split())
+        for marker in (CREDENTIAL_POLICY_MARKER,) + CREDENTIAL_POLICY_REQUIREMENTS:
+            check(marker in normalized_shared,
+                  f"shared instructions: missing credential policy requirement {marker}")
         for host in BLOCKED_APPLICATION_HOSTS:
             check(host in shared, f"shared instructions: missing prohibited host {host}")
     except Exception as exc:
@@ -140,13 +156,26 @@ def main():
     check(SHARED in general, "repository-wide instructions: missing shared QA reference")
     check("QA application testing is local-only" in general,
           "repository-wide instructions: missing local-only QA policy")
+    check(CREDENTIAL_POLICY_MARKER in general,
+          "repository-wide instructions: missing synthetic credential policy reference")
+    check("without repeated approval for routine authentication" in general,
+          "repository-wide instructions: missing ongoing local-auth authorization")
     guide = read(GUIDE)
     for marker in ("Sequential execution", "Delegated execution", "@playwright/mcp",
                    "@mobilenext/mobile-mcp", "checkpoint.json", "--require-repo",
                    "Local-only application architecture", "Local startup sequence",
                    "Emulator allocation and troubleshooting", "Test-LocalQAEnvironment.ps1",
-                   "com.bakaroo.bingogateway.local", "bingo_qa_test"):
+                   "com.bakaroo.bingogateway.local", "bingo_qa_test",
+                   CREDENTIAL_POLICY_MARKER, "arguments are visible in interaction records",
+                   "http://127.0.0.1:4321"):
         check(marker in guide, f"guide: missing {marker}")
+    runbook = read("docs/qa/platform-e2e-runbook.md")
+    for marker in (CREDENTIAL_POLICY_MARKER, "No renewed approval is needed",
+                   "MCP arguments are visible in interaction records",
+                   "http://127.0.0.1:5174", "http://127.0.0.1:8080",
+                   "http://127.0.0.1:4321", "http://10.0.2.2:8080",
+                   "DPAPI-protected database verification"):
+        check(marker in runbook, f"runbook: missing credential policy requirement {marker}")
     for host in BLOCKED_APPLICATION_HOSTS:
         check(host in guide, f"guide: missing prohibited host {host}")
     for name in AGENTS.values():
@@ -174,7 +203,7 @@ def main():
         for message in errors:
             print("FAIL:", message, file=sys.stderr)
         return 1
-    print("PASS: 11 QA agents, local-only policy, repository instructions, QA guide"
+    print("PASS: 11 QA agents, local-only and synthetic credential policies, repository instructions, QA guide"
           + (", and repository references." if args.require_repo else "."))
     print("Structural checks only; local MCP connectivity and actual QA are not validated.")
     return 0

@@ -1,0 +1,3 @@
+# Redacted Gateway emulator evidence
+
+Mobile MCP captured `emulator-5556` (Galaxy_A17) after the fresh local preflight. The screenshot content area is black; it contains no credentials, token, account identifier, or payment data. The Mobile MCP accessibility hierarchy reported: environment Local; backend host `10.0.2.2`; registration NOT PROVISIONED; SMS permission Not granted; provider configuration Unavailable; receiving assignment Needs Admin; last heartbeat Never; event/queue counters zero. Screenshot SHA is intentionally not displayed here. Raw screenshot and the preflight-consumable runtime JSON remain in ignored `test-results/qa-runs/QA_PLATFORM_20261230_085314/`.

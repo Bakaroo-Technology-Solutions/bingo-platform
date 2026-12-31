@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^bingo_qa_v22_v40_[0-9a-f]{32}$')][string]$Database,
+    [Parameter(Mandatory)][ValidatePattern('^(?:bingo_qa_v22_v40|bingo_qa_maven_v26_v40)_[0-9a-f]{32}$')][string]$Database,
     [Parameter(Mandatory)][string]$ConnectionDefaultsFile,
     [Parameter(Mandatory)][string]$EvidenceDirectory
 )
@@ -103,13 +103,22 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Could not verify clone account grants.' }
     $allowedPrivileges = @('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'ALTER', 'INDEX', 'REFERENCES', 'TRIGGER')
     $grantedPrivileges = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $accountPattern = Get-AndroidTestGrantAccountPattern -Username $config['user'] -HostName '127.0.0.1'
+    $schemaPattern = [regex]::Escape((ConvertTo-AndroidTestGrantSchemaIdentifier -Schema $Database))
+    $usagePattern = '(?i)^GRANT USAGE ON \*\.\* TO ' + $accountPattern + '$'
+    $schemaGrantPattern = '(?i)^GRANT (?<privileges>[A-Z ,]+) ON ' + $schemaPattern +
+        '\.\* TO ' + $accountPattern + '$'
+    $hasUsage = $false
     foreach ($grant in $grants) {
-        $normalized = ([string]$grant).Replace('`', '').ToUpperInvariant()
-        if ($normalized -match '^GRANT USAGE ON \*\.\*') { continue }
-        $grantPattern = '^GRANT (?<privileges>[A-Z ,]+) ON ' + [regex]::Escape($Database.ToUpperInvariant()) + '\.\* TO '
-        $grantMatch = [regex]::Match($normalized, $grantPattern)
-        if (-not $grantMatch.Success -or $normalized -match 'GRANT OPTION') {
-            throw 'Clone database user has a global, cross-schema, or grant-option privilege.'
+        $normalized = ([string]$grant).Trim()
+        if ($normalized -match $usagePattern) {
+            if ($hasUsage) { throw 'Clone database user has duplicate global USAGE grants.' }
+            $hasUsage = $true
+            continue
+        }
+        $grantMatch = [regex]::Match($normalized, $schemaGrantPattern)
+        if (-not $grantMatch.Success) {
+            throw 'Clone database user has an unescaped wildcard, global, cross-schema, role, or grant-option privilege.'
         }
         foreach ($privilege in ($grantMatch.Groups['privileges'].Value -split ',\s*')) {
             if ($privilege -notin $allowedPrivileges) {
@@ -118,7 +127,7 @@ try {
             $null = $grantedPrivileges.Add($privilege)
         }
     }
-    if (@($allowedPrivileges | Where-Object { -not $grantedPrivileges.Contains($_) }).Count -gt 0) {
+    if (-not $hasUsage -or @($allowedPrivileges | Where-Object { -not $grantedPrivileges.Contains($_) }).Count -gt 0) {
         throw 'Clone database user is missing required schema-scoped privileges.'
     }
 

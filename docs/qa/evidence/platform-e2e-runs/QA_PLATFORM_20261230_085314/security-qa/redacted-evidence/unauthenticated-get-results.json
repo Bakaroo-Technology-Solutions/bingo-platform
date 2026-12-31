@@ -1,0 +1,62 @@
+{
+  "run_id": "QA_PLATFORM_20261230_085314",
+  "attempt": "SEC-AUTHZ-20261230_0936-01",
+  "source_commit": "5aff9836d25baf86acba3db2dd2fdfa7f50aec5",
+  "source_fingerprint": "0954919803CD3A029043FA1B110AC5C4BE2E3BC25F84AFE1D07EE3F3D7F586D7",
+  "target": "http://127.0.0.1:8080",
+  "profile": "android-test",
+  "database": "bingo_qa_test",
+  "generated_at": "2026-12-30T09:36:00-05:00",
+  "request_constraints": {
+    "method": "GET",
+    "authentication": "none",
+    "proxy": "disabled",
+    "redirect_following": "disabled",
+    "mutations": "none"
+  },
+  "results": [
+    {
+      "case_id": "SQA-RUN-01",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "response_code": "UNAUTHORIZED",
+      "redirect": false,
+      "result": "PASS"
+    },
+    {
+      "case_id": "SQA-RUN-02",
+      "path": "/api/v1/admin/dashboard/metrics",
+      "status_code": 401,
+      "response_code": "UNAUTHORIZED",
+      "redirect": false,
+      "result": "PASS"
+    },
+    {
+      "case_id": "SQA-RUN-03",
+      "path": "/api/v1/admin/players?page=0&size=1",
+      "status_code": 401,
+      "response_code": "UNAUTHORIZED",
+      "redirect": false,
+      "result": "PASS"
+    },
+    {
+      "case_id": "SQA-RUN-04",
+      "path": "/api/v1/admin/finance/ledger/trial-balance",
+      "status_code": 401,
+      "response_code": "UNAUTHORIZED",
+      "redirect": false,
+      "result": "PASS"
+    },
+    {
+      "case_id": "SQA-RUN-05",
+      "path": "/api/v1/admin/payment-gateway/devices",
+      "status_code": 401,
+      "response_code": "UNAUTHORIZED",
+      "redirect": false,
+      "result": "PASS"
+    }
+  ],
+  "sensitive_response_body": "not retained",
+  "application_logs": "not inspected",
+  "database_mutations": "none"
+}

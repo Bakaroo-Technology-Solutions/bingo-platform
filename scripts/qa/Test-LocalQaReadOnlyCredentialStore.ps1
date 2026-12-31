@@ -64,6 +64,39 @@ try {
             throw 'Protected credentials were not imported into the current PowerShell process.'
         }
     }
+
+    $suspendedEnvironment = Suspend-LocalQaReadOnlyCredentialEnvironment
+    if (@($environmentNames | Where-Object {
+        -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_, 'Process'))
+    }).Count -ne 0) {
+        throw 'Read-only verifier credentials were not removed from a child-process environment.'
+    }
+    $modulePath = Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1'
+    $escapedModulePath = $modulePath.Replace("'", "''")
+    $childCommand = @"
+`$ErrorActionPreference = 'Stop'
+`$names = @('$($environmentNames -join "','")')
+if (@(`$names | Where-Object { -not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable(`$_, 'Process')) }).Count -ne 0) {
+    throw 'Parent read-only verifier credentials leaked into the fresh process.'
+}
+Import-Module '$escapedModulePath' -Force
+`$null = Import-LocalQaReadOnlyCredentials
+if (@(`$names | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable(`$_, 'Process')) }).Count -ne 0) {
+    throw 'Fresh process did not load protected verifier credentials.'
+}
+Write-Output 'FRESH_PROCESS_CREDENTIAL_LOAD_PASS'
+"@
+    Restore-LocalQaReadOnlyCredentialEnvironment -SavedEnvironment $suspendedEnvironment
+    foreach ($name in $environmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    $powershell = Get-Command powershell.exe -ErrorAction Stop
+    $childOutput = @(& $powershell.Source -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $childCommand 2>&1)
+    if ($LASTEXITCODE -ne 0 -or
+        ($childOutput -join "`n") -notmatch 'FRESH_PROCESS_CREDENTIAL_LOAD_PASS' -or
+        ($childOutput -join "`n").Contains($syntheticPassword)) {
+        throw 'Fresh PowerShell process failed protected credential loading or exposed a verifier value.'
+    }
     Write-Host 'PASS: current-user DPAPI protection, no plaintext persistence, duplicate protection, and process-scoped import.'
 } finally {
     foreach ($name in $environmentNames) {
