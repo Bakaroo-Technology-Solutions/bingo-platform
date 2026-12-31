@@ -19,6 +19,21 @@ class ProductionExposurePolicyTest {
         assertThat(environment.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
         assertThat(environment.getProperty("management.endpoint.health.show-components")).isEqualTo("never");
         assertThat(environment.getProperty("management.endpoint.health.show-details")).isEqualTo("never");
+        assertThat(environment.getProperty("app.dev.seed-enabled")).isNull();
+        assertThat(environment.getProperty("app.qa.synthetic-financial-tests-enabled")).isNull();
+    }
+
+    @Test
+    void qaOwnsSyntheticFinancialTestOptInRatherThanSharedOrProductionConfiguration() throws Exception {
+        var qa = new StandardEnvironment();
+        new YamlPropertySourceLoader().load("application-qa", new ClassPathResource("application-qa.yml"))
+                .forEach(qa.getPropertySources()::addFirst);
+        assertThat(qa.getProperty("app.qa.synthetic-financial-tests-enabled", Boolean.class)).isFalse();
+
+        var shared = new StandardEnvironment();
+        new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
+                .forEach(shared.getPropertySources()::addFirst);
+        assertThat(shared.getProperty("app.qa.synthetic-financial-tests-enabled")).isNull();
     }
 
     @Test

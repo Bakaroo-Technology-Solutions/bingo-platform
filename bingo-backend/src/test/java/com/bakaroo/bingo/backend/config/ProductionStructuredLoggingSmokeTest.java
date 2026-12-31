@@ -38,7 +38,7 @@ class ProductionStructuredLoggingSmokeTest {
         productionProperties.forEach(environment.getPropertySources()::addFirst);
         assertThat(environment.getProperty("logging.structured.format.console")).isEqualTo("logstash");
         assertThat(environment.getProperty("logging.structured.json.add.service")).isEqualTo("bingo-backend");
-        assertThat(environment.getProperty("logging.structured.json.add.environment")).isEqualTo("production");
+        assertThat(environment.getProperty("logging.structured.json.add.environment")).isEqualTo("prod");
         context.putObject(Environment.class.getName(), environment);
 
         Logger logger = (Logger) LoggerFactory.getLogger(ProductionStructuredLoggingSmokeTest.class);
@@ -68,7 +68,7 @@ class ProductionStructuredLoggingSmokeTest {
                     .filter(event -> "Synthetic business request completed".equals(event.path("message").asText()))
                     .findFirst().orElseThrow();
             assertThat(success.path("service").asText()).isEqualTo("bingo-backend");
-            assertThat(success.path("environment").asText()).isEqualTo("production");
+            assertThat(success.path("environment").asText()).isEqualTo("prod");
             assertThat(success.path("level").asText()).isEqualTo("INFO");
             assertThat(success.path("correlationId").asText()).isEqualTo("smoke-correlation-42");
             assertThat(success.path("operation").asText()).isEqualTo("http_request");

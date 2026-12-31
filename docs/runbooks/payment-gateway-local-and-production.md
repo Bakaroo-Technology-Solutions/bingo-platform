@@ -10,7 +10,7 @@ The gateway is a private Android Telebirr SMS evidence collector. It is not a pa
 
 - Backend/Admin: Java 25+, Maven 3.9+, Node in the range required by `.node-version` (the local deployment script requires Node 22.13 or newer, but below 23), npm 10+, Python 3, and MySQL.
 - Gateway Android build: Java 17, Android SDK Platform 36, Build Tools 36.0.0, and the Android SDK command-line tools or Android Studio.
-- An Android emulator for local app enrollment. The gateway's local flavor uses the emulator-only host alias `10.0.2.2`.
+- An Android emulator for local app enrollment. The gateway's dev and QA debug builds use the emulator-only host alias `10.0.2.2` by default.
 - The existing local `bingo-backend/.env` with valid database credentials and a local JWT secret. Keep this file private and do not source it as shell code; Spring reads it as properties.
 
 The local deploy script connects to **MySQL `localhost:3307`, schema `bingotest`**. It overrides any datasource URL in `.env`; the schema must already exist. Do not point the backend integration-test runner at this schema.
@@ -31,7 +31,7 @@ Confirm the backend is ready:
 curl --fail --silent --show-error http://localhost:8080/actuator/health
 ```
 
-Expected status is `UP`. Open Admin at <http://localhost:3000> and sign in with an authorized local staff account.
+Expected status is `UP`. Open Admin at <http://localhost:5173> and sign in with an authorized local staff account.
 
 ### Build and install the Android gateway
 
@@ -41,36 +41,40 @@ From the repository root, use the installer script:
 ./paymentGatewayLocalInstall.sh
 ```
 
-By default, it runs the local flavor's unit tests and lint, builds `localDebug`, and installs and launches the APK on every booted Android emulator. To target one emulator:
+By default, it runs the dev flavor's unit tests and lint, builds `devDebug`, and installs and launches the APK on every booted Android emulator. To target one emulator:
 
 ```bash
 ./paymentGatewayLocalInstall.sh --device emulator-5554
 ```
 
-To build and install the QA flavor against the hosted test backend:
+For functional QA, use the guarded backend and run-bound preflight described in
+the [QA runbook](../qa/platform-e2e-runbook.md). Build the local QA APK with:
 
 ```bash
-./paymentGatewayLocalInstall.sh --environment test
+cd bingo-payment-gateway && ./gradlew -PgatewayQaBackendUrl=http://10.0.2.2:8080 :app:assembleQaDebug
 ```
 
-You can choose one Android emulator or physical Android device with `--device SERIAL`, for example `./paymentGatewayLocalInstall.sh --environment test --device R5CX156MDTR`. Local flavor only supports emulators because `http://10.0.2.2:8080` routes from an emulator to the backend on the Mac. The test flavor targets `https://api.test.bingo.bakaroo.com` and supports physical Android devices. This script builds and installs Android APKs only. The gateway app is not started by `deploy-local.sh`.
+The development installer accepts an explicit emulator serial. It does not
+install QA builds: use the guarded QA workflow and verify the backend, build,
+and emulator identity before installation. `http://10.0.2.2:8080` is available
+only from an emulator. The gateway app is not started by `deploy-local.sh`.
 
 ### Enroll and verify the emulator
 
 1. In local Admin, open **Payment Gateways → Devices → Register device**.
 2. Select an active Telebirr receiving account that is enabled for gateway assignment. Enter a device name and generate an enrollment invitation. The invitation is single-use and expires after a short period; use it promptly.
-3. Open the gateway app, confirm its environment is **Local**, then enter the device name and invitation.
+3. Open the gateway app, confirm its environment is **Development**, then enter the device name and invitation.
 4. Confirm Admin shows the enrolled device and a recent heartbeat.
 5. Assign the correct receiving SIM subscription in Admin. Use single-SIM authorization only after confirming the device actually has one SIM. Set the provider sender identifier only from an approved, sanitized Telebirr template.
 
-If enrollment or heartbeat fails, first confirm `curl http://localhost:8080/actuator/health` reports `UP`, the emulator is online, the invitation has not expired, and the emulator is running the `local` flavor. Do not clear app data to work around a credential/environment mismatch; queued events and device credentials are intentionally preserved.
+If enrollment or heartbeat fails, first confirm `curl http://localhost:8080/actuator/health` reports `UP`, the emulator is online, the invitation has not expired, and the emulator is running the `dev` flavor. Do not clear app data to work around a credential/environment mismatch; queued events and device credentials are intentionally preserved.
 
 ## What can be tested locally
 
 ### Safe local checks
 
-- Android parser and API behavior: `:app:testLocalDebugUnitTest`.
-- Android static checks: `:app:lintLocalDebug`.
+- Android parser and API behavior: `:app:testDevDebugUnitTest`.
+- Android static checks: `:app:lintDevDebug`.
 - Android install, enrollment, and heartbeat: use the local emulator steps above.
 - Backend migration/startup, Admin screens, device enrollment, and health: use `deployment/deploy-local.sh` and the `bingotest` schema.
 

@@ -23,7 +23,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -36,7 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = "app.security.authentication.account-attempt-limit=20")
 @AutoConfigureMockMvc
-@ActiveProfiles("test")
 class AdminTemporaryPasswordIntegrationTest extends MySqlIntegrationTest {
 
     private static final String TEMPORARY_PASSWORD = "Temporary-Admin-42!";

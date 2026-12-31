@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { loginAdmin, navigateTo, qaBaseUrls } from './support/qaHelpers';
+import { loginAdmin, navigateTo, qaBaseUrls, qaEvidenceDir } from './support/qaHelpers';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const evidenceDir = path.resolve(process.cwd(), '../docs/qa/evidence');
+const evidenceDir = qaEvidenceDir();
 
 const adminRoutes = [
   '/dashboard', '/admin-users', '/rooms', '/sessions', '/players', '/claims',

@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${DEPLOY_ENVIRONMENT:?Explicitly set DEPLOY_ENVIRONMENT to qa or prod}"
+case "$DEPLOY_ENVIRONMENT" in
+  qa|prod) ;;
+  *) echo 'DEPLOY_ENVIRONMENT must be qa or prod.' >&2; exit 64 ;;
+esac
+if [[ "$DEPLOY_ENVIRONMENT" == qa ]]; then
+  echo 'Hosted test backend deployment is disabled until it uses an isolated qa profile; no deployment was attempted.' >&2
+  exit 64
+fi
 DEPLOY_REUSE_REMOTE_ENV="${DEPLOY_REUSE_REMOTE_ENV:-false}"
 case "$DEPLOY_REUSE_REMOTE_ENV" in
   true|false) ;;
@@ -14,11 +23,10 @@ fi
 [[ -f "$SSH_KEY" ]] || { echo 'SSH key not found' >&2; exit 1; }
 source "$ROOT/deployment/lib/pinned-ssh-host.sh"
 configure_pinned_ssh_host "$SERVER" "${DEPLOY_SSH_KNOWN_HOSTS_FILE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/bingo-known_hosts}"
-DEPLOY_ENVIRONMENT="${DEPLOY_ENVIRONMENT:-prod}"
 case "$DEPLOY_ENVIRONMENT" in
-  test) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
+  qa) expected_database=bingotest; expected_port=8091; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
   prod) expected_database=bingo; expected_port=8081; expected_ssl_mode=VERIFY_IDENTITY; allow_public_key_retrieval=false ;;
-  *) echo 'DEPLOY_ENVIRONMENT must be test or prod.' >&2; exit 64 ;;
+  *) echo 'DEPLOY_ENVIRONMENT must be qa or prod.' >&2; exit 64 ;;
 esac
 if [[ "$DEPLOY_REUSE_REMOTE_ENV" == true ]]; then
   MYSQL_SSL_MODE="${MYSQL_SSL_MODE:-$expected_ssl_mode}"
@@ -75,8 +83,34 @@ if fcm_enabled:
         if not os.environ.get('GOOGLE_APPLICATION_CREDENTIALS'): raise ValueError()
     except Exception: raise SystemExit('Enabled FCM requires an environment-specific project ID, Base64 AES-256 token encryption key, Base64 HMAC key (32+ bytes), and protected credential file path')
 is_production=os.environ['DEPLOY_ENVIRONMENT'] == 'prod'
-deployment_label='production' if is_production else 'test'
-defaults={'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'','MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'','SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306','MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'test' else '-Xms512m -Xmx1g'),'SPRING_PROFILES_ACTIVE':'prod','SPRING_FLYWAY_LOCATIONS':'classpath:db/migration/common,classpath:db/migration/production','BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1','SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600','SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587','APP_DEV_SEED_ENABLED':'false','APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa','APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true','APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000','APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000','ADMIN_BOOTSTRAP_EMAILS':'','APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00','APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', ''),'APP_PLAYER_APK_ENABLED':'true' if is_production else 'false','APP_PLAYER_APK_STORAGE_DIRECTORY':'/opt/bingo-apk' if is_production else '/opt/bingotest-apk','APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else '', 'APP_NOTIFICATIONS_FCM_ENABLED': 'false', 'APP_NOTIFICATIONS_EXTERNAL_DELIVERY_ENABLED': 'false', 'APP_NOTIFICATIONS_FCM_PROJECT_ID': '', 'APP_NOTIFICATIONS_FCM_TOKEN_ENCRYPTION_KEY': '', 'APP_NOTIFICATIONS_FCM_TOKEN_FINGERPRINT_KEY': '', 'GOOGLE_APPLICATION_CREDENTIALS': ''}
+deployment_label='prod' if is_production else 'qa'
+defaults={
+    'APP_EMAIL_PROVIDER':os.environ.get('APP_EMAIL_PROVIDER', ''),'APP_EMAIL_FROM':'',
+    'MICROSOFT_GRAPH_TENANT_ID':'','MICROSOFT_GRAPH_CLIENT_ID':'','MICROSOFT_GRAPH_CLIENT_SECRET':'',
+    'SPRING_MAIL_USERNAME':'','SPRING_MAIL_PASSWORD':'','MYSQL_PORT':'3306',
+    'MYSQL_DATABASE':os.environ['MYSQL_DATABASE'],'MYSQL_SSL_MODE':os.environ['MYSQL_SSL_MODE'],
+    'MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL':os.environ['MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL'],
+    'JAVA_TOOL_OPTIONS':os.environ.get('JAVA_TOOL_OPTIONS') or ('-Xms128m -Xmx384m' if os.environ['DEPLOY_ENVIRONMENT'] == 'qa' else '-Xms512m -Xmx1g'),
+    'SPRING_PROFILES_ACTIVE':'prod',
+    'SPRING_FLYWAY_LOCATIONS':'classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-release',
+    'BINGO_ENV_IMPORT':'','SERVER_PORT':os.environ['SERVER_PORT'],'SERVER_ADDRESS':'127.0.0.1',
+    'SPRING_JPA_HIBERNATE_DDL_AUTO':'validate','JWT_ACCESS_TOKEN_TTL_SECONDS':'3600',
+    'SPRING_MAIL_HOST':'smtp.gmail.com','SPRING_MAIL_PORT':'587',
+    'APP_BUSINESS_TIMEZONE':'Africa/Addis_Ababa',
+    'APP_JOBS_ENABLED':os.environ.get('APP_JOBS_ENABLED') or 'true',
+    'APP_JOBS_LIVE_DRAW_SWEEP_DELAY':os.environ.get('APP_JOBS_LIVE_DRAW_SWEEP_DELAY') or '1000',
+    'APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY':os.environ.get('APP_JOBS_UNCLAIMED_WIN_REPORT_DELAY') or '300000',
+    'ADMIN_BOOTSTRAP_EMAILS':'',
+    'APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_DEPOSIT_MAXIMUM_AMOUNT') or '10000.00',
+    'APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MINIMUM_AMOUNT', ''),
+    'APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT':os.environ.get('APP_WALLET_WITHDRAWAL_MAXIMUM_AMOUNT', ''),
+    'APP_PLAYER_APK_ENABLED':'true' if is_production else 'false',
+    'APP_PLAYER_APK_STORAGE_DIRECTORY':'/opt/bingo-apk' if is_production else '/opt/bingotest-apk',
+    'APP_PLAYER_APK_DOWNLOAD_URL':'https://bingo.bakaroo.com/download-apk' if is_production else '',
+    'APP_NOTIFICATIONS_FCM_ENABLED':'false','APP_NOTIFICATIONS_EXTERNAL_DELIVERY_ENABLED':'false',
+    'APP_NOTIFICATIONS_FCM_PROJECT_ID':'','APP_NOTIFICATIONS_FCM_TOKEN_ENCRYPTION_KEY':'',
+    'APP_NOTIFICATIONS_FCM_TOKEN_FINGERPRINT_KEY':'','GOOGLE_APPLICATION_CREDENTIALS':'',
+}
 defaults['BINGO_DEPLOYMENT_ENVIRONMENT']=deployment_label
 defaults.update({
     'ADMIN_INITIAL_BOOTSTRAP_ENABLED': 'false',
@@ -91,7 +125,7 @@ defaults.update({
     'ADMIN_BOOTSTRAP_RECOVERY_APPROVAL_REFERENCE': '',
     'ADMIN_BOOTSTRAP_RECOVERY_REASON': '',
 })
-fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SPRING_FLYWAY_LOCATIONS','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_DEV_SEED_ENABLED','APP_PLAYER_APK_ENABLED','APP_PLAYER_APK_STORAGE_DIRECTORY','APP_PLAYER_APK_DOWNLOAD_URL','BINGO_DEPLOYMENT_ENVIRONMENT'}
+fixed={'BINGO_ENV_IMPORT','MYSQL_DATABASE','MYSQL_SSL_MODE','MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL','SPRING_PROFILES_ACTIVE','SPRING_FLYWAY_LOCATIONS','SERVER_PORT','SERVER_ADDRESS','SPRING_JPA_HIBERNATE_DDL_AUTO','APP_PLAYER_APK_ENABLED','APP_PLAYER_APK_STORAGE_DIRECTORY','APP_PLAYER_APK_DOWNLOAD_URL','BINGO_DEPLOYMENT_ENVIRONMENT'}
 for k,v in defaults.items(): settings[k]=v if k in fixed else os.environ.get(k) or v
 for k in ['APP_PAYMENT_PROVIDER_NAME','APP_PAYMENT_BUSINESS_ACCOUNT','APP_PAYMENT_INSTRUCTIONS']:
     if os.environ.get(k): settings[k]=os.environ[k]
@@ -133,7 +167,7 @@ deployment_environment="$3"
 reuse_remote_env="$4"
 [[ "$server_port" =~ ^[0-9]{4,5}$ ]] || { echo 'Invalid backend health-check port' >&2; exit 1; }
 case "$deployment_environment" in
-  test) app_root=/opt/bingotest; apk_root=/opt/bingotest-apk; service_name=bingo-backend-test ;;
+  qa) app_root=/opt/bingotest; apk_root=/opt/bingotest-apk; service_name=bingo-backend-test ;;
   prod) app_root=/opt/bingo; apk_root=/opt/bingo-apk; service_name=bingo-backend ;;
   *) echo 'Invalid deployment environment' >&2; exit 1 ;;
 esac
@@ -150,16 +184,20 @@ from pathlib import Path
 environment_file = Path(sys.argv[1])
 deployment_environment = sys.argv[2]
 overrides = {
-    'SPRING_FLYWAY_LOCATIONS': 'classpath:db/migration/common,classpath:db/migration/production',
-    'BINGO_DEPLOYMENT_ENVIRONMENT': 'production' if deployment_environment == 'prod' else 'test',
+    'SPRING_PROFILES_ACTIVE': 'prod',
+    'DEPLOY_ENVIRONMENT': 'prod',
+    'SPRING_FLYWAY_LOCATIONS': 'classpath:db/migration/common,classpath:db/migration/production,classpath:db/migration/history-release',
+    'BINGO_DEPLOYMENT_ENVIRONMENT': 'prod' if deployment_environment == 'prod' else 'qa',
     'APP_PLAYER_APK_ENABLED': 'true' if deployment_environment == 'prod' else 'false',
     'APP_PLAYER_APK_STORAGE_DIRECTORY': '/opt/bingo-apk' if deployment_environment == 'prod' else '/opt/bingotest-apk',
     'APP_PLAYER_APK_DOWNLOAD_URL': 'https://bingo.bakaroo.com/download-apk' if deployment_environment == 'prod' else '',
 }
+removed_keys = {'APP_DEV_SEED_ENABLED'}
 original_stat = environment_file.stat()
 lines = [
     line for line in environment_file.read_text().splitlines()
     if line.split('=', 1)[0].strip() not in overrides
+    and line.split('=', 1)[0].strip() not in removed_keys
 ]
 lines.extend(f'{key}="{value}"' for key, value in overrides.items())
 temporary_file = environment_file.with_name(environment_file.name + '.apk-settings')
@@ -176,7 +214,7 @@ service_unit="/etc/systemd/system/$service_name.service"
 java -version
 [[ "$(java -version 2>&1)" == *'"25'* ]] || { echo 'Java 25 is required' >&2; exit 1; }
 bash "$incoming/setup-rds-truststore.sh"
-if [[ "$deployment_environment" == test ]]; then
+if [[ "$deployment_environment" == qa ]]; then
   python3 "$incoming/verify-test-database.py" "$incoming/backend.env"
 fi
 backup_production_database() (
@@ -506,7 +544,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     versions = [
         int(match.group(1))
         for name in archive.namelist()
-        if (match := re.fullmatch(r'BOOT-INF/classes/db/migration/(?:common|test|production)/V([0-9]+)__[^/]+\.sql', name))
+        if (match := re.fullmatch(r'BOOT-INF/classes/db/migration/(?:common|test|production|history-release)/V([0-9]+)__[^/]+\.sql', name))
     ]
 
 if not versions:

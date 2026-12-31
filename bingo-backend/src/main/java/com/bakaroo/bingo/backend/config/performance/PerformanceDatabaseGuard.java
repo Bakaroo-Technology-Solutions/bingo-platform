@@ -11,12 +11,14 @@ import javax.sql.DataSource;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
-/** Verifies the live datasource before the performance-test profile serves traffic. */
+/** Verifies the live datasource before the QA performance lane serves traffic. */
 @Component
-@Profile("performance-test")
+@Profile("qa")
+@ConditionalOnProperty(prefix = "app.qa", name = "lane", havingValue = "performance")
 public class PerformanceDatabaseGuard implements SmartInitializingSingleton {
 
     private final DataSource dataSource;
@@ -59,14 +61,14 @@ public class PerformanceDatabaseGuard implements SmartInitializingSingleton {
             }
             List<String> grants = readGrants(connection);
             if (!(dataSource instanceof HikariDataSource hikariDataSource)) {
-                throw new IllegalStateException("Performance-test profile requires measurable Hikari connection pooling");
+                throw new IllegalStateException("QA performance lane requires measurable Hikari connection pooling");
             }
             int poolMaximum = hikariDataSource.getMaximumPoolSize();
             validateRuntimeIdentity(expectedCatalog, catalog, expectedPort, port,
                     expectedServerUuid, serverUuid, user, poolMaximum, approvedMaximumConnections, grants);
             identity = new TargetIdentity(catalog, user, port, serverUuid, poolMaximum, approvedMaximumConnections);
         } catch (SQLException exception) {
-            throw new IllegalStateException("Refusing performance-test profile: unable to verify isolated MySQL identity", exception);
+            throw new IllegalStateException("Refusing QA performance lane: unable to verify isolated MySQL identity", exception);
         }
     }
 

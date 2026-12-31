@@ -48,11 +48,36 @@ export function getRunId() {
 }
 
 export function getResultsRoot() {
-  return env('BINGO_E2E_RESULTS_DIR') ?? path.resolve(process.cwd(), '..', 'test-results', 'local-e2e');
+  const qaRunRoot = path.resolve(process.cwd(), '..', 'test-results', 'qa-runs');
+  const configuredRoot = env('BINGO_E2E_RESULTS_DIR');
+  const destination = path.resolve(configuredRoot ?? qaRunRoot);
+  const relativePath = path.relative(qaRunRoot, destination);
+  if (relativePath === '..' ||
+      relativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePath)) {
+    throw new Error('BINGO_E2E_RESULTS_DIR must remain beneath test-results/qa-runs');
+  }
+  return destination;
 }
 
 export function getRunDir() {
-  return path.join(getResultsRoot(), getRunId());
+  const runId = getRunId();
+  const parentRunId = env('BINGO_E2E_PARENT_RUN_ID');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(runId) ||
+      (parentRunId && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(parentRunId))) {
+    throw new Error('QA run identifiers contain unsupported characters');
+  }
+  const root = path.resolve(getResultsRoot());
+  const destination = parentRunId
+    ? path.join(root, parentRunId, 'web', 'admin', runId)
+    : path.join(root, runId, 'web', 'admin');
+  const relativePath = path.relative(root, destination);
+  if (relativePath === '..' ||
+      relativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePath)) {
+    throw new Error('QA evidence directory must remain beneath the configured results root');
+  }
+  return destination;
 }
 
 export function getManifestPath() {

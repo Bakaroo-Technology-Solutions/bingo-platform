@@ -129,6 +129,36 @@ describe("ChangePasswordPage", () => {
     await waitFor(() => expect(changeAdminPasswordMock).toHaveBeenCalledTimes(1));
   });
 
+  it("announces a too-short new password as invalid and keeps submission disabled", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ChangePasswordPage />, { wrapper: createWrapper() });
+    const [currentPasswordInput, newPasswordInput, confirmPasswordInput] =
+      container.querySelectorAll('input[type="password"]');
+    const saveButton = screen.getByRole("button", { name: "Save password" });
+    await user.type(currentPasswordInput, "OldPass123!");
+    await user.type(newPasswordInput, "short");
+    await user.type(confirmPasswordInput, "short");
+    fireEvent.submit(container.querySelector("form")!);
+
+    expect(screen.getByText("Password must contain 8 to 72 characters.")).toBeInTheDocument();
+    expect(newPasswordInput).toHaveValue("short");
+    expect(newPasswordInput).toHaveAttribute("aria-invalid", "true");
+    expect(saveButton).toBeDisabled();
+    expect(changeAdminPasswordMock).not.toHaveBeenCalled();
+
+    const describedBy = newPasswordInput.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const helperText = describedBy
+      ?.split(/\s+/)
+      .map((id) => document.getElementById(id))
+      .find((element) => element?.textContent?.includes("Password must contain 8 to 72 characters."));
+    expect(helperText).toBeInTheDocument();
+
+    await user.clear(newPasswordInput);
+    await user.type(newPasswordInput, "NewPass123!");
+    expect(newPasswordInput).toHaveAttribute("aria-invalid", "false");
+  });
+
   it("clears a safe request failure when corrected input is entered and preserves other fields", async () => {
     const user = userEvent.setup();
     changeAdminPasswordMock.mockRejectedValueOnce(new Error("SQL details are private"));

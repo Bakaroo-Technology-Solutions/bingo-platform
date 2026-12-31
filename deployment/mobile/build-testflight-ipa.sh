@@ -6,14 +6,14 @@ TEAM_ID="5YW3888543"
 
 usage() {
   cat <<'USAGE'
-Usage: build-testflight-ipa.sh <test|prod> [--certificate path.p12] [--profile path.mobileprovision] [--output path.ipa]
+Usage: build-testflight-ipa.sh <qa|prod> [--certificate path.p12] [--profile path.mobileprovision] [--output path.ipa]
 
 Builds and signs a TestFlight IPA locally. It does not upload or publish it.
 Signing assets can also be supplied through IOS_DISTRIBUTION_CERTIFICATE,
 IOS_PROVISIONING_PROFILE, and IOS_DISTRIBUTION_CERTIFICATE_PASSWORD.
 The password is prompted for if not supplied through the environment.
 
-Test uses test.com.bakaroo.bingo.bingoApp and the test App Store profile.
+QA uses test.com.bakaroo.bingo.bingoApp and the test App Store profile.
 Prod uses com.bakaroo.bingo.bingoApp and the production App Store profile.
 USAGE
 }
@@ -26,7 +26,7 @@ fi
 ENVIRONMENT="$1"
 shift
 case "$ENVIRONMENT" in
-  test)
+  qa)
     BUNDLE_ID="test.com.bakaroo.bingo.bingoApp"
     API_BASE_URL="https://api.test.bingo.bakaroo.com"
     DEFAULT_PROFILE="/Users/samuel/Projects2/Keys/TEST_Bakaroo_Bingo_App.mobileprovision"
@@ -38,7 +38,7 @@ case "$ENVIRONMENT" in
     DEFAULT_PROFILE="/Users/samuel/Projects2/Keys/PROD_Bingo_Player_App.mobileprovision"
     DEFAULT_CERTIFICATE="/Users/samuel/Projects2/Keys/bakaroo-ios-distribution-key.p12"
     ;;
-  *) echo 'Environment must be test or prod.' >&2; usage >&2; exit 64 ;;
+  *) echo 'Environment must be qa or prod.' >&2; usage >&2; exit 64 ;;
 esac
 
 CERTIFICATE="${IOS_DISTRIBUTION_CERTIFICATE:-$DEFAULT_CERTIFICATE}"
@@ -112,6 +112,7 @@ python3 "$ROOT/deployment/mobile/configure_ios_bundle_id.py" "$BUNDLE_ID" --prov
 flutter build ipa --release \
   --build-name="$APP_VERSION" --build-number="$BUILD_NUMBER" \
   --export-options-plist="$TEMP_DIR/ExportOptions.plist" \
+  --dart-define=BINGO_ENVIRONMENT="$ENVIRONMENT" \
   --dart-define=API_BASE_URL="$API_BASE_URL" \
   --dart-define=BINGO_TEST_ALLOW_INSECURE_HTTP=false
 

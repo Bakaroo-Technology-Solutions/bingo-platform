@@ -5,19 +5,39 @@ API, and authorized isolated MySQL state. Unit, widget, analyzer, mocked API,
 and static checks are supplemental; they do not prove a real cross-system
 scenario.
 
-**Latest recorded readiness run:** `QA_PLATFORM_20261229_150535` reports
-`BLOCKED` for full-platform acceptance. The single MySQL listener is
-`127.0.0.1:3306` and its process is verified as a direct child of the running
-`MySQL80` service. Dedicated read-only credentials are not configured, so
-account identity, grants, roles, schema identity, and Flyway history remain
-unverified; the guarded backend and authenticated Admin/Player flows were not
-started. Website UI smoke passed using Playwright with loopback-only traffic.
-Admin login-page smoke passed without authentication. Both emulators are
-responsive, but the localDebug Gateway package is absent from its allocated
-emulator. See the [current scenario matrix](platform-e2e-scenario-matrix.md),
-[readiness report](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/readiness.json),
-[supplemental evidence](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/supplemental-evidence.json),
-and [checkpoint](evidence/platform-e2e-runs/QA_PLATFORM_20261229_150535/checkpoint.json).
+**Latest readiness preflight retained in the repository:** `QA_PLATFORM_20261230_144157`
+requested Admin scope and was `BLOCKED`. Its
+[`FunctionalInfrastructure` scope was READY](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/readiness.json),
+including read-only verification of the functional QA schema at V172.
+`MavenIntegrationTests` failed on a schema-version mismatch; Backend, Admin,
+and Website runtime readiness were blocked, so no authenticated Admin flow
+was attempted. `FullPlatformAcceptance` was not ready. The preflight is bound
+to source commit `9b64fa31821b8c2722cb58c494c9fc79ba388f78` and fingerprint
+`A7BA6409924B0032339917F53D585164464E45F3F5B70FDEFB0E597B17546715`.
+Compare both values with the current checkout before using the result; it is
+not current-source certification or connected E2E acceptance. See the
+[readiness report](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/readiness.json),
+[remediation report](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/remediation-report.md),
+and [run manifest](evidence/platform-e2e-runs/QA_PLATFORM_20261230_144157/run-manifest.json).
+
+## Four-agent ownership and handoff
+
+Use the maintained ownership matrix and handoff contract in
+[QA_AGENTS_README.md](QA_AGENTS_README.md). The QA Orchestrator establishes the
+shared run/source/artifact baseline, performs safe common preflight once,
+assigns unique scenarios and checkpoints, and consolidates results. Application
+QA owns actual Admin, Website, Player and Payment Gateway interaction;
+Backend & Integration QA owns APIs, persistence, migrations, jobs, WebSockets
+and backend regression; Financial, Security & Assurance QA retains separate
+financial, security, independent critical-defect regression and release gates.
+
+Preflight reuse is valid only while relevant environment identities remain
+unchanged. Do not assume component lanes can run concurrently: serialize
+shared browsers, emulators, identities, fixtures, databases and mutable game or
+financial state. The Orchestrator cannot override a mandatory failed or
+unverified financial, security, regression or release gate. The source
+scenario matrices retain historical results; the owner map does not certify
+them for a current run.
 
 ## Database boundaries and safety
 
@@ -105,14 +125,27 @@ any runner:
    ```
 
    It validates the fixed `127.0.0.1:3306/bingo_qa_test` target, authenticated
-   identity/grants, Flyway version, source fingerprint, and `android-test`
-   settings. It serializes lifecycle operations, reuses only a fully verified
+   identity/grants, Flyway version, source fingerprint, and `qa` / `local-functional`
+   settings. The functional lane disables both global scheduling switches and every
+   state-changing job by default; startup verifies the effective per-job
+   settings, local SMTP sink, financial controls, and source/artifact identity.
+   The single game-sweep loop has separate controls for live draws, scheduled
+   session starts, and policy activation. Do not enable a job for ordinary
+   functional QA. A specifically authorized isolated scheduler scenario must
+   set both global switches, name the exact parent run and isolated database,
+   and provide an allowlist equal to the enabled job set; missing or
+   contradictory settings fail closed.
+
+   The launcher serializes lifecycle operations, reuses only a fully verified
    backend for the same parent run, and refuses startup on a source/database
    migration mismatch. A different run's listener may be stopped only by
    passing its exact run ID as `-RestartOwnedRunId` after verifying the live
    PID, owner, executable, listener, profile, schema, artifact, logs, health,
-   and current functional database readiness. Never use a historical PID or
-   restart a listener whose identity cannot be verified.
+   and current functional database readiness. For a stop without replacement,
+   use `-StopOnly` with a fresh source-bound parent run and the exact
+   `-RestartOwnedRunId`; the launcher records stop-only evidence and exits
+   without building or starting another backend. Never use a historical PID
+   or restart a listener whose identity cannot be verified.
 
    Specialist attempts use separate attempt IDs under the parent run and must
    verify that same backend identity. They must not start, stop, or replace the
@@ -134,13 +167,13 @@ any runner:
 The owner-approved local functional-QA policy accepts `ALL PRIVILEGES` only on
 the local `bingo_qa_test` schema; do not change that grant or allow cross-schema
 access. The machine-local MySQL `root` exception is limited to the guarded
-`android-test` backend on `127.0.0.1:3306/bingo_qa_test`, with secure local
+`qa` / `local-functional` backend on `127.0.0.1:3306/bingo_qa_test`, with secure local
 password entry. It does not authorize Maven tests, another schema, persistent
 QA, a verification clone, shared services, or production. Verify the effective
 catalog and authenticated account at runtime; a profile name alone is not
 proof of isolation.
 
-The separate Maven profile uses `BINGO_MAVEN_MYSQL_*` and
+The separate Maven QA lane uses `BINGO_MAVEN_MYSQL_*` and
 `bingo_qa_maven_test`. Do not load `BINGO_TEST_MYSQL_*` for Maven. The Maven
 suite contains broad fixture cleanup and `A00FlywayUpgradeRecoveryIntegrationTest`
 calls Flyway `clean()`, so never aim it at `bingo`, `bingo_qa`, or
@@ -275,21 +308,26 @@ Run the preflight before any local application interaction:
 .\scripts\qa\Test-LocalQAEnvironment.ps1 -RequestedScope FullPlatformAcceptance -OutputFormat Both
 ```
 
-The script writes a new run-specific `readiness.json` under
-`docs/qa/evidence/platform-e2e-runs/`. `-RequestedScope` may select
+The script writes a new run-specific `readiness.json` under the Git-ignored
+`test-results/qa-runs/<RUN_ID>/`. `-RequestedScope` may select
 `FunctionalInfrastructure`, `MavenIntegrationTests`, `Infrastructure`,
 `Backend`, `Admin`, `Website`, `Player`, `Gateway`, `FinancialScenarios`,
 `ExternalProviderScenarios`, or `FullPlatformAcceptance`. The process exit code and requested-scope status
 reflect only that scope's prerequisites; unrelated blocked scenarios remain
 visible in the report. `FunctionalInfrastructure` is the guarded
-android-test startup scope; it requires the local MySQL listener/service,
-functional DB V172/checksum compatibility, pinned android-test datasource,
+local-functional QA startup scope; it requires the local MySQL listener/service,
+functional DB V172/checksum compatibility, pinned functional QA datasource,
 backend JDK 25, loopback and notification safeguards, but not Maven DB
 readiness. Authentication checks run only for the selected `Admin`,
 `Player`, or `FullPlatformAcceptance` scope; infrastructure-only preflights
 never submit configured application credentials. `MavenIntegrationTests`
 remains separately gated on the Maven database. The preflight does not start services, install software,
 reboot emulators, alter database state, or overwrite existing evidence.
+Keep this run-level readiness record at the run root. Specialist reports,
+inventories, logs, screenshots and checkpoints use the component-specific
+subdirectories defined in
+`.github/instructions/qa-common.instructions.md`; do not place routine run
+output under `docs/qa/evidence/`.
 Player readiness requires a current guarded Android integration run that
 confirms the loaded API and WebSocket destinations. Gateway runtime
 configuration and Gateway API connectivity are separate readiness results.
@@ -308,8 +346,8 @@ npm run build
 npm run dev -- --host 127.0.0.1 --port 4321
 ```
 
-The Payment Gateway localDebug Gradle runtime accepts JDK 17 or JDK 25 after
-the localDebug unit tests, lint, and APK assembly have passed. Java source and
+The Payment Gateway qaDebug Gradle runtime accepts JDK 17 or JDK 25 after
+the qaDebug unit tests, lint, and APK assembly have passed. Java source and
 target compatibility and the Kotlin JVM target remain 17; CI's broader matrix
 continues to use JDK 17.
 
@@ -460,7 +498,7 @@ explicitly approved financial test environment, approved fixtures,
 idempotency/reconciliation controls, and read-only before/after checks.
 
 Do not create a claim ticket by purchase: that path debits a wallet. Any future nonfinancial claim fixture must
-meet the [fixture constraints and approvals](qa-blockers-and-approvals.md#nonfinancial-claim-fixture-constraints).
+meet the [fixture constraints and approvals](#nonfinancial-claim-fixture-constraints).
 Never inject draw numbers or fabricate draw history.
 
 The legacy [`scripts/run-local-e2e.ps1`](../../scripts/run-local-e2e.ps1)
@@ -483,6 +521,44 @@ persistence, authorization/negative behavior, and relevant before/after
 invariants. Use **BLOCKED** for unmet environment, approval, isolation, or
 fixture gates and **NOT RUN** when a scenario was not executed. A release
 assessment remains NO-GO while critical scenarios are blocked or unrun.
+
+### Nonfinancial claim fixture constraints
+
+Any future fixture implementation must meet all of these conditions:
+
+- Use a separate one-shot, non-web QA runner excluded from production
+  artifacts. Do not add a public controller or browser-visible fixture route.
+- Select only an explicitly allowlisted synthetic PLAYER and create its
+  room/session through existing game services. Accept a run/scenario identifier,
+  not arbitrary user, ticket, card, session, draw, or status values.
+- Generate and validate cards with the production server-side generator.
+  Never call financial purchase services; never create wallet debits,
+  settlement, or financial journals.
+- Record a fresh run UUID, operator, purpose, player/session/ticket IDs, creation
+  time, and card-validation result in reviewed provenance/audit metadata.
+  Do not claim existing rows have a run marker unless an approved migration
+  adds one.
+- Use the normal claim API, owner checks, session lock/state validator, pattern
+  evaluator, idempotency, uniqueness, and audit path. The fixture tool must not
+  insert claims or bypass claim validation. Do not approve claims in this test.
+- Draws must use the ordinary server-selected draw service and cadence. Do not
+  inject numbers, fabricate history, or relax timing rules; if no winner occurs,
+  report the scenario as blocked.
+- Require explicit Product/Security/DBA approval, a local-only opt-in and
+  operator identity, exact `127.0.0.1:3306/bingo_qa_test` verification, current
+  Flyway state, Hibernate `validate`, clean/migrations disabled, and all
+  financial/scheduler flags off. No database migration or grant change is
+  implicitly authorized.
+- Capture read-only before/after reconciliation proving balances, transactions,
+  deposits, accounting journals, entitlements, and unrelated retained records
+  did not change. Never auto-delete fixtures; cleanup requires a separately
+  approved, run-UUID-scoped procedure and retention policy.
+
+The current local functional-E2E `ALL PRIVILEGES` exception is scoped to
+`bingo_qa_test`; it does not itself approve a ticket fixture. Verify exact
+runtime identity and cross-schema denial. The machine-local root exception is
+only for the guarded `qa` / `local-functional` backend on that same fixed target and never
+authorizes Maven, persistent QA, or production access.
 
 See the [current scenario matrix](platform-e2e-scenario-matrix.md) for stable
 cross-client IDs and the latest run status. Historical module results are not

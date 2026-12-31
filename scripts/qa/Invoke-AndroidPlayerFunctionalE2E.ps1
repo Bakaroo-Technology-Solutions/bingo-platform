@@ -16,14 +16,15 @@ if ($identity.Name -match 'CodexSandboxOffline') {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $envPath = Join-Path $repoRoot 'bingo-backend\.env.test'
-$evidenceDir = Join-Path $repoRoot "docs\qa\evidence\platform-e2e-runs\$ParentRunId\player-qa"
-$rawEvidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\player-qa\$AttemptId"
+$evidenceDir = Join-Path $repoRoot "test-results\qa-runs\$ParentRunId\mobile\player\$AttemptId"
+$rawEvidenceDir = Join-Path $evidenceDir 'raw'
 $appRoot = Join-Path $repoRoot 'bingo-player'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
+$mysqlModule = Join-Path $PSScriptRoot 'LocalQaMySqlClient.psm1'
 $sdk = Join-Path $env:USERPROFILE 'AppData\Local\Android\Sdk'
 $adb = Join-Path $sdk 'platform-tools\adb.exe'
 $flutter = 'C:\src\flutter\bin\flutter.bat'
-$mysql = $null
+$mysqlClientPath = $null
 $runId = 'QA_M06A9_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
 $manifestPath = Join-Path $evidenceDir "$AttemptId.json"
 $beforePath = Join-Path $rawEvidenceDir "$runId-database-before.json"
@@ -43,6 +44,7 @@ $settings = $null
 $playerTunnelCreated = $false
 $mysqlUser = $null
 $mysqlPassword = $null
+$mysqlSecurePassword = $null
 $mysqlUrl = $null
 $playerId = 0L
 $createdSessionId = 0L
@@ -52,7 +54,18 @@ $adminToken = $null
 $pin = $null
 $adminPassword = $null
 $startedAt = (Get-Date).ToString('o')
+$readOnlyCredentialEnvironmentNames = @(
+    'BINGO_QA_READONLY_MYSQL_URL',
+    'BINGO_QA_READONLY_MYSQL_USERNAME',
+    'BINGO_QA_READONLY_MYSQL_PASSWORD',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_URL',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME',
+    'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD',
+    'MYSQL_PWD'
+)
+$suspendedReadOnlyCredentialEnvironment = $null
 Import-Module $policyModule -Force
+Import-Module $mysqlModule -Force
 Import-Module (Join-Path $PSScriptRoot 'LocalQAReadinessPolicy.psm1') -Force
 if ($ParentRunId -notmatch '^QA_PLATFORM_\d{8}_\d{6}(?:_\d{2})?$' -or
     $AttemptId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$') {
@@ -74,34 +87,18 @@ function Read-EnvFile([string]$Path) {
 }
 
 function Invoke-QaMysql([string]$Sql) {
-    if (@($Sql -split ';' | Where-Object {
-        -not [string]::IsNullOrWhiteSpace($_) -and
-        $_ -notmatch '^\s*SELECT\b' -and $_ -notmatch '^\s*SHOW GRANTS FOR CURRENT_USER\(\)\s*$'
-    }).Count -gt 0) {
-        throw 'Player E2E database snapshots permit SELECT statements only.'
-    }
-    $env:MYSQL_PWD = $mysqlPassword
-    try {
-        $result = $Sql | & $mysql --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names
-        if ($LASTEXITCODE -ne 0) { throw 'Read-only MySQL query failed; SQL output was suppressed.' }
-        return ,@($result | ForEach-Object { [string]$_ })
-    } finally { Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue }
+    $rows = Invoke-LocalQaReadOnlyMySqlQuery -ExecutablePath $mysqlClientPath `
+        -Username $mysqlUser -Database 'bingo_qa_test' -Sql $Sql `
+        -Password $mysqlSecurePassword -Context 'Read-only Player QA MySQL query failed'
+    return ,@($rows)
 }
 
 function Assert-QaReadonlyIdentity {
     $identityRows = Invoke-QaMysql 'SELECT DATABASE(),CURRENT_USER(),@@hostname,@@port,CURRENT_ROLE()'
     if ($identityRows.Count -ne 1) { throw 'Read-only QA database identity query returned an unexpected shape.' }
-    $parts = $identityRows[0] -split "`t"
-    if ($parts.Count -ne 5 -or $parts[0] -cne 'bingo_qa_test' -or
-        $parts[1] -notmatch ('^' + [regex]::Escape($mysqlUser) + '@(localhost|127\.0\.0\.1)$') -or
-        [string]::IsNullOrWhiteSpace($parts[2]) -or $parts[3] -cne '3306' -or $parts[4] -cne 'NONE') {
-        throw 'Read-only QA database connection identity is not the exact local schema/account.'
-    }
     $grantRows = Invoke-QaMysql 'SHOW GRANTS FOR CURRENT_USER()'
-    $null = Assert-AndroidTestReadonlyGrants -Grants $grantRows -Schema 'bingo_qa_test' `
-        -Username $mysqlUser `
-        -AuthenticatedHost ([regex]::Match($parts[1], '@(?<host>localhost|127\.0\.0\.1)$').Groups['host'].Value) `
-        -CurrentRole $parts[4]
+    $null = Assert-AndroidTestReadonlyMysqlIdentity -IdentityRow $identityRows[0] `
+        -Grants $grantRows -Schema 'bingo_qa_test' -Username $mysqlUser
 }
 
 function Get-ReadOnlySnapshot([long]$ExcludeWalletOwnerId = 0) {
@@ -168,7 +165,8 @@ try {
     $backendVerification = Get-VerifiedAndroidTestBackendIdentity `
         -RepositoryRoot $repoRoot -ExpectedRunId $ParentRunId
     $backend = $backendVerification.Identity
-    if ($backend.profile -ne 'android-test' -or $backend.database -ne 'bingo_qa_test' -or
+    if ($backend.profile -cne 'qa' -or $backend.qaLane -cne 'local-functional' -or
+        $backend.database -ne 'bingo_qa_test' -or
         $backend.backendUrl -ne 'http://127.0.0.1:8080' -or $backend.emulatorBackendUrl -ne 'http://10.0.2.2:8080' -or
         $backend.jdbcHost -ne '127.0.0.1' -or $backend.jdbcPort -ne 3306 -or $backend.drawScheduler -ne 'disabled' -or
         $backend.financialPostingAndSimulation -ne 'disabled') {
@@ -178,7 +176,23 @@ try {
         throw 'BLOCKED: isolated backend/database health is not UP.'
     }
     Import-Module (Join-Path $PSScriptRoot 'LocalQaReadOnlyCredentialStore.psm1') -Force
+    $suspendedReadOnlyCredentialEnvironment = Suspend-LocalQaReadOnlyCredentialEnvironment
     $null = Import-LocalQaReadOnlyCredentials
+    $mysqlUrl = [string]$env:BINGO_QA_READONLY_MYSQL_URL
+    $mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
+    $mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
+    if ([string]::IsNullOrWhiteSpace($mysqlUrl) -or [string]::IsNullOrWhiteSpace($mysqlUser) -or
+        [string]::IsNullOrWhiteSpace($mysqlPassword)) {
+        throw 'BLOCKED: dedicated process-scoped read-only QA database credentials are required.'
+    }
+    $null = Assert-AndroidTestDatasource -JdbcUrl $mysqlUrl
+    if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'BLOCKED: read-only QA database username has an unsupported format.' }
+    $mysqlSecurePassword = ConvertTo-SecureString -String $mysqlPassword -AsPlainText -Force
+    $mysqlPassword = $null
+    $mysqlClientPath = (Get-Command mysql.exe -ErrorAction Stop).Source
+    foreach ($name in $readOnlyCredentialEnvironmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
     if (-not (Test-Path -LiteralPath $adb) -or -not (Test-Path -LiteralPath $flutter)) { throw 'BLOCKED: Android SDK or Flutter executable is missing.' }
     $env:ANDROID_HOME = $sdk
     $env:ANDROID_SDK_ROOT = $sdk
@@ -202,18 +216,8 @@ try {
     }
 
     $settings = Read-EnvFile $envPath
-    $mysqlUrl = [string]$env:BINGO_QA_READONLY_MYSQL_URL
-    $mysqlUser = [string]$env:BINGO_QA_READONLY_MYSQL_USERNAME
-    $mysqlPassword = [string]$env:BINGO_QA_READONLY_MYSQL_PASSWORD
-    if ([string]::IsNullOrWhiteSpace($mysqlUrl) -or [string]::IsNullOrWhiteSpace($mysqlUser) -or
-        [string]::IsNullOrWhiteSpace($mysqlPassword)) {
-        throw 'BLOCKED: dedicated process-scoped read-only QA database credentials are required.'
-    }
-    $null = Assert-AndroidTestDatasource -JdbcUrl $mysqlUrl
-    if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'BLOCKED: read-only QA database username has an unsupported format.' }
-    $mysql = (Get-Command mysql.exe -ErrorAction Stop).Source
     $null = Assert-AndroidTestE2EEnvironment `
-        -EnvironmentName 'android-test' `
+        -EnvironmentName 'qa' `
         -BackendUrl ([string]$backend.backendUrl) `
         -EmulatorBackendUrl ([string]$backend.emulatorBackendUrl) `
         -JdbcUrl $mysqlUrl `
@@ -373,6 +377,7 @@ try {
     Push-Location $appRoot
     try {
         & $flutter test integration_test/module_06a9_player_e2e_test.dart -d $PlayerSerial `
+            '--dart-define=BINGO_ENVIRONMENT=qa' `
             "--dart-define-from-file=$secretPath" `
             '--dart-define=API_BASE_URL=http://127.0.0.1:8080' `
             '--dart-define=WS_BASE_URL=ws://127.0.0.1:8080/ws' `
@@ -539,6 +544,7 @@ try {
     if ($secretDir -and (Test-Path -LiteralPath $secretDir)) { Remove-Item -LiteralPath $secretDir -Recurse -Force }
     if ($securePin) { $securePin.Dispose() }
     if ($secureAdminPassword) { $secureAdminPassword.Dispose() }
+    if ($mysqlSecurePassword) { $mysqlSecurePassword.Dispose() }
     $pin = $null
     $adminPassword = $null
     $adminToken = $null
@@ -547,4 +553,11 @@ try {
     $settings = $null
     $mysqlPassword = $null
     $mysqlUser = $null
+    foreach ($name in $readOnlyCredentialEnvironmentNames) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    if ($null -ne $suspendedReadOnlyCredentialEnvironment) {
+        Restore-LocalQaReadOnlyCredentialEnvironment `
+            -SavedEnvironment $suspendedReadOnlyCredentialEnvironment
+    }
 }

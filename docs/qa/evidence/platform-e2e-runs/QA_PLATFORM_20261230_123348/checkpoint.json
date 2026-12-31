@@ -1,0 +1,90 @@
+{
+  "runId": "QA_PLATFORM_20261230_123348",
+  "module": "orchestrator",
+  "updatedAt": "2026-12-30T13:02:44-05:00",
+  "source": {
+    "branch": "functional-review",
+    "commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+    "fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+    "finalBaselineRecheck": "PASS; same parent fingerprint; zero tracked changes",
+    "evidence": "attempts/Orchestrator-final-baseline-recheck-01/source-baseline-recheck.json"
+  },
+  "decision": "NO-GO",
+  "inventory": {
+    "baselinePlannedUnique": 125,
+    "baselineCounts": {
+      "PASS": 37,
+      "FAIL": 1,
+      "BLOCKED": 84,
+      "NOT_EXECUTED": 3
+    },
+    "baselinePassRate": "97.37%",
+    "baselinePlannedCoverage": "30.40%",
+    "supplementalRows": 24,
+    "supplementalCounts": {
+      "PASS": 14,
+      "FAIL": 0,
+      "BLOCKED": 10,
+      "NOT_EXECUTED": 0
+    },
+    "specialistMatrixRecords": {
+      "total": 141,
+      "PASS": 49,
+      "FAIL": 0,
+      "BLOCKED": 90,
+      "NOT_EXECUTED": 2,
+      "note": "Raw component records include retries/non-executed cases; canonical inventory is authoritative for planned unique scenarios."
+    },
+    "inventoryRows": 149,
+    "sourceOfTruth": "test-case-inventory.csv",
+    "metricsBoundary": "Baseline metrics are not a full E2E pass rate; evidence levels differ."
+  },
+  "runtime": {
+    "functionalInfrastructure": "READY; loopback MySQL; bingo_qa_test V172; exact read-only verifier",
+    "backend": "READY_LIMITED; 127.0.0.1:8080; android-test; PID 41432; run-bound artifact",
+    "admin": "PARTIAL; bounded local UI checks complete; listener stopped",
+    "website": "LOCAL TESTS COMPLETE WITH WEB-DEF-06; listener stopped",
+    "player": "BLOCKED; emulator-5554; no completed workflow PASS; interrupted auth state and actual REST/WS destinations unknown",
+    "gateway": "BLOCKED; emulator-5556; app startup/hash observed; unprovisioned; authenticated connectivity absent",
+    "scheduledJobs": "STOP GATE; +1,358 audit rows; attribution and effective all-loop isolation unresolved"
+  },
+  "independentLanes": {
+    "maven": "BLOCKED separately; bingo_qa_maven_test V18 versus source V172; untouched",
+    "financial": "Read-only aggregate/control checks only; posting and full reconciliation blocked",
+    "performance": "BLOCKED; no approved disposable local load stack; no workload issued",
+    "release": "NO-GO; exact release provenance and operational gates unresolved"
+  },
+  "openDefects": [
+    "SBQA-API-20261230-001: live OpenAPI drift versus checked-in snapshot",
+    "WEB-DEF-06: Download heading hierarchy skips H2"
+  ],
+  "criticalBlockers": [
+    "QA-SCHED-AUDIT-001: attribute audit delta and prove all relevant state-changing job loops isolated before stateful QA.",
+    "PLAYER-SESSION-001: establish interrupted Player auth/session after-state without changing it.",
+    "MOB-DEST-01: prove current Player REST and WebSocket destinations.",
+    "GW-RUNTIME-HANDOFF-001: provide accepted run-specific Gateway evidence handoff and authenticated app connectivity.",
+    "MAVEN-DB-VERSION-001: preserve the V18 schema; no operation without explicit approval.",
+    "FIN-POSTING-001 / FIN-SMS-SIM-001 / FIN-RECON-001: approvals, simulator, and full independent financial evidence absent.",
+    "PERF-LOCAL-001: disposable target and workload/invariant approvals absent.",
+    "RELEASE-OPS-001 / WEB-APPROVAL-01: current release and public content approvals absent."
+  ],
+  "evidencePaths": [
+    "test-case-inventory.csv",
+    "backend-identity.json",
+    "attempts/Backend-poststart-01/readiness.json",
+    "attempts/Orchestrator-final-baseline-recheck-01/source-baseline-recheck.json",
+    "admin-qa/ADMIN_QA_REPORT.md",
+    "mobile-qa/MOBILE_QA_REPORT.md",
+    "payment-gateway-qa/GATEWAY_QA_REPORT.md",
+    "backend-qa/BACKEND_QA_REPORT.md",
+    "security-qa/SECURITY_QA_REPORT.md",
+    "financial-qa/FINANCIAL_INTEGRITY_REPORT.md",
+    "website-qa/WEBSITE_QA_REPORT.md",
+    "performance-qa/PERFORMANCE_QA_REPORT.md",
+    "release-ops-qa/RELEASE_OPERATIONS_QA_REPORT.md",
+    "api-qa/openapi-live.json",
+    "api-qa/openapi-drift-openapi-20261230_123811_187.json"
+  ],
+  "lastCompleted": "Consolidated current-run inventory and component outcomes; final source fingerprint recheck",
+  "resumeGate": "Do not resume stateful application testing until the Backend/QA owner attributes the audit delta and provides run-bound evidence that all relevant scheduled jobs are isolated."
+}

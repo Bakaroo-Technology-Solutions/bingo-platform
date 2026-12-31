@@ -265,7 +265,8 @@ function Suspend-LocalQaReadOnlyCredentialEnvironment {
         'BINGO_QA_READONLY_MYSQL_PASSWORD',
         'BINGO_QA_MAVEN_READONLY_MYSQL_URL',
         'BINGO_QA_MAVEN_READONLY_MYSQL_USERNAME',
-        'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD'
+        'BINGO_QA_MAVEN_READONLY_MYSQL_PASSWORD',
+        'MYSQL_PWD'
     )
     $saved = @{}
     foreach ($name in $names) {

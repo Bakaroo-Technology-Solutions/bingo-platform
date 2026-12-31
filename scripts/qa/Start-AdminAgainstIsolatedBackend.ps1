@@ -31,11 +31,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $adminRoot 'node_modules'))) {
 }
 
 # Vite's process environment overrides .env.qa, so React Admin and Playwright
-# point at the same android-test backend. No credentials are placed in VITE_*.
+# point at the same local-functional QA backend. No credentials are placed in VITE_*.
 $env:VITE_API_BASE_URL = $BackendUrl.TrimEnd('/')
 $env:BINGO_E2E_BACKEND_URL = $BackendUrl.TrimEnd('/')
 $env:BINGO_E2E_ADMIN_URL = $AdminUrl.TrimEnd('/')
-Write-Host "React Admin API target: $($env:VITE_API_BASE_URL) (android-test / bingo_qa_test)"
+Write-Host "React Admin API target: $($env:VITE_API_BASE_URL) (qa / local-functional / bingo_qa_test)"
 Write-Host 'Starting Vite in the foreground. Stop this terminal with Ctrl+C when finished.'
 Push-Location $adminRoot
 try {

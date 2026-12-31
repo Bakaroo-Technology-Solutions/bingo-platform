@@ -6,7 +6,7 @@ ADMIN_DIR="$SCRIPT_DIR/bingo-admin"
 TARGET_ENVIRONMENT="${1:-}"
 
 usage() {
-  echo "Usage: $(basename "$0") {test|prod}" >&2
+  echo "Usage: $(basename "$0") {qa|prod}" >&2
   echo "Builds the Admin frontend for the selected API and serves it locally." >&2
 }
 
@@ -21,7 +21,7 @@ if (( $# != 1 )); then
 fi
 
 case "$TARGET_ENVIRONMENT" in
-  test)
+  qa)
     API_BASE_URL="https://api.test.bingo.bakaroo.com"
     PREVIEW_PORT=4273
     ;;

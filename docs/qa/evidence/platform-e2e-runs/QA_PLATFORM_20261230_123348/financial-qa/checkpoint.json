@@ -1,0 +1,117 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69"
+  ],
+  "module": "financial-qa",
+  "scenarios": [
+    {
+      "scenario_id": "FIN-PRE-01",
+      "status": "PASS",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md",
+        "backend-identity.json"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY"
+    },
+    {
+      "scenario_id": "FIN-PRE-02",
+      "status": "PASS",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY"
+    },
+    {
+      "scenario_id": "FIN-PRE-03",
+      "status": "PASS",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md",
+        "financial-qa/RECONCILIATION_REPORT.md"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY_AGGREGATE"
+    },
+    {
+      "scenario_id": "FIN-PRE-04",
+      "status": "PASS",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md",
+        "financial-qa/RECONCILIATION_REPORT.md"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY_AGGREGATE"
+    },
+    {
+      "scenario_id": "FIN-01",
+      "status": "BLOCKED",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_TEST_CASES.csv",
+        "financial-qa/FINANCIAL_DEFECTS.md"
+      ],
+      "blockers": [
+        "FIN-POSTING-001"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY_PRECHECK"
+    },
+    {
+      "scenario_id": "FIN-PRE-05",
+      "status": "BLOCKED",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_TEST_CASES.csv",
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md"
+      ],
+      "blockers": [
+        "FIN-SMS-SIM-001"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY_PRECHECK"
+    },
+    {
+      "scenario_id": "FIN-RECON-01",
+      "status": "BLOCKED",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/RECONCILIATION_REPORT.md",
+        "financial-qa/FINANCIAL_DEFECTS.md"
+      ],
+      "blockers": [
+        "FIN-RECON-001"
+      ],
+      "evidence_level": "CONNECTED_READ_ONLY_PRECHECK"
+    },
+    {
+      "scenario_id": "FIN-PRE-06",
+      "status": "BLOCKED",
+      "attempt": "financial-control-precheck-01",
+      "evidence_paths": [
+        "financial-qa/FINANCIAL_INTEGRITY_REPORT.md"
+      ],
+      "blockers": [
+        "FIN-BASELINE-001"
+      ],
+      "evidence_level": "STATIC"
+    }
+  ],
+  "evidence_paths": [
+    "financial-qa/FINANCIAL_INTEGRITY_REPORT.md",
+    "financial-qa/FINANCIAL_TEST_CASES.csv",
+    "financial-qa/RECONCILIATION_REPORT.md",
+    "financial-qa/FINANCIAL_DEFECTS.md",
+    "financial-qa/redacted-evidence/"
+  ],
+  "blockers": [
+    "FIN-POSTING-001: no separate scenario-specific financial approvals, authorized financial environment, and approved fixtures; posting remains disabled",
+    "FIN-SMS-SIM-001: no approved local candidate SMS / ingestion simulator; automatic matching is enabled, so no-credit behavior was not exercised",
+    "FIN-RECON-001: full provider/gateway/deposit/wallet/ledger/admin lifecycle reconciliation not performed",
+    "FIN-BASELINE-001: current workspace fingerprint differs from parent; unrelated untracked Player integration-test file is not part of this specialist's scope"
+  ],
+  "last_completed_test": "FIN-PRE-04 aggregate and control-flag boundary comparison",
+  "next_action": "Stop after this read-only precheck; obtain listed owner approvals and resolve parent source-baseline drift before any further cross-component work.",
+  "updated_at": "2026-12-30T12:47:43.2184527-05:00"
+}

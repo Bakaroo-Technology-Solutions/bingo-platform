@@ -21,7 +21,7 @@
 | Runtime flags | No active runtime flags exist because no backend started. The guarded launcher configures scheduler, signup reward, deposit/adjustment/float simulation, and synthetic financial testing as disabled. |
 | Android | `emulator-5554` detected by the guarded launcher and Flutter. |
 
-The [fresh preflight evidence](preflight.log) confirms the exact blocker: **database Flyway V22 does not match backend source V23**. Startup stopped before packaging or launching. The saved `module-06a5/backend-identity-preflight.json` is dated 2026-11-02 and references a different source commit; it is historical and was not used as current runtime evidence. No database migration or write was attempted.
+The [fresh preflight evidence](preflight.log) confirms the exact blocker: **database Flyway V22 does not match backend source V23**. Startup stopped before packaging or launching. An older preflight referenced a different source commit and was excluded from current runtime evidence. No database migration or write was attempted.
 
 ## Execution results
 

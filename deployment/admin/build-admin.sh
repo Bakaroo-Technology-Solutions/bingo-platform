@@ -7,7 +7,7 @@ source "$REPO_ROOT/deployment/lib/common.sh"
 
 ADMIN_OUT_DIR="$REPO_ROOT/bingo-admin/dist"
 VITE_API_BASE_URL_VALUE="${VITE_API_BASE_URL:-}"
-VITE_DEPLOY_ENVIRONMENT_VALUE="${VITE_DEPLOY_ENVIRONMENT:-${DEPLOY_ENVIRONMENT:-}}"
+VITE_DEPLOY_ENVIRONMENT_VALUE="${VITE_DEPLOY_ENVIRONMENT:-dev}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,11 +25,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --help|-h)
       cat <<'EOF'
-Usage: build-admin.sh --api-base-url https://bingo.example.com [--environment test|prod] [--out-dir directory]
+Usage: build-admin.sh --api-base-url https://bingo.example.com [--environment dev|qa|prod] [--out-dir directory]
 
 Environment variables:
   VITE_API_BASE_URL  Public origin used by the Vite build.
-  VITE_DEPLOY_ENVIRONMENT  Optional test or prod banner selection.
+  VITE_DEPLOY_ENVIRONMENT  Environment selection; defaults to dev.
 EOF
       exit 0
       ;;
@@ -41,12 +41,9 @@ EOF
 done
 
 [[ -n "$VITE_API_BASE_URL_VALUE" ]] || die "VITE_API_BASE_URL is required"
-if [[ -z "$VITE_DEPLOY_ENVIRONMENT_VALUE" && "$VITE_API_BASE_URL_VALUE" == *test.bingo.bakaroo.com* ]]; then
-  VITE_DEPLOY_ENVIRONMENT_VALUE=test
-fi
 case "$VITE_DEPLOY_ENVIRONMENT_VALUE" in
-  ""|test|prod) ;;
-  *) die "VITE_DEPLOY_ENVIRONMENT must be test or prod" ;;
+  dev|qa|prod) ;;
+  *) die "VITE_DEPLOY_ENVIRONMENT must be dev, qa, or prod" ;;
 esac
 
 require_command npm

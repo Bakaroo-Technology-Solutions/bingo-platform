@@ -2,6 +2,8 @@
     "cmake.sourceDirectory": "${workspaceFolder}/bingo-player/windows",
     "java.autobuild.enabled": true,
     "java.configuration.updateBuildConfiguration": "automatic",
+    "java.debug.logLevel": "info",
+    "java.debug.settings.console": "internalConsole",
     "java.import.maven.enabled": true,
     "files.exclude": {
         "**/.git": true,

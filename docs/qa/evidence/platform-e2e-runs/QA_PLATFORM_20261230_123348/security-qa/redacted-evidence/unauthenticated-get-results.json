@@ -1,0 +1,75 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "attempt": "security-unauthenticated-01",
+  "execution_window": "2026-12-30T12:44:43-05:00/2026-12-30T12:45:09-05:00",
+  "origin": "http://127.0.0.1:8080",
+  "health": {
+    "method": "GET",
+    "path": "/actuator/health",
+    "status": 200,
+    "correlation_id": "sqa-20261230124443-health",
+    "body_retained": false
+  },
+  "requests": [
+    {
+      "case_id": "SQA-RUN-01",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 401,
+      "content_type": "application/json",
+      "response_bytes": 232,
+      "correlation_id": "sqa-20261230124509-sqa-run-01-r3",
+      "authorization_header": "absent",
+      "redirect": "none",
+      "raw_body_retained": false
+    },
+    {
+      "case_id": "SQA-RUN-02",
+      "method": "GET",
+      "path": "/api/v1/admin/dashboard/metrics",
+      "status": 401,
+      "content_type": "application/json",
+      "response_bytes": 248,
+      "correlation_id": "sqa-20261230124509-sqa-run-02-r3",
+      "authorization_header": "absent",
+      "redirect": "none",
+      "raw_body_retained": false
+    },
+    {
+      "case_id": "SQA-RUN-03",
+      "method": "GET",
+      "path": "/api/v1/admin/players?page=0&size=1",
+      "status": 401,
+      "content_type": "application/json",
+      "response_bytes": 238,
+      "correlation_id": "sqa-20261230124509-sqa-run-03-r3",
+      "authorization_header": "absent",
+      "redirect": "none",
+      "raw_body_retained": false
+    },
+    {
+      "case_id": "SQA-RUN-04",
+      "method": "GET",
+      "path": "/api/v1/admin/finance/ledger/trial-balance",
+      "status": 401,
+      "content_type": "application/json",
+      "response_bytes": 259,
+      "correlation_id": "sqa-20261230124509-sqa-run-04-r3",
+      "authorization_header": "absent",
+      "redirect": "none",
+      "raw_body_retained": false
+    },
+    {
+      "case_id": "SQA-RUN-05",
+      "method": "GET",
+      "path": "/api/v1/admin/payment-gateway/devices",
+      "status": "NOT_SENT",
+      "reason": "No documented GET in the current checked-in OpenAPI contract",
+      "correlation_id": null
+    }
+  ],
+  "raw_user_data_recorded": false,
+  "raw_response_bodies_retained": false,
+  "application_logs_inspected": false,
+  "database_writes": 0
+}

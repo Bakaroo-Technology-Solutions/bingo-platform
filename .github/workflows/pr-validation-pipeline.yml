@@ -37,7 +37,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
-      SPRING_PROFILES_ACTIVE: test
+      SPRING_PROFILES_ACTIVE: qa
       BINGO_MAVEN_MYSQL_URL: "jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
       BINGO_MAVEN_MYSQL_USERNAME: bingo_qa_maven_runner
       BINGO_MAVEN_MYSQL_PASSWORD: bingo_test

@@ -24,16 +24,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
+        "spring.task.scheduling.enabled=true",
         "app.reporting.schedules-enabled=true",
         "app.reporting.poll-delay=86400000",
         "app.reporting.initial-delay=86400000",
         "app.reporting.cleanup-delay=86400000"
 })
-@ActiveProfiles("test")
 @Transactional
 class ScheduledProcessManagementIntegrationTest extends MySqlIntegrationTest {
     @Autowired private ScheduledProcessControlService controls;

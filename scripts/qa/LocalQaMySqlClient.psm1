@@ -212,7 +212,40 @@ function Invoke-LocalQaMySqlQuery {
     }
 }
 
+function Invoke-LocalQaReadOnlyMySqlQuery {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ExecutablePath,
+        [Parameter(Mandatory)][string]$Username,
+        [Parameter(Mandatory)]
+        [ValidateSet('mysql', 'bingo_qa_test', 'bingo_qa_maven_test')]
+        [string]$Database,
+        [Parameter(Mandatory)][string]$Sql,
+        [Parameter(Mandatory)][securestring]$Password,
+        [Parameter(Mandatory)][string]$Context
+    )
+
+    $statements = @(
+        $Sql -split ';' |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    )
+    if ($statements.Count -eq 0 -or @($statements | Where-Object {
+        $_ -notmatch '^\s*SELECT\b' -and
+        $_ -notmatch '^\s*SHOW GRANTS FOR CURRENT_USER\(\)\s*$'
+    }).Count -gt 0) {
+        throw 'Local QA database snapshots permit SELECT statements and CURRENT_USER grants only.'
+    }
+
+    $result = Invoke-LocalQaMySqlQuery -ExecutablePath $ExecutablePath `
+        -Username $Username -Database $Database -Sql $Sql -Password $Password
+    if ($result.ExitCode -ne 0) {
+        throw (Format-LocalQaMySqlFailure -Result $result -Context $Context)
+    }
+    return ,@($result.Output | ForEach-Object { [string]$_ })
+}
+
 Export-ModuleMember -Function @(
     'Format-LocalQaMySqlFailure',
-    'Invoke-LocalQaMySqlQuery'
+    'Invoke-LocalQaMySqlQuery',
+    'Invoke-LocalQaReadOnlyMySqlQuery'
 )

@@ -1,0 +1,68 @@
+{
+  "runId": "QA_PLATFORM_20261230_134537",
+  "module": "scheduler-isolation",
+  "updatedAt": "2026-12-30T14:05:05-05:00",
+  "source": {
+    "branch": "functional-review",
+    "commit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+    "fingerprint": "E6E2954E446A63FDCD685913B6574B796802589AE935E27343B731EE6B32FEA7"
+  },
+  "decision": "SCHEDULER_ISOLATION_PASS; FULL_PLATFORM_QA_NOT_ASSESSED",
+  "historicalAnomaly": {
+    "sourceRunId": "QA_PLATFORM_20261230_123348",
+    "auditRows": 1358,
+    "sourceMethodsTraced": true,
+    "scheduledGatewayRunsCorrelated": 86,
+    "perRowOperatingSystemProcessIdAvailable": false
+  },
+  "liveRuntime": {
+    "profile": "android-test",
+    "database": "bingo_qa_test",
+    "flyway": 172,
+    "backendPid": 32628,
+    "backendSourceCommit": "9b6a939371cb86697db9dcfa72d13dedd3471d6e",
+    "backendArtifactSha256": "F6C79905A1DB6050949104D448DEE6DAE9FBE98B504D932FB48C4097DFB6E5FF",
+    "globalScheduling": false,
+    "stateChangingJobsEnabled": 0,
+    "unexpectedEnabledJobs": 0,
+    "backendPreflight": "READY",
+    "oldBackendStoppedByExactGuardedRun": true,
+    "stoppedObservationSeconds": 309,
+    "freshBackendObservationSeconds": 309,
+    "auditRowsCreatedAfterOldBackendStop": 0,
+    "auditRowsCreatedAfterFreshBackendStart": 0,
+    "businessAndFinancialAggregatesChanged": false
+  },
+  "regressions": {
+    "mavenUnitTests": {
+      "run": 26,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "backendPolicy": "PASS",
+    "e2ePolicy": "PASS",
+    "qaRepositoryValidator": "PASS",
+    "gitDiffCheck": "PASS"
+  },
+  "independentBlockers": {
+    "mavenSchema": "OPEN; bingo_qa_maven_test V18 versus source V172; unchanged",
+    "financialPosting": "NOT AUTHORIZED; disabled; not attempted",
+    "providerSettlement": "NOT ATTEMPTED",
+    "comprehensiveFunctionalQa": "NOT RESUMED"
+  },
+  "evidencePaths": [
+    "scheduler-inventory.md",
+    "scheduler-root-cause-report.md",
+    "scheduler-isolation-report.md",
+    "scheduler-regression-results.md",
+    "audit-before-after.json",
+    "effective-runtime-job-settings.json",
+    "defect-register.md",
+    "blocker-register.md",
+    "attempts/scheduler-live-backend/readiness.json",
+    "backend-identity.json",
+    "backend-stop-identity.json"
+  ],
+  "resumeBoundary": "Keep ordinary android-test state-changing jobs disabled. Any deliberate scheduler test requires an exact parent-run authorization, exact per-job allowlist, isolated bingo_qa_test identity, financial/external controls disabled, and a new before/after evidence window."
+}

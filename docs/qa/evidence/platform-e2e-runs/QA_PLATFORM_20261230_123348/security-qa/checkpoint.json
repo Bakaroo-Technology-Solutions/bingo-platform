@@ -1,0 +1,42 @@
+{
+  "run_id": "QA_PLATFORM_20261230_123348",
+  "source_commit": "e58d792cdad724f8dc8723b3d6c58360ae14073d",
+  "source_fingerprint": "2B5219C38B50F480480F911639E204E01F1A18777C5F303A5058D8740172AE0C",
+  "artifact_ids": [
+    "backend-sha256:C47E1D0A9CD4F0E9C1D22A00DFD7DD32760B972F52475D9186080BECCF297D69"
+  ],
+  "module": "security-qa",
+  "attempt": "security-unauthenticated-01",
+  "scenarios": [
+    { "scenario_id": "SQA-STATIC-01", "status": "PASS", "attempt": "source-01" },
+    { "scenario_id": "SQA-STATIC-02", "status": "PASS", "attempt": "source-01" },
+    { "scenario_id": "SQA-STATIC-03", "status": "PASS", "attempt": "source-01" },
+    { "scenario_id": "SQA-RUN-01", "status": "PASS", "attempt": "unauthenticated-api-final-01" },
+    { "scenario_id": "SQA-RUN-02", "status": "PASS", "attempt": "unauthenticated-api-final-01" },
+    { "scenario_id": "SQA-RUN-03", "status": "PASS", "attempt": "unauthenticated-api-final-01" },
+    { "scenario_id": "SQA-RUN-04", "status": "PASS", "attempt": "unauthenticated-api-final-01" },
+    { "scenario_id": "SQA-RUN-05", "status": "BLOCKED", "attempt": "openapi-safety-gate-01" },
+    { "scenario_id": "SQA-LIMIT-01", "status": "BLOCKED", "attempt": "not-executed" },
+    { "scenario_id": "SQA-LIMIT-02", "status": "BLOCKED", "attempt": "not-executed" },
+    { "scenario_id": "SQA-LIMIT-03", "status": "BLOCKED", "attempt": "not-executed" },
+    { "scenario_id": "SQA-LIMIT-04", "status": "BLOCKED", "attempt": "not-executed" },
+    { "scenario_id": "SQA-LIMIT-05", "status": "BLOCKED", "attempt": "not-executed" },
+    { "scenario_id": "SQA-LIMIT-06", "status": "BLOCKED", "attempt": "not-executed" }
+  ],
+  "evidence_paths": [
+    "security-qa/SECURITY_QA_REPORT.md",
+    "security-qa/RBAC_PERMISSION_MATRIX.csv",
+    "security-qa/SECURITY_TEST_CASES.csv",
+    "security-qa/SECURITY_DEFECTS.md",
+    "security-qa/redacted-evidence/backend-preflight-summary.json",
+    "security-qa/redacted-evidence/unauthenticated-get-results.json"
+  ],
+  "blockers": [
+    "Authenticated RBAC and token lifecycle remain BLOCKED pending role identities and safe in-process token handling.",
+    "SQA-RUN-05 route is absent from checked-in OpenAPI as a documented GET; no request sent.",
+    "Gateway, audit, financial authorization and runtime sensitive-data coverage remain unexecuted."
+  ],
+  "last_completed_test": "SQA-RUN-04: GET /api/v1/admin/finance/ledger/trial-balance returned HTTP 401 with no redirect.",
+  "next_action": "Await approved role identities and safe local in-process token handling before any authenticated authorization testing.",
+  "updated_at": "2026-12-30T12:45:30-05:00"
+}

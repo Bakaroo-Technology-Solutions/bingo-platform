@@ -8,12 +8,12 @@
     "npm": ">=10"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "vite --config vite.config.ts",
+    "build": "tsc -b && vite build --config vite.config.ts",
     "lint": "eslint src",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
-    "preview": "vite preview",
+    "test": "vitest run --config vite.config.ts",
+    "test:coverage": "vitest run --coverage --config vite.config.ts",
+    "preview": "vite preview --config vite.config.ts",
     "e2e": "playwright test",
     "e2e:payment-gateway": "playwright test tests/e2e/payment-gateways-sidebar.spec.ts",
     "e2e:list": "playwright test --list"

@@ -120,22 +120,20 @@ class GatewayConfigTest {
     @Test
     fun backendProfileUsesOnlyTheSupportedEnvironmentEndpoint() {
         when (GatewayEnvironment.id) {
-            "local" -> {
-                assertEquals("Local", GatewayEnvironment.name)
-                assertEquals("http://10.0.2.2:8080", GatewayEnvironment.backendBaseUrl)
-                assertTrue(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
-            }
-            "development" -> {
+            "dev" -> {
                 assertEquals("Development", GatewayEnvironment.name)
-                assertEquals("https://api.test.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
-                assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+                assertTrue(GatewayEnvironment.backendBaseUrl.startsWith("http://10.0.2.2:"))
+                assertTrue(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
             }
             "qa" -> {
                 assertEquals("QA", GatewayEnvironment.name)
-                assertEquals("https://api.test.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
-                assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
+                assertEquals(
+                    if (BuildConfig.ALLOW_CLEARTEXT_BACKEND) "http://10.0.2.2:8080"
+                    else "https://api.test.bingo.bakaroo.com",
+                    GatewayEnvironment.backendBaseUrl,
+                )
             }
-            "production" -> {
+            "prod" -> {
                 assertEquals("Production", GatewayEnvironment.name)
                 assertEquals("https://api.bingo.bakaroo.com", GatewayEnvironment.backendBaseUrl)
                 assertFalse(BuildConfig.ALLOW_CLEARTEXT_BACKEND)
@@ -164,10 +162,38 @@ class GatewayConfigTest {
                 GatewayEnvironment.backendBaseUrl,
             ),
         )
+        assertTrue(
+            GatewayEnvironment.persistedConfigurationMatches(
+                GatewayEnvironment.id,
+                null,
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                GatewayEnvironment.id,
+                null,
+                "https://different.example.test",
+            ),
+        )
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                GatewayEnvironment.id,
+                "https://different.example.test",
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
         assertFalse(
             GatewayEnvironment.persistedConfigurationMatches(
                 null,
-                if (GatewayEnvironment.id == "production") {
+                null,
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                null,
+                if (GatewayEnvironment.id == "prod") {
                     "https://api.test.bingo.bakaroo.com"
                 } else {
                     "https://api.bingo.bakaroo.com"
@@ -175,6 +201,55 @@ class GatewayConfigTest {
             ),
         )
         assertFalse(GatewayEnvironment.persistedConfigurationMatches(null, null))
+    }
+
+    @Test
+    fun profileOnlyLegacyConfigurationRejectsChangedBackendOrigin() {
+        assertTrue(GatewayEnvironment.legacyProfileMatchesOrigin("qa", "https://api.test.bingo.bakaroo.com"))
+        assertFalse(GatewayEnvironment.legacyProfileMatchesOrigin("qa", "http://10.0.2.2:8080"))
+        assertFalse(GatewayEnvironment.legacyProfileMatchesOrigin("qa", "https://api.bingo.bakaroo.com"))
+        assertFalse(GatewayEnvironment.legacyProfileMatchesOrigin("unknown", "http://10.0.2.2:8080"))
+        assertTrue(GatewayEnvironment.legacyProfileMatchesOrigin("development", "http://10.0.2.2:8080"))
+        assertFalse(
+            GatewayEnvironment.legacyProfileMatchesOrigin(
+                "development",
+                "https://api.test.bingo.bakaroo.com",
+            ),
+        )
+        if (GatewayEnvironment.id == "prod") {
+            assertTrue(GatewayEnvironment.persistedConfigurationMatches("production", null))
+            assertFalse(
+                GatewayEnvironment.persistedConfigurationMatches(
+                    "production", null, "https://api.test.bingo.bakaroo.com",
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun persistedLegacyEnvironmentNamesMapToTheirCanonicalBuildProfile() {
+        val matchingLegacyNames = when (GatewayEnvironment.id) {
+            "dev" -> listOf("local", "development")
+            "qa" -> listOf("android-test", "test", "integration-test", "performance", "performance-test", "staging")
+            "prod" -> listOf("production")
+            else -> throw AssertionError("Unsupported gateway profile: ${GatewayEnvironment.id}")
+        }
+
+        matchingLegacyNames.forEach { legacyName ->
+            assertTrue(
+                "$legacyName should map to ${GatewayEnvironment.id}",
+                GatewayEnvironment.persistedConfigurationMatches(
+                    legacyName,
+                    GatewayEnvironment.backendBaseUrl,
+                ),
+            )
+        }
+        assertFalse(
+            GatewayEnvironment.persistedConfigurationMatches(
+                if (GatewayEnvironment.id == "prod") "staging" else "production",
+                GatewayEnvironment.backendBaseUrl,
+            ),
+        )
     }
 
     @Test

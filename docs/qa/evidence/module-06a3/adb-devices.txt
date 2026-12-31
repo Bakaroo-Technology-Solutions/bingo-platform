@@ -1,8 +1,0 @@
-COMMAND: C:\Users\16414\AppData\Local\Android\Sdk\platform-tools\adb.exe devices -l
-STATUS: EXITED
-EXIT_CODE: -1073740791
-TIMEOUT_MS: 10000
---- stdout ---
-
---- stderr ---
-10-26 13:38:51.281 26640  1384 F adb.exe : adb_utils.cpp:315 Cannot mkdir '\.android': Permission denied

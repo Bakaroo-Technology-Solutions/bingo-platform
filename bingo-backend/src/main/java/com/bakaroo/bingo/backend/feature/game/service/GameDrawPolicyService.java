@@ -7,6 +7,7 @@ import com.bakaroo.bingo.backend.common.idempotency.IdempotentResult;
 import com.bakaroo.bingo.backend.common.idempotency.IdempotencyService;
 import com.bakaroo.bingo.backend.common.request.RequestHashService;
 import com.bakaroo.bingo.backend.feature.audit.service.AuditLogService;
+import com.bakaroo.bingo.backend.feature.audit.aspect.AuditLogExcluded;
 import com.bakaroo.bingo.backend.feature.auth.service.BingoUserPrincipal;
 import com.bakaroo.bingo.backend.feature.auth.service.TransactionalStaffAuthorizationService;
 import com.bakaroo.bingo.backend.feature.game.config.GameDrawPolicyProperties;
@@ -181,6 +182,7 @@ public class GameDrawPolicyService {
     }
 
     @Transactional
+    @AuditLogExcluded
     public void activateDuePolicies(Instant now) {
         lockPolicyControl();
         activateDuePoliciesLocked(now);
@@ -270,7 +272,7 @@ public class GameDrawPolicyService {
         return readVersion(version, false);
     }
 
-    private void activateDuePoliciesLocked(Instant now) {
+    private int activateDuePoliciesLocked(Instant now) {
         List<Long> dueVersions = jdbc.query(
                 """
                 select policy_version from game_draw_policy_versions
@@ -301,7 +303,12 @@ public class GameDrawPolicyService {
                         "GAME_DRAW_POLICY_STATUS_CONFLICT",
                         "A scheduled draw policy changed while it was being activated");
             }
+            audit.record(null, "ACTIVATE_DUE_POLICIES", "GAME_DRAW_POLICY", version, null, UUID.randomUUID().toString(),
+                    Map.of("schemaVersion", 1, "outcome", "SUCCESS",
+                            "service", "GameDrawPolicyService", "method", "activateDuePolicies",
+                            "policyVersion", version, "trigger", "effective-time"));
         }
+        return dueVersions.size();
     }
 
     private GameDrawPolicyVersionResponse readEffectiveAt(Instant effectiveAt) {

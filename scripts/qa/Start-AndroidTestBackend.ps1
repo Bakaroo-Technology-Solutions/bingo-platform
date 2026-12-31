@@ -5,7 +5,8 @@ param(
     [Alias('ParentRunId')]
     [string]$RunId,
     [string]$RestartOwnedRunId,
-    [switch]$ProvisionAndroidTestFixtures
+    [switch]$ProvisionAndroidTestFixtures,
+    [switch]$StopOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,7 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $backendRoot = Join-Path $repoRoot 'bingo-backend'
 $envFile = Join-Path $backendRoot '.env.test'
 $testResources = Join-Path $backendRoot 'src\test\resources'
-$evidenceRoot = Join-Path $repoRoot 'docs\qa\evidence\platform-e2e-runs'
+$evidenceRoot = Join-Path $repoRoot 'test-results\qa-runs'
 $policyModule = Join-Path $PSScriptRoot 'AndroidTestBackendPolicy.psm1'
 Import-Module $policyModule -Force
 Import-Module (Join-Path $PSScriptRoot 'LocalAndroidTestDatabaseBootstrap.psm1') -Force
@@ -39,6 +40,12 @@ if ($identity.Name -notmatch '\\16414$' -or $env:USERPROFILE -cne 'C:\Users\1641
     throw 'Run this launcher as EQUAR-DELL-XPS1\16414 with USERPROFILE C:\Users\16414.'
 }
 if ($Port -ne 8080) { throw 'The isolated Android-test backend must use port 8080.' }
+if ($StopOnly -and [string]::IsNullOrWhiteSpace($RestartOwnedRunId)) {
+    throw 'StopOnly requires the exact positively identified prior QA run ID.'
+}
+if ($StopOnly -and $ProvisionAndroidTestFixtures) {
+    throw 'StopOnly cannot be combined with fixture provisioning.'
+}
 if (-not (Test-Path -LiteralPath $envFile)) { throw 'Ignored bingo-backend/.env.test is missing.' }
 if (-not (Test-Path -LiteralPath $testResources)) { throw 'Backend test profile resources are missing.' }
 
@@ -105,6 +112,9 @@ $null = Assert-AndroidTestFunctionalParentRunReadiness `
     -CurrentSourceFingerprint $sourceBaseline.Fingerprint
 
 $existingListeners = @(Get-AndroidTestTcpListenerPids -Port $Port)
+if ($StopOnly -and $existingListeners.Count -ne 1) {
+    throw 'StopOnly requires exactly one existing local backend listener.'
+}
 if ($existingListeners.Count -gt 0) {
     $existingIdentity = $null
     $existingVerification = $null
@@ -162,6 +172,36 @@ if ($existingListeners.Count -gt 0) {
     if ($remainingListeners.Count -gt 0) {
         throw 'Port 8080 was claimed after authorized shutdown; no replacement backend was started.'
     }
+    if ($StopOnly) {
+        $stopIdentityPath = Join-Path $runEvidenceDir 'backend-stop-identity.json'
+        if (Test-Path -LiteralPath $stopIdentityPath) {
+            throw 'The parent run already contains stop evidence; refusing to overwrite it.'
+        }
+        $stopIdentity = [ordered]@{
+            runId = $RunId
+            parentRunId = $RunId
+            operation = 'guarded-stop-only'
+            stoppedRunId = [string]$currentVerification.Identity.runId
+            processId = [int]$currentVerification.Identity.processId
+            processStartedAt = [string]$currentVerification.Identity.processStartedAt
+            priorSourceCommit = [string]$currentVerification.Identity.sourceCommit
+            priorArtifactSha256 = [string]$currentVerification.Identity.artifactSha256
+            sourceCommit = $sourceBaseline.SourceCommit
+            sourceFingerprint = $sourceBaseline.Fingerprint
+            stoppedAt = [DateTimeOffset]::UtcNow.ToString('o')
+            listenerAbsentAfterStop = $true
+        }
+        [System.IO.File]::WriteAllText(
+            $stopIdentityPath,
+            ($stopIdentity | ConvertTo-Json -Depth 4) + [Environment]::NewLine,
+            [System.Text.UTF8Encoding]::new($false)
+        )
+        Write-Host "Guarded stop verified: stopped only PID $($currentVerification.Identity.processId) from run $($currentVerification.Identity.runId)."
+        Write-Host "Stop evidence: $stopIdentityPath. No replacement backend was started."
+        $backendLifecycleLock.Dispose()
+        $backendLifecycleLock = $null
+        return
+    }
 }
 if (Test-Path -LiteralPath $identityFile) {
     throw 'The parent run already contains backend identity evidence but no reusable listener; preserve it and use a new parent run.'
@@ -218,6 +258,7 @@ if (-not [string]::IsNullOrWhiteSpace($MySqlUsername)) {
     $mysqlUser = $configuredUsername
 }
 if ($mysqlUser -notmatch '^[A-Za-z0-9_]+$') { throw 'MySQL username contains unsupported characters.' }
+if ($mysqlUser -ieq 'root') { throw 'The functional QA backend requires a scoped, non-root MySQL account.' }
 
 $mysqlPassword = [string]$settings['BINGO_TEST_MYSQL_PASSWORD']
 if ((-not [string]::IsNullOrWhiteSpace($MySqlUsername) -and $mysqlUser -cne $configuredUsername) -or
@@ -284,16 +325,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Read-only MySQL identity query failed.' }
     $mysqlIdentity = Assert-AndroidTestMysqlIdentity -IdentityRow ([string]($identityRow | Select-Object -First 1)) -ConfiguredUsername $mysqlUser
 
-    if ($mysqlUser -cne 'root') {
-        $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
-        if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
-        $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
-        if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
-            throw 'Refusing startup: authenticated QA application account could not be parsed.'
-        }
-        Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
-            -Username $mysqlUser -HostName $accountParts[1]
+    $grants = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute 'SHOW GRANTS FOR CURRENT_USER()'
+    if ($LASTEXITCODE -ne 0 -or -not $grants) { throw 'Read-only MySQL grant query failed.' }
+    $accountParts = $mysqlIdentity.CurrentUser -split '@', 2
+    if ($accountParts.Count -ne 2 -or $accountParts[0] -cne $mysqlUser) {
+        throw 'Refusing startup: authenticated QA application account could not be parsed.'
     }
+    Assert-AndroidTestBootstrapApplicationGrants -Grants @($grants) `
+        -Username $mysqlUser -HostName $accountParts[1]
 
     $flywayHistorySql = Get-LocalQaFlywayHistorySql -Lane Functional
     $flywayRows = & $mysqlCommand.Source --protocol=TCP --host=127.0.0.1 --port=3306 --user=$mysqlUser --database=bingo_qa_test --batch --raw --skip-column-names --execute $flywayHistorySql
@@ -305,7 +344,8 @@ try {
 $migrationRoot = Join-Path $backendRoot 'src\main\resources\db\migration'
 $migrationDirectories = @(
     (Join-Path $migrationRoot 'common'),
-    (Join-Path $migrationRoot 'test')
+    (Join-Path $migrationRoot 'test'),
+    (Join-Path $migrationRoot 'history-release')
 )
 foreach ($migrationDirectory in $migrationDirectories) {
     if (-not (Test-Path -LiteralPath $migrationDirectory -PathType Container)) {
@@ -380,7 +420,7 @@ $jar = Get-ChildItem -LiteralPath $buildDirectory -Filter 'bingo-backend-*.jar' 
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $jar) { throw 'Packaged backend JAR was not found.' }
 $jarHash = (Get-FileHash -LiteralPath $jar.FullName -Algorithm SHA256).Hash
-$resourceUri = ([Uri]::new(($testResources.TrimEnd('\') + '\'))).AbsoluteUri
+$resourceUri = ([Uri]::new((Join-Path $testResources 'qa-functional-overrides.yml'))).AbsoluteUri
 
 $env:BINGO_TEST_MYSQL_URL = $settings.BINGO_TEST_MYSQL_URL
 $env:BINGO_TEST_MYSQL_USERNAME = $mysqlUser
@@ -400,9 +440,21 @@ if ($ProvisionAndroidTestFixtures) {
 $args = @(
     '-jar', "`"$($jar.FullName)`"",
     "--spring.config.additional-location=$resourceUri",
-    '--spring.profiles.active=android-test',
+    '--spring.profiles.active=qa',
+    '--app.qa.lane=local-functional',
     '--server.address=127.0.0.1',
     "--server.port=$Port",
+    '--app.jobs.enabled=false',
+    '--spring.task.scheduling.enabled=false',
+    '--app.jobs.live-draw-enabled=false',
+    '--app.jobs.scheduled-session-start-enabled=false',
+    '--app.jobs.policy-activation-enabled=false',
+    '--app.jobs.automatic-claim-sweep-enabled=false',
+    '--app.jobs.unclaimed-win-report-enabled=false',
+    '--app.reporting.schedules-enabled=false',
+    '--app.payment-gateway.matching-recovery-enabled=false',
+    '--app.payment-gateway.financial-reconciliation-enabled=false',
+    '--app.payment-gateway.retention-enabled=false',
     '--app.qa.test-runtime-identity-reporting-enabled=true',
     '--app.wallet.deposit-simulation-enabled=false',
     '--app.wallet.adjustment-simulation-enabled=false',
@@ -415,9 +467,11 @@ $args = @(
     '--spring.mail.properties.mail.smtp.starttls.enable=false',
     '--spring.mail.properties.mail.smtp.starttls.required=false',
     '--app.notifications.scheduled-dispatch-enabled=false',
+    '--app.notifications.game-reminders-enabled=false',
     '--app.notifications.external-delivery-enabled=false',
     '--app.notifications.fcm.enabled=false',
-    '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test',
+    '--app.email.provider=smtp',
+    '--spring.flyway.locations=classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release',
     '--CORS_ALLOWED_ORIGINS=http://127.0.0.1:5174',
     "--app.qa.android-test-fixtures-bootstrap-enabled=$($ProvisionAndroidTestFixtures.IsPresent.ToString().ToLowerInvariant())",
     '--spring.jpa.hibernate.ddl-auto=validate',
@@ -453,15 +507,36 @@ try {
     $settings['BINGO_TEST_MYSQL_PASSWORD'] = $null
 }
 
-$identityPattern = 'QA_TEST_RUNTIME_IDENTITY .*profiles=android-test database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' + [regex]::Escape([string]$dbFlyway) + ' '
+$identityPattern = 'QA_TEST_RUNTIME_IDENTITY .*profiles=qa lane=local-functional database=bingo_qa_test jdbcHost=127\.0\.0\.1 jdbcPort=3306 flyway=' + [regex]::Escape([string]$dbFlyway) + ' '
 $verified = $false
+$runtimeJobSettings = $null
+$runtimeSettingsValidationFailed = $false
 for ($attempt = 0; $attempt -lt 90; $attempt++) {
     Start-Sleep -Seconds 1
     if ($process.HasExited) { break }
     $captured = @()
     if (Test-Path -LiteralPath $stdoutLog) { $captured += Get-Content -LiteralPath $stdoutLog -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $stderrLog) { $captured += Get-Content -LiteralPath $stderrLog -ErrorAction SilentlyContinue }
-    if (($captured -join "`n") -match $identityPattern) {
+    $jobSettingsLine = [string]($captured | Where-Object {
+        $_ -match 'QA_TEST_RUNTIME_JOB_SETTINGS \{.*\}$'
+    } | Select-Object -First 1)
+    $jobSettingsMatch = [regex]::Match($jobSettingsLine, 'QA_TEST_RUNTIME_JOB_SETTINGS (?<json>\{.*\})$')
+    if ($jobSettingsMatch.Success) {
+        try {
+            $runtimeJobSettings = $jobSettingsMatch.Groups['json'].Value | ConvertFrom-Json
+            $null = Assert-AndroidTestScheduledJobsDisabled -Settings $runtimeJobSettings
+            if ([string]$runtimeJobSettings.sourceCommit -cne ([string]$commit).Trim() -or
+                [string]$runtimeJobSettings.artifactSha256 -cne $jarHash -or
+                [string]$runtimeJobSettings.sourceSha256 -cne $sourceSha256) {
+                throw 'Runtime scheduled-job evidence does not match the launched source and artifact.'
+            }
+        } catch {
+            $runtimeJobSettings = $null
+            $runtimeSettingsValidationFailed = $true
+            break
+        }
+    }
+    if (($captured -join "`n") -match $identityPattern -and $null -ne $runtimeJobSettings) {
         try {
             $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/actuator/health" -TimeoutSec 3
             if ($health.status -eq 'UP') { $verified = $true; break }
@@ -471,7 +546,12 @@ for ($attempt = 0; $attempt -lt 90; $attempt++) {
 
 if (-not $verified) {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-    throw "Backend identity/health verification failed. Preserve the run logs at $runRuntimeDir; do not run E2E until reviewed."
+    $failureReason = if ($runtimeSettingsValidationFailed) {
+        'Backend reported unsafe or malformed state-changing scheduler settings.'
+    } else {
+        'Backend identity/health verification failed.'
+    }
+    throw "$failureReason Preserve the run logs at $runRuntimeDir; do not run E2E until reviewed."
 }
 
 $process = Get-Process -Id $process.Id -ErrorAction Stop
@@ -480,7 +560,8 @@ $status = [ordered]@{
     runId = $runId
     parentRunId = $runId
     verifiedAt = (Get-Date).ToString('o')
-    profile = 'android-test'
+    profile = 'qa'
+    qaLane = 'local-functional'
     database = 'bingo_qa_test'
     jdbcHost = '127.0.0.1'
     jdbcPort = 3306
@@ -493,6 +574,7 @@ $status = [ordered]@{
     bindAddress = '127.0.0.1'
     drawScheduler = 'disabled'
     financialPostingAndSimulation = 'disabled'
+    runtimeJobSettings = $runtimeJobSettings
     processId = $process.Id
     processStartedAt = $process.StartTime.ToUniversalTime().ToString('o')
     javaExecutable = (Get-Process -Id $process.Id -ErrorAction Stop).Path
@@ -522,7 +604,7 @@ try {
         Remove-Item -LiteralPath $identityTemporaryFile -Force
     }
 }
-Write-Host "Verified QA backend: profile=android-test database=bingo_qa_test flyway=V$dbFlyway scheduler=disabled financial-posting=disabled"
+Write-Host "Verified QA backend: profile=qa lane=local-functional database=bingo_qa_test flyway=V$dbFlyway stateful-jobs=disabled financial-posting=disabled"
 Write-Host "Backend PID: $($process.Id), run: $runId, bind: 127.0.0.1. Sanitized identity evidence: $identityFile"
 $backendLifecycleLock.Dispose()
 $backendLifecycleLock = $null

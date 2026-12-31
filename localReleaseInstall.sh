@@ -11,7 +11,7 @@ ANDROID_PACKAGE="com.bakaroo.bingo_app"
 ANDROID_BUILD_ENV=()
 IOS_BUNDLE_ID="com.bakaroo.bingo.bingoApp"
 TARGET_PLATFORM="${1:-both}"
-TARGET_ENVIRONMENT="${2:-prod}"
+TARGET_ENVIRONMENT="${2:-}"
 API_BASE_URL=""
 API_HOST=""
 API_CONFIG_ARGS=()
@@ -21,12 +21,12 @@ LOCAL_API_LOOPBACK=false
 ANDROID_EMULATOR_DNS_SERVERS="${ANDROID_EMULATOR_DNS_SERVERS:-8.8.8.8,1.1.1.1}"
 
 usage() {
-  echo "Usage: $(basename "$0") {android|ios|ios-physical|both} [local|test|prod]" >&2
-  echo "Examples: $(basename "$0") android test | $(basename "$0") android prod | $(basename "$0") ios test | $(basename "$0") ios prod" >&2
-  echo "Local examples: $(basename "$0") android local | $(basename "$0") ios local" >&2
+  echo "Usage: $(basename "$0") {android|ios|ios-physical|both} {dev|qa|prod}" >&2
+  echo "Examples: $(basename "$0") android qa | $(basename "$0") android prod | $(basename "$0") ios qa | $(basename "$0") ios prod" >&2
+  echo "Local examples: $(basename "$0") android dev | $(basename "$0") ios dev" >&2
   echo "Local API: auto-detects the Mac's private LAN IPv4 address on port 8080; set LOCAL_API_BASE_URL to override." >&2
   echo "The local backend launcher binds to 0.0.0.0 by default; local builds use debug mode (physical iOS uses profile mode)." >&2
-  echo "Platform defaults to both; environment defaults to prod." >&2
+  echo "Select the environment explicitly; production is never selected by default." >&2
   echo "Android emulator DNS fallback: ANDROID_EMULATOR_DNS_SERVERS (default: 8.8.8.8,1.1.1.1)" >&2
 }
 
@@ -180,7 +180,7 @@ if (( $# > 2 )); then
 fi
 
 case "$TARGET_ENVIRONMENT" in
-  local)
+  dev)
     if [[ -n "${LOCAL_API_BASE_URL:-}" ]]; then
       API_BASE_URL="$LOCAL_API_BASE_URL"
     else
@@ -188,15 +188,15 @@ case "$TARGET_ENVIRONMENT" in
       API_BASE_URL="http://$(detect_local_lan_ip):8080"
       echo "Using detected local API: $API_BASE_URL"
     fi
-    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
+    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL" --dart-define=BINGO_ENVIRONMENT=dev)
     MOBILE_BUILD_MODE=debug
     ANDROID_APK="$APP_DIR/build/app/outputs/flutter-apk/app-debug.apk"
     ANDROID_PACKAGE="com.bakaroo.bingo_app.local"
     ANDROID_BUILD_ENV=("ORG_GRADLE_PROJECT_playerApplicationId=$ANDROID_PACKAGE")
     ;;
-  test)
+  qa)
     API_BASE_URL="https://api.test.bingo.bakaroo.com"
-    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL")
+    API_CONFIG_ARGS=(--dart-define="API_BASE_URL=$API_BASE_URL" --dart-define=BINGO_ENVIRONMENT=qa)
     ;;
   prod)
     API_BASE_URL="https://api.bingo.bakaroo.com"
@@ -216,7 +216,7 @@ case "$TARGET_ENVIRONMENT" in
     ;;
 esac
 API_HOST="${API_BASE_URL#https://}"
-if [[ "$TARGET_ENVIRONMENT" == local ]]; then
+if [[ "$TARGET_ENVIRONMENT" == dev ]]; then
   require_command python3
   local_url_metadata="$(python3 - "$API_BASE_URL" <<'PYURL'
 import ipaddress
@@ -359,7 +359,7 @@ if [[ "$install_ios" == true && $ios_device_count == 0 && $ios_physical_device_c
   exit 1
 fi
 
-if [[ "$TARGET_ENVIRONMENT" == local && "$LOCAL_API_LOOPBACK" == true && $ios_physical_device_count -gt 0 ]]; then
+if [[ "$TARGET_ENVIRONMENT" == dev && "$LOCAL_API_LOOPBACK" == true && $ios_physical_device_count -gt 0 ]]; then
   echo "ERROR: Physical iPhones cannot reach the Mac through localhost. Unset LOCAL_API_BASE_URL to use the detected LAN address, or set it to the Mac's private LAN IPv4 address. The backend must be started with its LAN bind enabled; deployment/deploy-local.sh does this by default." >&2
   exit 1
 fi
@@ -369,7 +369,7 @@ if [[ "$install_android" == true ]]; then
   for index in "${!android_devices[@]}"; do
     echo "  Android ${android_device_types[$index]}: ${android_devices[$index]}"
     serial="${android_devices[$index]}"
-    if [[ "$TARGET_ENVIRONMENT" == local ]]; then
+    if [[ "$TARGET_ENVIRONMENT" == dev ]]; then
       if [[ "$LOCAL_API_LOOPBACK" == true ]]; then
         echo "Forwarding Android $serial port $LOCAL_API_PORT to the Mac backend..."
         adb -s "$serial" reverse "tcp:$LOCAL_API_PORT" "tcp:$LOCAL_API_PORT"
@@ -478,7 +478,7 @@ if [[ "$install_ios" == true && $ios_physical_device_count -gt 0 ]]; then
   # Include the environment's API argument so this array is never empty under
   # macOS Bash 3.2 with nounset enabled.
   ios_physical_config_args=("${API_CONFIG_ARGS[@]}")
-  if [[ "$TARGET_ENVIRONMENT" == local && "$ios_physical_build_mode" == debug ]]; then
+  if [[ "$TARGET_ENVIRONMENT" == dev && "$ios_physical_build_mode" == debug ]]; then
     ios_physical_build_mode=profile
     ios_physical_config_args+=(--dart-define=BINGO_LOCAL_DEVELOPMENT=true)
   fi

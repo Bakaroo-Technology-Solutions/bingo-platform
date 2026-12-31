@@ -78,7 +78,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     env:
-      SPRING_PROFILES_ACTIVE: test
+      SPRING_PROFILES_ACTIVE: qa
       BINGO_MAVEN_MYSQL_URL: "jdbc:mysql://127.0.0.1:3306/bingo_qa_maven_test?createDatabaseIfNotExist=false&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
       BINGO_MAVEN_MYSQL_USERNAME: bingo_qa_maven_runner
       BINGO_MAVEN_MYSQL_PASSWORD: bingo_test
@@ -164,8 +164,8 @@ jobs:
     timeout-minutes: 45
     environment: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
     env:
-      DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
-      SPRING_PROFILES_ACTIVE: prod
+      DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
+      SPRING_PROFILES_ACTIVE: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
       MYSQL_DATABASE: ${{ github.ref == 'refs/heads/release' && 'bingo' || 'bingotest' }}
       SERVER_PORT: ${{ github.ref == 'refs/heads/release' && '8081' || '8091' }}
       MYSQL_SSL_MODE: VERIFY_IDENTITY
@@ -311,13 +311,15 @@ jobs:
         if: needs.detect-changes.outputs.admin == 'true'
         working-directory: bingo-admin
         env:
-          VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'test' }}
+          VITE_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
         run: |
           npm ci
           npm run build
       - name: Build public website
         if: needs.detect-changes.outputs.website == 'true'
         working-directory: bingo-website
+        env:
+          PUBLIC_DEPLOY_ENVIRONMENT: ${{ github.ref == 'refs/heads/release' && 'prod' || 'qa' }}
         run: |
           npm ci
           npm run check

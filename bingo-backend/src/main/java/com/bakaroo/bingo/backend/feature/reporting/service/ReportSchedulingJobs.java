@@ -17,7 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Durable report schedule poller; DB row locks make claims safe across backend replicas. */
 @Component
-@ConditionalOnProperty(prefix="app.reporting",name="schedules-enabled",havingValue="true",matchIfMissing=true)
+@ConditionalOnProperty(prefix = "app.reporting", name = "schedules-enabled",
+        havingValue = "true", matchIfMissing = true)
 public class ReportSchedulingJobs {
     private static final Logger log=LoggerFactory.getLogger(ReportSchedulingJobs.class);
     private final ReportManagementService management;
@@ -29,7 +30,6 @@ public class ReportSchedulingJobs {
     public ReportSchedulingJobs(ReportManagementService management,@Qualifier("reportingExecutor") ThreadPoolTaskExecutor executor,
             ScheduledProcessHealthRegistry health, ScheduledProcessControlService controls, JdbcTemplate jdbc) {
         this.management=management; this.executor=executor; this.health=health; this.controls=controls; this.jdbc=jdbc;
-        management.recoverRuns(Instant.now().minus(Duration.ofMinutes(30)));
     }
 
     @Scheduled(fixedDelayString="${app.reporting.poll-delay:5000}",initialDelayString="${app.reporting.initial-delay:5000}")

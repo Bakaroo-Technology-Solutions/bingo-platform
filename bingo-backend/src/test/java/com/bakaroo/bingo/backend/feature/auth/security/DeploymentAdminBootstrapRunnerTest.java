@@ -87,22 +87,19 @@ class DeploymentAdminBootstrapRunnerTest {
     }
 
     @Test
-    void testAllowsAuthorizedInitialBootstrapButRejectsRecoveryAndUnapprovedRecipients() {
+    void nonProductionEnvironmentRejectsBootstrapAndRecovery() {
         when(service.isInitialBootstrapCompleted()).thenReturn(false);
 
-        runner(true, "admin@example.test", false, "test").run(null);
-
-        verify(service).isInitialBootstrapCompleted();
-        verify(service).initializeInitialAdministrators(
-                java.util.List.of("admin@example.test"), "bootstrap-operator", "security-approver", "IDV-1", "CHG-1");
-        verifyNoMoreInteractions(service);
-
         assertThrows(IllegalStateException.class,
-                () -> runner(false, "", true, "test").run(null));
+                () -> runner(true, "admin@example.test", false, "qa").run(null));
+        assertThrows(IllegalStateException.class,
+                () -> runner(false, "", true, "qa").run(null));
         assertThrows(IllegalStateException.class,
                 () -> runner(false, "admin@example.test", false, "test").run(null));
         assertThrows(IllegalStateException.class,
                 () -> runner(true, "admin@example.test", false, "").run(null));
+        verify(service, times(3)).isInitialBootstrapCompleted();
+        verifyNoMoreInteractions(service);
     }
 
     private DeploymentAdminBootstrapRunner runner(boolean initialEnabled, String emails, boolean recoveryEnabled) {

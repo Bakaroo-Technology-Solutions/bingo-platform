@@ -1,0 +1,82 @@
+spring:
+  task:
+    scheduling:
+      enabled: false
+  datasource:
+    url: ${BINGO_TEST_MYSQL_URL}
+    username: ${BINGO_TEST_MYSQL_USERNAME}
+    password: ${BINGO_TEST_MYSQL_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    url: ${BINGO_TEST_MYSQL_URL}
+    user: ${BINGO_TEST_MYSQL_USERNAME}
+    password: ${BINGO_TEST_MYSQL_PASSWORD}
+    locations: classpath:db/migration/common,classpath:db/migration/test,classpath:db/migration/history-release
+    schemas: bingo_qa_test
+    default-schema: bingo_qa_test
+    create-schemas: false
+    clean-disabled: true
+    validate-on-migrate: true
+  mail:
+    host: 127.0.0.1
+    port: 1025
+    username: ""
+    password: ""
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+            required: false
+
+app:
+  rbac:
+    migration-preflight:
+      require-active-administrator: false
+  jobs:
+    enabled: false
+    live-draw-enabled: false
+    scheduled-session-start-enabled: false
+    policy-activation-enabled: false
+    automatic-claim-sweep-enabled: false
+    unclaimed-win-report-enabled: false
+  reporting:
+    schedules-enabled: false
+  payment-gateway:
+    matching-recovery-enabled: false
+    financial-reconciliation-enabled: false
+    retention-enabled: false
+  qa:
+    lane: local-functional
+    bootstrap:
+      enabled: false
+    test-runtime-identity-reporting-enabled: false
+    synthetic-financial-tests-enabled: false
+    android-test-fixtures-bootstrap-enabled: false
+  email:
+    provider: smtp
+  notifications:
+    scheduled-dispatch-enabled: false
+    game-reminders-enabled: false
+    external-delivery-enabled: false
+    fcm:
+      enabled: false
+  wallet:
+    deposit-simulation-enabled: false
+    adjustment-simulation-enabled: false
+    bank-account-encryption-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  security:
+    jwt:
+      secret: test-secret-key-test-secret-key-test-secret-key
+      access-token-ttl-seconds: 3600
+
+management:
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
