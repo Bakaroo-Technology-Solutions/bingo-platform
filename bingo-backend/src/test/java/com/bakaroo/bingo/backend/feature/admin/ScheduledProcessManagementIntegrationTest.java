@@ -28,6 +28,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
+        "spring.task.scheduling.enabled=true",
         "app.reporting.schedules-enabled=true",
         "app.reporting.poll-delay=86400000",
         "app.reporting.initial-delay=86400000",

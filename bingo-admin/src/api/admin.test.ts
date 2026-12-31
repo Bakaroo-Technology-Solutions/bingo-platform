@@ -322,12 +322,13 @@ describe("admin API client", () => {
     expect(httpMock.get).toHaveBeenCalledTimes(1);
   });
 
-  it("sends admin login credentials only to the login endpoint", async () => {
+  it("sends admin login credentials through the unauthenticated client", async () => {
     const request = { email: "admin@example.test", password: "disposable-test-password" };
 
     await login(request);
 
-    expect(httpMock.post).toHaveBeenCalledWith("/api/v1/admin/login", request);
+    expect(publicHttpMock.post).toHaveBeenCalledWith("/api/v1/admin/login", request);
+    expect(httpMock.post).not.toHaveBeenCalled();
   });
 
   it("uses the admin-only player verification queue and immutable review history routes", async () => {
