@@ -16,13 +16,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bingo_player/l10n/app_localizations.dart';
 
 class GameHistoryScreen extends ConsumerStatefulWidget {
-  const GameHistoryScreen({super.key});
+  const GameHistoryScreen({super.key, this.initialDeepLink});
+  final String? initialDeepLink;
 
   @override
   ConsumerState<GameHistoryScreen> createState() => _GameHistoryScreenState();
 }
 
 class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
+  bool _initialDeepLinkHandled = false;
   late Future<
     ({
       List<PlayerGameHistoryItem> entries,
@@ -61,6 +63,64 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l.errorGeneric)));
+    }
+  }
+
+  Future<void> _openSession(int sessionId) async {
+    final l = AppLocalizations.of(context)!;
+    try {
+      final session = await ref
+          .read(lobbyRepositoryProvider)
+          .getSession(sessionId);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => SessionDetailScreen(session: session),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l.errorGeneric)));
+    }
+  }
+
+  void _openInitialDeepLink(
+    List<PlayerGameHistoryItem> entries,
+    List<WinClaimRecord> claims,
+  ) {
+    if (_initialDeepLinkHandled || widget.initialDeepLink == null) return;
+    _initialDeepLinkHandled = true;
+    final segments = Uri.tryParse(widget.initialDeepLink!)?.pathSegments ?? [];
+    if (segments.length < 2) return;
+    final id = int.tryParse(segments.last);
+    if (id == null) return;
+    switch (segments[0]) {
+      case 'games':
+        if (segments.length >= 3 &&
+            (segments[1] == 'history' || segments[1] == 'sessions')) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _openSession(id);
+          });
+        }
+        return;
+      case 'tickets':
+        final entry = entries.where((item) => item.ticketId == id).firstOrNull;
+        if (entry != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _openGame(entry);
+          });
+        }
+        return;
+      case 'claims':
+        final claim = claims.where((item) => item.id == id).firstOrNull;
+        if (claim != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _openSession(claim.sessionId);
+          });
+        }
+        return;
     }
   }
 
@@ -159,6 +219,7 @@ class _GameHistoryScreenState extends ConsumerState<GameHistoryScreen> {
         final claims = data?.claims ?? const <WinClaimRecord>[];
         final entitlements =
             data?.entitlements ?? const <PlayerPrizeEntitlement>[];
+        _openInitialDeepLink(entries, claims);
         if (entries.isEmpty && claims.isEmpty && entitlements.isEmpty) {
           return Center(
             child: Text(AppLocalizations.of(context)!.gameHistoryEmpty),

@@ -285,15 +285,15 @@ class _WalletScreenState extends ConsumerState<WalletScreen>
                       vertical: 11,
                     ),
                     decoration: BoxDecoration(
-                      color: BingoGamePalette.lilac,
-                      border: Border.all(color: const Color(0xFFDCD2FA)),
+                      color: colorScheme.secondaryContainer,
+                      border: Border.all(color: colorScheme.outlineVariant),
                       borderRadius: BorderRadius.circular(13),
                     ),
                     child: SelectableText(
                       '${localizations.yourReferralCode}: $referralCode',
                       key: const ValueKey('player-referral-code'),
-                      style: const TextStyle(
-                        color: BingoGamePalette.primaryDark,
+                      style: TextStyle(
+                        color: colorScheme.onSecondaryContainer,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -413,7 +413,6 @@ class _DepositSubmissionScreenState
   bool _pendingDepositRestoreFailed = false;
   bool _pendingDepositRestoreStarted = false;
   bool _submittingDeposit = false;
-  int? _selectedReceivingAccountId;
   _DepositEntryMethod _entryMethod = _DepositEntryMethod.pasteSms;
   _DepositSmsParseState _smsParseState = _DepositSmsParseState.none;
   bool _hasParsedValues = false;
@@ -600,27 +599,14 @@ class _DepositSubmissionScreenState
     Navigator.of(context).pop(false);
   }
 
-  Future<void> _confirmDeposit(
-    String currency, {
-    int? receivingBankAccountId,
-    required bool receivingAccountRequired,
-  }) async {
+  Future<void> _confirmDeposit(String currency) async {
     if (_restoringPendingDeposit || _pendingDepositRestoreFailed) return;
     if (_depositOutcomeUnknown && _pendingDeposit != null) {
       await _submitPendingDeposit();
       return;
     }
-    if (receivingAccountRequired && receivingBankAccountId == null) {
-      setState(
-        () => _depositError = AppLocalizations.of(
-          context,
-        )!.depositReceivingAccountRequired,
-      );
-      return;
-    }
     if (!_depositFormKey.currentState!.validate()) return;
     _pendingDeposit = DepositRequest(
-      receivingBankAccountId: receivingBankAccountId,
       submittedCashAmount: _depositAmountController.text.trim(),
       currency: currency,
       telebirrReference: _depositReferenceController.text.trim(),
@@ -818,8 +804,8 @@ class _DepositSubmissionScreenState
               context,
               localizations,
               balance,
-              paymentInstructionsAsync,
               receivingAccountsAsync,
+              paymentInstructionsAsync,
               paymentInstructionsReady,
             ),
           ),
@@ -832,8 +818,8 @@ class _DepositSubmissionScreenState
     BuildContext context,
     AppLocalizations localizations,
     WalletBalance balance,
-    AsyncValue<PaymentInstructions> paymentInstructionsAsync,
     AsyncValue<List<DepositReceivingAccount>> receivingAccountsAsync,
+    AsyncValue<PaymentInstructions> paymentInstructionsAsync,
     bool paymentInstructionsReady,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -842,14 +828,6 @@ class _DepositSubmissionScreenState
           (account) => account.paymentProviderCode.toUpperCase() == 'TELEBIRR',
         )
         .toList(growable: false);
-    final selectedReceivingAccountId = _effectiveReceivingAccountId(
-      telebirrAccounts,
-    );
-    final selectedReceivingAccount = selectedReceivingAccountId == null
-        ? null
-        : telebirrAccounts.singleWhere(
-            (account) => account.id == selectedReceivingAccountId,
-          );
     final minimum = formatCurrencyAmount(
       balance.minimumDepositAmount,
       null,
@@ -874,72 +852,6 @@ class _DepositSubmissionScreenState
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: colorScheme.tertiaryContainer,
-            borderRadius: BorderRadius.circular(PlayerRadii.card),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Icon(Icons.info_outline, color: colorScheme.tertiary, size: 20),
-              const SizedBox(width: PlayerSpacing.sm),
-              Expanded(
-                child: paymentInstructionsAsync.when(
-                  loading: () => Text(
-                    localizations.depositPaymentInstructionsLoading,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  error: (error, stack) => Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          localizations.depositReceivingAccountsUnavailable,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => ref.invalidate(
-                          walletDepositPaymentInstructionsProvider,
-                        ),
-                        child: Text(localizations.retry),
-                      ),
-                    ],
-                  ),
-                  data: (instructions) {
-                    final accountDetails = [
-                      instructions.providerName,
-                      instructions.businessAccount,
-                      instructions.currency,
-                    ].where((value) => value.trim().isNotEmpty).join(' · ');
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (accountDetails.isNotEmpty)
-                          Text(
-                            accountDetails,
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        if (instructions.paymentInstructions.trim().isNotEmpty)
-                          Text(
-                            instructions.paymentInstructions,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        if (instructions.paymentInstructions.trim().isEmpty)
-                          Text(
-                            localizations.depositReceivingAccountsUnavailable,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: PlayerSpacing.sm),
         SectionCard(
           padding: const EdgeInsets.all(PlayerSpacing.sm),
           child: Column(
@@ -992,50 +904,18 @@ class _DepositSubmissionScreenState
                     );
                   }
                   return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (telebirrAccounts.length > 1) ...[
-                        DropdownButtonFormField<int>(
-                          key: ValueKey(
-                            'deposit-account-selector-$selectedReceivingAccountId',
-                          ),
-                          initialValue: selectedReceivingAccountId,
-                          decoration: InputDecoration(
-                            labelText: localizations.depositReceivingAccount,
-                          ),
-                          items: telebirrAccounts
-                              .map(
-                                (account) => DropdownMenuItem<int>(
-                                  value: account.id,
-                                  child: Text(_telebirrRecipientLabel(account)),
-                                ),
-                              )
-                              .toList(growable: false),
-                          onChanged: isFormEnabled
-                              ? (value) => setState(() {
-                                  _selectedReceivingAccountId = value;
-                                  _depositError = null;
-                                })
-                              : null,
-                        ),
-                        const SizedBox(height: PlayerSpacing.xs),
-                      ],
-                      if (selectedReceivingAccount != null)
+                      for (
+                        var index = 0;
+                        index < telebirrAccounts.length;
+                        index++
+                      ) ...[
+                        if (index > 0) const SizedBox(height: PlayerSpacing.xs),
                         _buildTelebirrRecipientRow(
-                          selectedReceivingAccount,
+                          telebirrAccounts[index],
                           localizations,
                         ),
-                      if (telebirrAccounts.length > 1 &&
-                          selectedReceivingAccountId == null) ...[
-                        for (final account in telebirrAccounts)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: PlayerSpacing.xs,
-                            ),
-                            child: _buildTelebirrRecipientRow(
-                              account,
-                              localizations,
-                            ),
-                          ),
                       ],
                     ],
                   );
@@ -1044,6 +924,32 @@ class _DepositSubmissionScreenState
             ],
           ),
         ),
+        if (!paymentInstructionsReady) ...[
+          const SizedBox(height: PlayerSpacing.xs),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  paymentInstructionsAsync.isLoading
+                      ? localizations.depositPaymentInstructionsLoading
+                      : localizations.depositReceivingAccountsUnavailable,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: paymentInstructionsAsync.isLoading
+                        ? colorScheme.onSurfaceVariant
+                        : colorScheme.error,
+                  ),
+                ),
+              ),
+              if (!paymentInstructionsAsync.isLoading)
+                TextButton(
+                  onPressed: () =>
+                      ref.invalidate(walletDepositPaymentInstructionsProvider),
+                  child: Text(localizations.retry),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: PlayerSpacing.sm),
         SectionCard(
           padding: const EdgeInsets.all(PlayerSpacing.sm),
@@ -1249,11 +1155,7 @@ class _DepositSubmissionScreenState
                           _pendingDepositRestoreFailed ||
                           !paymentInstructionsReady
                       ? null
-                      : () => _confirmDeposit(
-                          balance.currency,
-                          receivingBankAccountId: selectedReceivingAccountId,
-                          receivingAccountRequired: telebirrAccounts.length > 1,
-                        ),
+                      : () => _confirmDeposit(balance.currency),
                   child: _submittingDeposit
                       ? const SizedBox(
                           width: 20,
@@ -1382,6 +1284,7 @@ class _DepositSubmissionScreenState
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(PlayerRadii.control),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
@@ -1400,6 +1303,7 @@ class _DepositSubmissionScreenState
           Tooltip(
             message: localizations.copyPhoneNumber,
             child: TextButton.icon(
+              key: ValueKey('telebirr-copy-${account.id}'),
               onPressed: () => _copyPhoneNumber(account.accountNumber),
               style: TextButton.styleFrom(
                 foregroundColor: colorScheme.secondary,
@@ -1414,18 +1318,6 @@ class _DepositSubmissionScreenState
         ],
       ),
     );
-  }
-
-  int? _effectiveReceivingAccountId(
-    List<DepositReceivingAccount> telebirrAccounts,
-  ) {
-    if (_selectedReceivingAccountId != null &&
-        telebirrAccounts.any(
-          (account) => account.id == _selectedReceivingAccountId,
-        )) {
-      return _selectedReceivingAccountId;
-    }
-    return telebirrAccounts.length == 1 ? telebirrAccounts.single.id : null;
   }
 
   String _telebirrRecipientLabel(DepositReceivingAccount account) {
@@ -1501,8 +1393,9 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
       if (mounted) {
         _checkedPendingUserId = userId;
         setState(
-          () => _pendingRestoreError =
-              'Unable to restore the pending withdrawal securely.',
+          () => _pendingRestoreError = AppLocalizations.of(
+            context,
+          )!.walletPendingRestoreError,
         );
       }
     } finally {
@@ -1550,7 +1443,7 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, s) => Text(
             userFacingApiError(e, AppLocalizations.of(context)!) ??
-                'Unable to load withdrawals',
+                AppLocalizations.of(context)!.walletWithdrawalsLoadError,
           ),
           data: (result) => Column(
             children: [
@@ -1572,10 +1465,12 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.receipt_long_outlined,
                               size: 34,
-                              color: Color(0xFF718096),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
                             ),
                             const SizedBox(height: 10),
                             Text(
@@ -1583,7 +1478,11 @@ class _WithdrawalsPaneState extends ConsumerState<_WithdrawalsPane> {
                                 context,
                               )!.noWithdrawalRequests,
                               style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(color: const Color(0xFF526176)),
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
                             ),
                           ],
                         ),
@@ -1801,8 +1700,7 @@ class _WithdrawalSubmissionScreenState
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error =
-              'Unable to save this withdrawal securely. Try again before submitting.';
+          _error = AppLocalizations.of(context)!.walletPendingSaveError;
           _busy = false;
         });
       }
@@ -1836,7 +1734,7 @@ class _WithdrawalSubmissionScreenState
           _error = parsed.cancelled
               ? null
               : (userFacingApiError(e, AppLocalizations.of(context)!) ??
-                    'Unable to submit withdrawal request.');
+                    AppLocalizations.of(context)!.walletWithdrawalSubmitError);
           _withdrawalOutcomeUnknown = parsed.outcomeUnknown;
         });
         if (!parsed.outcomeUnknown) {

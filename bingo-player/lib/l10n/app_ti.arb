@@ -999,6 +999,8 @@
   "depositStatusRejectedDescription": "እዚ ተቐማጢ ኣይጸደቐን። ኣብ ውሽጢ መተግበሪ ዘሎ ምልክታታት ርአ ወይ እገዛ እንተደሊኻ ንድጋፍ ርኸብ።",
   "withdrawalHistoryTitle": "ታሪኽ ምውጻእ ገንዘብ",
   "walletWithdrawalsTab": "ምውጻእ ገንዘብ",
+  "walletWithdrawalsLoadError": "ሕቶታት ምውጻእ ገንዘብ ክጽዕኑ ኣይተኻእለን። ዳግማይ ፈትን።",
+  "walletWithdrawalSubmitError": "ሕቶ ምውጻእ ገንዘብ ክቐርብ ኣይተኻእለን። ዳግማይ ፈትን።",
   "requestWithdrawal": "ሕቶ ምውጻእ ኣቕርብ",
   "noWithdrawalRequests": "ሕቶታት ምውጻእ ገንዘብ የለዉን",
   "withdrawalSubmitted": "ሕቶ ምውጻእ ገንዘብ ቀሪቡ። ኣብ ግምገማ እንከሎ ገንዘብ ተዓቂቡ ኣሎ።",

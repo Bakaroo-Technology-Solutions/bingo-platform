@@ -216,7 +216,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
       ? colors.onSurfaceVariant
       : switch (n.priority) {
           'CRITICAL' => colors.error,
-          'HIGH' => const Color(0xFFB45309),
+          'HIGH' => colors.onTertiaryContainer,
           _ => colors.primary,
         };
 
@@ -328,20 +328,33 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
 
   void _navigate(String link) {
     // Only recognize known internal destinations; arbitrary links are never opened.
-    final path = Uri.tryParse(link)?.path ?? '';
+    final uri = Uri.tryParse(link);
+    final path = uri?.path ?? '';
+    final segments = uri?.pathSegments ?? const <String>[];
     if (path.startsWith('/wallet') ||
         path.startsWith('/deposit') ||
         path.startsWith('/withdrawal') ||
         path.startsWith('/transactions')) {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const WalletScreen()));
+      final walletTab =
+          path.startsWith('/deposit') || path.startsWith('/wallet/deposit')
+          ? 1
+          : path.startsWith('/withdrawal') ||
+                path.startsWith('/wallet/withdrawal')
+          ? 3
+          : 0;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => WalletScreen(initialTab: walletTab),
+        ),
+      );
     } else if (path.startsWith('/game') ||
         path.startsWith('/ticket') ||
         path.startsWith('/claim') ||
         path.startsWith('/prize')) {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const GameHistoryScreen()),
+        MaterialPageRoute<void>(
+          builder: (_) => GameHistoryScreen(initialDeepLink: path),
+        ),
       );
     } else if (path.startsWith('/support')) {
       Navigator.of(
@@ -349,7 +362,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
       ).push(MaterialPageRoute<void>(builder: (_) => const SupportScreen()));
     } else if (path.startsWith('/private-game')) {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const PrivateGamesScreen()),
+        MaterialPageRoute<void>(
+          builder: (_) => PrivateGamesScreen(
+            initialRoomId: segments.length > 1
+                ? int.tryParse(segments[1])
+                : null,
+          ),
+        ),
       );
     } else {
       _snack(

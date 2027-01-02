@@ -34,12 +34,15 @@ def main():
     deploy = workflows["deploy.yml"]
     require(set(deploy["on"]) == {"push", "workflow_dispatch"},
             "deployment workflow must support pushes and manual dispatch, but not run on PRs")
-    require(deploy["on"]["push"].get("branches") == ["develop", "release"],
-            "automatic test and production deployments must be limited to develop and release")
+    require(deploy["on"]["push"].get("branches") == ["release"],
+            "automatic deployments must be limited to production pushes on release")
     concurrency_group = deploy.get("concurrency", {}).get("group", "")
     require(concurrency_group == "bingo-deploy-shared-host",
             "shared-host deployments must serialize across branches")
     detect_job = deploy["jobs"]["detect-changes"]
+    require("github.event_name == 'workflow_dispatch'" in detect_job.get("if", "")
+            and "github.ref == 'refs/heads/develop'" in detect_job.get("if", ""),
+            "test deployment from develop must require a manual workflow dispatch")
     require("environment" not in detect_job and "env" not in detect_job,
             "change detection must run without deployment environments or secrets")
     changes_step = next(step for step in detect_job["steps"] if step.get("name") == "Detect affected applications")
