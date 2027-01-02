@@ -73,11 +73,7 @@ class FirebasePlayerPushService {
       FirebaseMessaging.onBackgroundMessage(firebasePlayerBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
       if (!await messaging.isSupported()) return;
-      final permission = await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
+      final permission = await messaging.getNotificationSettings();
       _permissionGranted =
           permission.authorizationStatus == AuthorizationStatus.authorized ||
           permission.authorizationStatus == AuthorizationStatus.provisional;
@@ -161,10 +157,15 @@ class FirebasePlayerPushService {
   }
 
   Future<void> _register(String? token) {
-    _registrationQueue = _registrationQueue.catchError((Object _) {}).then((_) async {
+    _registrationQueue = _registrationQueue.catchError((Object _) {}).then((
+      _,
+    ) async {
       final session = _session;
-      if (token == null || token.isEmpty || session == null ||
-          !session.user.isPlayer || session.isExpired) {
+      if (token == null ||
+          token.isEmpty ||
+          session == null ||
+          !session.user.isPlayer ||
+          session.isExpired) {
         return;
       }
       try {
