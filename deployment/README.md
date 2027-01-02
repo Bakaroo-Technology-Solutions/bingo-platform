@@ -108,9 +108,10 @@ operation.
 
 ## Deployment operation
 
-`.github/workflows/deploy.yml` deploys application changes after pushes to the
-deployment branches. A manual dispatch is available for a test redeployment;
-production dispatch requires explicit confirmation. The workflow serializes
+`.github/workflows/deploy.yml` automatically deploys production after pushes to
+`release`. Test application deployment is available only by manually dispatching
+the workflow from `develop`; merging to `develop` does not deploy or activate the
+test environment. A manual production dispatch requires explicit confirmation. The workflow serializes
 deployments because both lanes share host-level resources and selects only
 affected server applications. Documentation and mobile-only changes do not
 deploy server applications.
