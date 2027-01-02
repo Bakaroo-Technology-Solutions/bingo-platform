@@ -474,6 +474,8 @@
   "depositStatusRejectedDescription": "This deposit was not approved. Check your in-app notices or contact Support if you need help.",
   "withdrawalHistoryTitle": "Withdrawal history",
   "walletWithdrawalsTab": "Withdrawals",
+  "walletWithdrawalsLoadError": "Unable to load withdrawals. Try again.",
+  "walletWithdrawalSubmitError": "Unable to submit the withdrawal request. Try again.",
   "requestWithdrawal": "Request withdrawal",
   "noWithdrawalRequests": "No withdrawal requests",
   "withdrawalSubmitted": "Withdrawal request submitted. Funds are reserved while it is reviewed.",

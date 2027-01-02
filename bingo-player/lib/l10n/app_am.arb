@@ -504,6 +504,8 @@
   "depositStatusRejectedDescription": "ይህ ተቀማጭ አልጸደቀም። በመተግበሪያው ውስጥ ያሉ ማሳወቂያዎችን ይመልከቱ ወይም እገዛ ካስፈለገዎት ድጋፍን ያነጋግሩ።",
   "withdrawalHistoryTitle": "የማውጣት ታሪክ",
   "walletWithdrawalsTab": "ማውጣቶች",
+  "walletWithdrawalsLoadError": "የማውጣት ጥያቄዎችን መጫን አልተቻለም። እንደገና ይሞክሩ።",
+  "walletWithdrawalSubmitError": "የማውጣት ጥያቄውን ማቅረብ አልተቻለም። እንደገና ይሞክሩ።",
   "requestWithdrawal": "የማውጣት ጥያቄ ያቅርቡ",
   "noWithdrawalRequests": "የማውጣት ጥያቄዎች የሉም",
   "withdrawalSubmitted": "የማውጣት ጥያቄው ቀርቧል። በግምገማ ላይ እያለ ገንዘቡ ተይዟል።",

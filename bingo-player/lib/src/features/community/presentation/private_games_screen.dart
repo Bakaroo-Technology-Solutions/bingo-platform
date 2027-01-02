@@ -49,13 +49,15 @@ const _privateWinningPatternOptions = <String>[
 ];
 
 class PrivateGamesScreen extends ConsumerStatefulWidget {
-  const PrivateGamesScreen({super.key});
+  const PrivateGamesScreen({super.key, this.initialRoomId});
+  final int? initialRoomId;
   @override
   ConsumerState<PrivateGamesScreen> createState() => _PrivateGamesScreenState();
 }
 
 class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
   late Future<List<PrivateGame>> _future;
+  bool _initialRoomHandled = false;
   @override
   void initState() {
     super.initState();
@@ -221,6 +223,23 @@ class _PrivateGamesScreenState extends ConsumerState<PrivateGamesScreen> {
                   }
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
+                  }
+                  final initialRoomId = widget.initialRoomId;
+                  if (!_initialRoomHandled && initialRoomId != null) {
+                    _initialRoomHandled = true;
+                    final game = snapshot.data!
+                        .where((item) => item.roomId == initialRoomId)
+                        .firstOrNull;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      if (game != null) {
+                        _open(game);
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(l.privateGameUnavailable)),
+                        );
+                      }
+                    });
                   }
                   if (snapshot.data!.isEmpty) {
                     return Padding(

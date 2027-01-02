@@ -257,7 +257,7 @@ void main() {
   );
 
   testWidgets(
-    'selects a receiving account and submits only the amount and reference',
+    'lists and copies receiving accounts without requiring account selection',
     (tester) async {
       final repository = _DepositRepository()
         ..receivingAccounts = const [
@@ -278,6 +278,24 @@ void main() {
             currency: 'ETB',
           ),
         ];
+      final copiedNumbers = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedNumbers.add(
+              (call.arguments as Map<dynamic, dynamic>)['text'] as String,
+            );
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
       _setTestViewport(tester);
       await tester.pumpWidget(_app(repository));
       await tester.pumpAndSettle();
@@ -286,12 +304,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey('deposit-account-selector-null')),
+      expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+      expect(
+        find.byKey(const ValueKey('telebirr-recipient-21')),
+        findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('telebirr-recipient-22')),
+        findsOneWidget,
+      );
+      expect(find.byType(Radio<int>), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('telebirr-copy-22')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('0914708904 (Marta)').last);
-      await tester.pumpAndSettle();
+      expect(copiedNumbers, ['0914708904']);
 
       await tester.enterText(
         find.byKey(const ValueKey('deposit-amount-field')),
@@ -309,7 +334,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repository.calls, 1);
-      expect(repository.requests.single.receivingBankAccountId, 22);
+      expect(repository.requests.single.receivingBankAccountId, isNull);
       expect(repository.requests.single.payerPhoneNumber, isNull);
       expect(
         repository.requests.single.toJson().containsKey('payerPhoneNumber'),
@@ -561,10 +586,6 @@ Ethio telecom
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('wallet-deposit-submission-screen')),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('Use the exact player reference.'),
       findsOneWidget,
     );
     expect(find.text('Between 1 and 1,000 ETB'), findsOneWidget);

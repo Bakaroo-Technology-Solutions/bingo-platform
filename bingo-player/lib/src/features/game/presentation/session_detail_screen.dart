@@ -2061,13 +2061,13 @@ class _SessionSummaryCard extends ConsumerWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE2F4E7),
+                    color: theme.colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     session.state.toUpperCase(),
                     style: theme.textTheme.labelLarge?.copyWith(
-                      color: const Color(0xFF16843B),
+                      color: theme.colorScheme.onSecondaryContainer,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

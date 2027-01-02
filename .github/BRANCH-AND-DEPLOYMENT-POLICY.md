@@ -8,13 +8,13 @@
 | Pull request to `release` | `Bakaroo-Technology-Solutions/bingo-platform:develop` only | Allowed; PR Validation Pipeline runs |
 | Pull request to `main` | `Bakaroo-Technology-Solutions/bingo-platform:release` only | Allowed; PR Validation Pipeline runs |
 | Pull request to any other target | No promotion policy applies | No release/deployment effect |
-| Web/backend deployment from `develop` | Canonical repository push or dispatch from `develop` | Test environment only; never production |
+| Web/backend deployment from `develop` | Manual dispatch from `develop` in the canonical repository | Test environment only; never production; merging to `develop` does not deploy |
 | Web/backend deployment from `release` | Canonical repository push or dispatch from `release` | Uses `prod`; GitHub currently does not enforce an Environment approval (release blocker) |
 | Web/backend deployment from another branch, tag, or PR event | Not allowed | No deployment job |
 | Android internal testing / iOS TestFlight upload | Push or manual dispatch from `develop` or `release` in the canonical repository | `develop` uses `test` and the test API; `release` uses `prod` and the production API. `prod` approval is intended but is not currently enforced. |
 | Android production / iOS App Store submission | Manual dispatch from `release`, `confirm_production=true` | `prod` Environment approval is intended but is not currently enforced; provenance must be from a successful release-branch upload |
 
-CI validation is separate from deployment. `PR Validation Pipeline` runs backend, Admin, website, and repository OSV checks against PRs to `develop`, `release`, and `main`; deployment-script validation runs for PRs that touch deployment-related files. `deploy.yml` responds only to `develop` and `release` pushes or explicit dispatches, never pull requests. Before deployment, it independently requires backend integration tests against disposable MySQL (including Flyway and OpenAPI checks), Admin lint/tests/typecheck/build, website checks/build, and the repository OSV dependency scan. This keeps actual deployments out of PR readiness while validating code and deployment scripts before merge, then repeating acceptance checks before deploy. The backend deployment script keeps its Flyway compatibility preflight, failed-migration refusal, health checks, and schema-aware rollback behavior. Frontend deployment keeps URL preflight and backup directories. Keep these scripts as part of the deployment path.
+CI validation is separate from deployment. `PR Validation Pipeline` runs backend, Admin, website, and repository OSV checks against PRs to `develop`, `release`, and `main`; deployment-script validation runs for PRs that touch deployment-related files. `deploy.yml` responds to `release` pushes for automatic production deployment and to explicit dispatches from `develop` or confirmed dispatches from `release`; it never deploys from pull requests. Merging to `develop` does not activate or deploy the test environment. Before deployment, it independently requires backend integration tests against disposable MySQL (including Flyway and OpenAPI checks), Admin lint/tests/typecheck/build, website checks/build, and the repository OSV dependency scan. This keeps actual deployments out of PR readiness while validating code and deployment scripts before merge, then repeating acceptance checks before deploy. The backend deployment script keeps its Flyway compatibility preflight, failed-migration refusal, health checks, and schema-aware rollback behavior. Frontend deployment keeps URL preflight and backup directories. Keep these scripts as part of the deployment path.
 
 ## GitHub settings required outside workflow YAML
 
@@ -27,7 +27,7 @@ Configure repository rulesets/branch protection for `develop`, `release`, and `m
 
 Configure GitHub Environments:
 
-- `test`: allow deployments from `develop` only; do not require approval if test deployments and mobile uploads should run automatically. Scope test-only deployment/store credentials and variables here.
+- `test`: allow deployments from `develop` only; application deployment is manual from the Actions workflow. Scope test-only deployment/store credentials and variables here. Mobile internal-testing uploads are separate workflows and may still run automatically.
 - `prod`: allow deployments from `release` only; require an Environment reviewer, enable prevention of self-review, and disable administrator bypass where available. Store production deployment/store secrets only in this Environment, not as repository-wide secrets.
 - `admin-e2e`: allow `main` only; require an independent reviewer, prevent self-review, and scope the non-production Admin test account and API URL to this Environment.
 

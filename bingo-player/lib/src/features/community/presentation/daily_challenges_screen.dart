@@ -169,7 +169,9 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                   ),
                                   DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: BingoGamePalette.mint,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.secondaryContainer,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Padding(
@@ -179,8 +181,10 @@ class _DailyChallengesScreenState extends ConsumerState<DailyChallengesScreen> {
                                       ),
                                       child: Text(
                                         '+${challenge.points} ${l.communityPoints}',
-                                        style: const TextStyle(
-                                          color: Color(0xFF176C5C),
+                                        style: TextStyle(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSecondaryContainer,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),

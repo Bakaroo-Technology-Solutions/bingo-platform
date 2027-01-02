@@ -3,7 +3,6 @@ name: Build and Deploy Bingo
 on:
   push:
     branches:
-      - develop
       - release
   workflow_dispatch:
     inputs:
@@ -31,7 +30,7 @@ jobs:
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       github.ref_type == 'branch' &&
       ((github.event_name == 'push' &&
-      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
+      github.ref == 'refs/heads/release') ||
       (github.event_name == 'workflow_dispatch' &&
       (github.ref == 'refs/heads/develop' ||
       (github.ref == 'refs/heads/release' && inputs.confirm_production == true))))
@@ -155,7 +154,7 @@ jobs:
       github.repository == 'Bakaroo-Technology-Solutions/bingo-platform' &&
       github.ref_type == 'branch' &&
       ((github.event_name == 'push' &&
-      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release')) ||
+      github.ref == 'refs/heads/release') ||
       (github.event_name == 'workflow_dispatch' &&
       (github.ref == 'refs/heads/develop' ||
       (github.ref == 'refs/heads/release' && inputs.confirm_production == true)))) &&
@@ -234,7 +233,7 @@ jobs:
           [[ "$GITHUB_REF_TYPE" == 'branch' ]]
           case "$DEPLOY_REF" in
             refs/heads/develop)
-              if [[ "$GITHUB_EVENT_NAME" != 'push' && "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]]; then
+              if [[ "$GITHUB_EVENT_NAME" != 'workflow_dispatch' ]]; then
                 echo 'Refusing unsupported test deployment event from develop.' >&2
                 exit 1
               fi

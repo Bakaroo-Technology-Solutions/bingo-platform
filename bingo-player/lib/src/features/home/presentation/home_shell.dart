@@ -8,6 +8,7 @@ import 'package:bingo_player/src/features/player_content/presentation/messages_s
 import 'package:bingo_player/src/features/player_content/presentation/game_history_screen.dart';
 import 'package:bingo_player/src/features/support/presentation/support_screen.dart';
 import 'package:bingo_player/src/features/wallet/presentation/wallet_screen.dart';
+import 'package:bingo_player/src/features/community/presentation/private_games_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
@@ -226,26 +227,51 @@ class _HomeShellState extends ConsumerState<HomeShell>
       return;
     }
     final link = data['deepLink']?.toString() ?? '/messages';
+    final uri = Uri.tryParse(link);
+    final path = uri?.path ?? '/messages';
+    final segments = uri?.pathSegments ?? const <String>[];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           ref.read(authSessionControllerProvider).session?.user.id !=
               session.user.id) {
         return;
       }
-      if (link == '/messages') {
+      if (path == '/messages') {
         _messages();
-      } else if (link == '/wallet' || link.startsWith('/wallet/')) {
-        _select(2);
-      } else if (link == '/support' || link.startsWith('/support/')) {
+      } else if (path == '/wallet' || path.startsWith('/wallet/')) {
+        final tab = path.startsWith('/wallet/deposit')
+            ? 1
+            : path.startsWith('/wallet/withdrawal')
+            ? 3
+            : 0;
+        _openWalletDestination(tab);
+      } else if (path == '/support' || path.startsWith('/support/')) {
         _support();
-      } else if (link.startsWith('/games/sessions/')) {
+      } else if (path.startsWith('/games/sessions/') ||
+          path.startsWith('/games/history/') ||
+          path.startsWith('/claims/') ||
+          path.startsWith('/tickets/')) {
         _select(1);
-      } else if (link.startsWith('/games/history/') ||
-          link.startsWith('/claims/') ||
-          link.startsWith('/tickets/')) {
-        _gameHistory();
-      } else if (link.startsWith('/private-games/')) {
-        _select(1);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _gameHistory(initialDeepLink: path);
+        });
+      } else if (path == '/private-games' ||
+          path.startsWith('/private-games/') ||
+          path == '/private-game' ||
+          path.startsWith('/private-game/')) {
+        _select(0);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _navigatorKeys[0].currentState?.push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => PrivateGamesScreen(
+                initialRoomId: segments.length > 1
+                    ? int.tryParse(segments.last)
+                    : null,
+              ),
+            ),
+          );
+        });
       } else {
         _messages();
       }
@@ -257,10 +283,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (userId == null) return;
     try {
       final api = ref.read(playerContentApiProvider);
-      final values = await Future.wait([
-        api.getUnreadNotificationCount(),
-        api.getNotifications(page: 0, size: 1),
-      ]);
+      final unreadCount = await api.getUnreadNotificationCount();
       if (!mounted ||
           ref.read(authSessionControllerProvider).session?.user.id != userId) {
         return;
@@ -271,7 +294,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         userId: userId,
         type: 'REST_RECONCILE',
         notificationId: null,
-        unreadCount: values.first as int,
+        unreadCount: unreadCount,
         sequence: ++_notificationSequence,
       );
     } catch (_) {
@@ -381,9 +404,23 @@ class _HomeShellState extends ConsumerState<HomeShell>
     MaterialPageRoute(builder: (_) => const MessagesScreen()),
   );
 
-  void _gameHistory() => _navigatorKeys[_index].currentState!.push<void>(
-    MaterialPageRoute(builder: (_) => const GameHistoryScreen()),
-  );
+  void _gameHistory({String? initialDeepLink}) =>
+      _navigatorKeys[_index].currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => GameHistoryScreen(initialDeepLink: initialDeepLink),
+        ),
+      );
+
+  void _openWalletDestination(int tab) {
+    _select(2);
+    if (tab == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _index != 2) return;
+      _navigatorKeys[2].currentState?.push<void>(
+        MaterialPageRoute(builder: (_) => WalletScreen(initialTab: tab)),
+      );
+    });
+  }
 
   void _openWalletTab(int tab) =>
       _navigatorKeys[_index].currentState!.push<void>(
@@ -401,7 +438,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       ),
       (
         Icons.north_east_rounded,
-        'Withdraw',
+        l.walletWithdrawalsTab,
         'navigation-menu-withdraw',
         () => _openWalletTab(3),
       ),
