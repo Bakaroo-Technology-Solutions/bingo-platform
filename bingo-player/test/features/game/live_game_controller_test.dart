@@ -376,7 +376,7 @@ void main() {
         isLoading: false,
         session: AuthSession(
           accessToken: 'token',
-          expiresAt: DateTime.utc(2027, 1, 2),
+          expiresAt: DateTime.utc(2037, 1, 2),
           user: UserProfile(
             id: 7,
             displayName: 'Player',

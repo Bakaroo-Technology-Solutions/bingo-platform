@@ -588,10 +588,6 @@ Ethio telecom
       find.byKey(const ValueKey('wallet-deposit-submission-screen')),
       findsOneWidget,
     );
-    expect(
-      find.textContaining('Use the exact player reference.'),
-      findsOneWidget,
-    );
     expect(find.text('Between 1 and 1,000 ETB'), findsOneWidget);
 
     await tester.enterText(

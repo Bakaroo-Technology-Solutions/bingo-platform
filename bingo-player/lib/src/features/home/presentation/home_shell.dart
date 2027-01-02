@@ -244,7 +244,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
             : path.startsWith('/wallet/withdrawal')
             ? 3
             : 0;
-        _openWalletTab(tab);
+        _openWalletDestination(tab);
       } else if (path == '/support' || path.startsWith('/support/')) {
         _support();
       } else if (path.startsWith('/games/sessions/') ||
@@ -411,7 +411,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ),
       );
 
-  void _openWalletTab(int tab) {
+  void _openWalletDestination(int tab) {
     _select(2);
     if (tab == 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -421,6 +421,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
       );
     });
   }
+
+  void _openWalletTab(int tab) =>
+      _navigatorKeys[_index].currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => WalletScreen(initialTab: tab)),
+      );
 
   void _showNavigationMenu() {
     final l = AppLocalizations.of(context)!;
